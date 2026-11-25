@@ -344,10 +344,11 @@ dl.facts dd {
   border-bottom-style: dashed;
 }
 
-/* Grille des touches : deux moitiés côte à côte (rangées déduites, voir
-   src/ui/layout.js), qui passent l'une sous l'autre quand la place manque.
-   Les détails de la touche viennent sous la grille pour laisser la largeur
-   aux deux moitiés. */
+/* Clavier : disposition physique relevée dans NayaFlow (src/ui/layout.js).
+   Le plateau garde ses proportions et suit la largeur disponible ; en dessous
+   d'une largeur lisible, il défile horizontalement. Les tailles de texte sont
+   en cqw (largeur du plateau) pour suivre l'échelle du dessin. Les détails de
+   la touche viennent sous le plateau. */
 .keymap-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -355,28 +356,17 @@ dl.facts dd {
   align-items: start;
 }
 
-.key-halves {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem 1.6rem;
+.board-scroll {
+  overflow-x: auto;
+  padding: 6px 4px 10px;
 }
-.key-half {
-  flex: 1 1 26rem;
-  min-width: 0;
-}
-.key-half h3 {
-  margin-top: 0.2rem;
-  font-size: 0.95rem;
-  color: var(--muted);
-}
-.key-row {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 0.3rem;
-  margin-bottom: 0.3rem;
-}
-.key-row:last-child {
-  margin-top: 0.5rem;
+.board {
+  position: relative;
+  width: 100%;
+  min-width: 860px;
+  max-width: 1500px;
+  margin: 0 auto;
+  container-type: inline-size;
 }
 
 .find-toolbar {
@@ -389,72 +379,198 @@ dl.facts dd {
 }
 
 .key {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  overflow: visible;
+  /* Les boîtes englobantes se chevauchent (biseaux de B/N sous les barres
+     d'espace, Entrée/Suppr contre G/H) : seul le contour réel reçoit le
+     pointeur. Le bouton garde le focus clavier, le clic sur le contour (ou
+     sur le libellé, transparent au pointeur) remonte jusqu'à lui. */
+  pointer-events: none;
+}
+.key .k-shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.key .k-shape path {
+  vector-effect: non-scaling-stroke;
+}
+.key .k-body {
+  stroke-width: 1.6;
+  pointer-events: all;
+}
+/* Anneau derrière la touche : invisible au repos, montre la sélection et la
+   recherche sans masquer le trait de la touche (catégorie ou « modifiée »). */
+.key .k-ring {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 0;
+  pointer-events: none;
+}
+.key .k-label {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 0.1rem;
-  min-height: 4.2rem;
-  padding: 0.25rem 0.35rem;
-  text-align: left;
-  border-width: 1px 1px 1px 5px;
-  border-radius: 6px;
-  position: relative;
-  overflow: hidden;
-}
-.key .k-index {
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  color: var(--muted);
+  align-items: center;
+  gap: 0.05em;
+  line-height: 1.05;
+  text-align: center;
+  pointer-events: none;
 }
 .key .k-main {
   font-weight: 650;
-  font-size: 0.9rem;
+  font-size: 1.25cqw;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
-.key .k-sub {
-  font-size: 0.72rem;
-  color: var(--muted);
-  overflow-wrap: anywhere;
+.key.k-long .k-main {
+  font-size: 0.95cqw;
+}
+.key.k-long2 .k-main {
+  font-size: max(8.5px, 0.78cqw);
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+/* Pas de place pour le rappel « ⌂ » sous un libellé long : il reste dans
+   l'infobulle et le nom accessible. */
+.key.k-long2 .k-base {
+  display: none;
 }
 .key .k-base {
-  font-size: 0.7rem;
+  font-size: max(9px, 0.9cqw);
   color: var(--muted);
-  overflow-wrap: anywhere;
-  border-top: 1px dotted var(--border);
-  margin-top: auto;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.key.found {
-  outline: 4px solid var(--ok);
-  outline-offset: 2px;
-  background: var(--ok-bg);
+.key .k-index,
+.module-slot .k-index {
+  font-family: var(--mono);
+  font-size: max(8.5px, 0.8cqw);
+  color: var(--muted);
+}
+/* Catégories sur le plateau : fond et trait du contour (le nom accessible et
+   l'infobulle nomment aussi la catégorie). Avant les états, qui l'emportent à
+   spécificité égale. */
+.key.cat-key .k-body { fill: var(--cat-key); stroke: var(--cat-key-edge); }
+.key.cat-holdtap .k-body { fill: var(--cat-holdtap); stroke: var(--cat-holdtap-edge); }
+.key.cat-layer .k-body { fill: var(--cat-layer); stroke: var(--cat-layer-edge); }
+.key.cat-trans .k-body { fill: var(--cat-trans); stroke: var(--cat-trans-edge); stroke-dasharray: 4 3; }
+.key.cat-none .k-body { fill: var(--cat-none); stroke: var(--cat-none-edge); }
+.key.cat-mouse .k-body { fill: var(--cat-mouse); stroke: var(--cat-mouse-edge); }
+.key.cat-bluetooth .k-body { fill: var(--cat-bluetooth); stroke: var(--cat-bluetooth-edge); }
+.key.cat-other .k-body { fill: var(--cat-other); stroke: var(--cat-other-edge); }
+.key.cat-unknown .k-body { fill: var(--cat-unknown); stroke: var(--cat-unknown-edge); }
+.key.cat-trans .k-main,
+.key.cat-none .k-main { color: var(--muted); }
+
+.key:hover .k-body {
+  stroke-width: 2.4;
+}
+.key:focus-visible {
+  outline: none;
+}
+/* Anneau de focus sur le contour de la touche (pas sur sa boîte englobante). */
+.key:focus-visible .k-shape {
+  filter: drop-shadow(0 0 1.5px var(--focus)) drop-shadow(0 0 1.5px var(--focus));
+}
+.key:focus-visible .k-body {
+  stroke-width: 2.4;
+}
+/* États combinables :
+   - modifiée : trait de la touche orange + « ● » (en plus de la catégorie) ;
+   - trouvée : fond vert, anneau vert, « ◎ » ;
+   - sélectionnée : anneau épais couleur d'accent (prioritaire sur « trouvée »).
+   Le trait « modifiée » reste donc visible quand la touche est sélectionnée
+   ou trouvée. */
+.key.modified .k-body {
+  stroke: var(--modified);
+  stroke-width: 2.4;
+  stroke-dasharray: none;
+}
+.key.found .k-body {
+  fill: var(--ok-bg);
+}
+.key.found .k-ring {
+  stroke: var(--ok);
+  stroke-width: 7;
+}
+.key[aria-pressed='true'] .k-ring {
+  stroke: var(--accent);
+  stroke-width: 8;
 }
 .key.found::before {
   content: '◎';
   position: absolute;
-  bottom: 0.15rem;
-  right: 0.3rem;
-  font-size: 0.85rem;
+  bottom: 4%;
+  right: 8%;
+  font-size: max(10px, 1.1cqw);
   color: var(--ok);
 }
-.key[aria-pressed='true'] {
-  outline: 3px solid var(--accent);
-  outline-offset: 1px;
-}
 .key.modified::after,
+.module-slot.modified::after,
 .modified-sample::after,
 tr.modified td:first-child::before {
   content: '●';
   color: var(--modified);
 }
-.key.modified::after {
+.key.modified::after,
+.module-slot.modified::after {
   position: absolute;
-  top: 0.15rem;
-  right: 0.3rem;
-  font-size: 0.8rem;
+  top: 6%;
+  right: 9%;
+  font-size: max(9px, 1cqw);
+  line-height: 1;
 }
-.key.modified {
-  box-shadow: inset 0 0 0 2px var(--modified);
+.key:disabled {
+  cursor: not-allowed;
 }
+
+/* Zone centrale des modules (lecture seule). */
+.module-slot,
+.module-row {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.module-slot {
+  border: 1.5px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  font-size: 1.15cqw;
+  font-weight: 650;
+}
+.module-row {
+  font-size: 1.05cqw;
+  color: var(--muted);
+}
+.module-slot.inactive,
+.module-row.inactive {
+  opacity: 0.55;
+}
+.module-slot.inactive {
+  border-style: dashed;
+}
+
 tr.modified td {
   background: var(--warn-bg);
 }
@@ -462,19 +578,17 @@ tr.modified td:first-child::before {
   margin-right: 0.3rem;
 }
 
-/* Catégories : couleur de fond + bord gauche (jamais la couleur seule : le
-   sous-libellé nomme aussi la catégorie). */
-.cat-key { background: var(--cat-key); border-left-color: var(--cat-key-edge); }
-.cat-holdtap { background: var(--cat-holdtap); border-left-color: var(--cat-holdtap-edge); }
-.cat-layer { background: var(--cat-layer); border-left-color: var(--cat-layer-edge); }
-.cat-trans { background: var(--cat-trans); border-left-color: var(--cat-trans-edge); border-style: dashed; border-left-style: solid; }
-.cat-trans .k-main { color: var(--muted); }
-.cat-none { background: var(--cat-none); border-left-color: var(--cat-none-edge); }
-.cat-none .k-main { color: var(--muted); }
-.cat-mouse { background: var(--cat-mouse); border-left-color: var(--cat-mouse-edge); }
-.cat-bluetooth { background: var(--cat-bluetooth); border-left-color: var(--cat-bluetooth-edge); }
-.cat-other { background: var(--cat-other); border-left-color: var(--cat-other-edge); }
-.cat-unknown { background: var(--cat-unknown); border-left-color: var(--cat-unknown-edge); }
+/* Catégories dans la légende : couleur de fond + bord gauche (jamais la
+   couleur seule : chaque entrée est nommée). */
+.legend .cat-key { background: var(--cat-key); border-left-color: var(--cat-key-edge); }
+.legend .cat-holdtap { background: var(--cat-holdtap); border-left-color: var(--cat-holdtap-edge); }
+.legend .cat-layer { background: var(--cat-layer); border-left-color: var(--cat-layer-edge); }
+.legend .cat-trans { background: var(--cat-trans); border-left-color: var(--cat-trans-edge); border-style: dashed; border-left-style: solid; }
+.legend .cat-none { background: var(--cat-none); border-left-color: var(--cat-none-edge); }
+.legend .cat-mouse { background: var(--cat-mouse); border-left-color: var(--cat-mouse-edge); }
+.legend .cat-bluetooth { background: var(--cat-bluetooth); border-left-color: var(--cat-bluetooth-edge); }
+.legend .cat-other { background: var(--cat-other); border-left-color: var(--cat-other-edge); }
+.legend .cat-unknown { background: var(--cat-unknown); border-left-color: var(--cat-unknown-edge); }
 
 .legend {
   display: flex;

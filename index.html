@@ -58,10 +58,12 @@
         <div id="view-keymap" role="tabpanel" aria-labelledby="tab-keymap">
           <div class="tabs layer-tabs" role="tablist" aria-label="Couches" id="layer-tabs"></div>
           <p class="hint">
-            La grille montre les 74 touches (index 0x00 à 0x49, le <code>position_id</code> de NayaFlow) en cinq
-            rangées, moitié gauche et moitié droite. Cette disposition est <strong>déduite des libellés de la couche 0
-            (hypothèse)</strong> : l'ordre gauche/droite et l'appartenance aux rangées sont plausibles mais non mesurés.
-            Sur les autres couches, « ⌂ » rappelle la touche de la couche 0 à la même position.
+            Le plateau montre les 74 touches (index 0x00 à 0x49, le <code>position_id</code> de NayaFlow) à leur place
+            physique : la disposition (colonnes décalées, touches biseautées, pouces) est relevée dans l'application
+            NayaFlow. Au centre, les emplacements de modules 0x4A à 0x51 (lecture seule ; la rangée « Float » grisée est
+            une place supposée pour 0x50 et 0x51). Survolez une touche pour son action complète ; Tab entre dans le
+            plateau sur la touche sélectionnée, les flèches passent à la touche voisine. Sur les autres couches, « ⌂ »
+            rappelle la touche de la couche 0 à la même position.
           </p>
           <div class="toolbar find-toolbar">
             <button type="button" id="btn-find" aria-pressed="false" aria-describedby="find-help">Trouver une touche</button>

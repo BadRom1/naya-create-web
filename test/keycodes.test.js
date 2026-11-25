@@ -88,10 +88,10 @@ test('recherche : ignore les enregistrements hors grille', () => {
 });
 
 test('messages du mode Trouver', () => {
-  assert.equal(findMessage({ code: 'KeyP', usage: 0x13, positions: [0x1b] }), 'P → position 0x1b (rangée 2, droite)');
+  assert.equal(findMessage({ code: 'KeyP', usage: 0x13, positions: [0x1b] }), 'P → position 0x1b (moitié droite, rangée 2)');
   assert.equal(
     findMessage({ code: 'Tab', usage: 0x2b, positions: [0x10, 0x11] }),
-    'Tab → 2 positions : 0x10 (rangée 2, gauche), 0x11 (rangée 2, gauche)',
+    'Tab → 2 positions : 0x10 (moitié gauche, rangée 2), 0x11 (moitié gauche, rangée 2)',
   );
   assert.match(findMessage({ code: 'F1', usage: 0x3a, positions: [] }), /aucune position trouvée/);
   assert.match(findMessage({ code: 'Fn', usage: null, positions: [] }), /non reconnue/);

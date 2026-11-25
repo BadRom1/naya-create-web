@@ -27,7 +27,7 @@ import {
   isWebSerialAvailable,
   requestLeftPort,
 } from '../device/webserial-transport.js';
-import { $, copyText, downloadText, h, replace, safeLocalStorage, selectContents } from './dom.js';
+import { $, copyText, downloadText, h, replace, safeLocalStorage, selectContents, svg } from './dom.js';
 import {
   CATEGORY_NAMES,
   actionCategory,
@@ -36,6 +36,8 @@ import {
   formatListName,
   formatLogEntry,
   hexIndex,
+  moduleSlotName,
+  moduleSlotValue,
   shortActionLabel,
   storeLocalBackup,
 } from './format.js';
@@ -49,7 +51,7 @@ import {
   usageOptions,
   usageValue,
 } from './editor-model.js';
-import { KEY_ROWS, SIDE_NAMES } from './layout.js';
+import { BOARD, KEY_LAYOUT, MODULE_ROWS, MODULE_SLOTS, SIDE_NAMES, describePosition, neighborKey } from './layout.js';
 import { findKeyPositions, findMessage, shouldInterceptFindKey, usageForCode, usagesForCode } from './keycodes.js';
 import { deviceInfoView, flashReportView, keyFactsView, keymapExtraView, ledView, modulesView, planView, simulationView } from './views.js';
 
@@ -84,9 +86,18 @@ let logRenderPending = false;
 
 const reference = () => state.session?.profile ?? null;
 
+// Les profils ne sont jamais modifiés en place (chaque édition crée un nouveau
+// profil) : la comparaison est mise en cache tant que la paire est la même.
+let diffCache = { ref: null, target: null, diffs: [] };
+
+/** Différences lecture → cible (tableau partagé : ne pas le modifier). */
 function differences() {
   const ref = reference();
-  return ref && state.target ? compareProfiles(ref, state.target) : [];
+  if (!ref || !state.target) return [];
+  if (diffCache.ref !== ref || diffCache.target !== state.target) {
+    diffCache = { ref, target: state.target, diffs: compareProfiles(ref, state.target) };
+  }
+  return diffCache.diffs;
 }
 
 const isDirty = () => differences().length > 0;
@@ -739,57 +750,209 @@ function renderLayerTabs() {
   );
 }
 
+// Coordonnées du plateau en pourcentage (le dessin suit la largeur disponible).
+const pctX = (v) => `${((v / BOARD.width) * 100).toFixed(3)}%`;
+const pctY = (v) => `${((v / BOARD.height) * 100).toFixed(3)}%`;
+const boxStyle = ({ x, y, w, h: ht }) => ({ left: pctX(x), top: pctY(y), width: pctX(w), height: pctY(ht) });
+
+// Libellé centré à la hauteur du libellé de NayaFlow pour ce contour.
+const labelStyle = (k) => ({ top: `${(k.labelY * 100).toFixed(1)}%` });
+
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function setAttr(el, name, value) {
+  if (value === null) {
+    if (el.hasAttribute(name)) el.removeAttribute(name);
+  } else if (el.getAttribute(name) !== value) {
+    el.setAttribute(name, value);
+  }
+}
+
+/*
+ * Plateau : la géométrie ne change jamais, il est donc construit une seule fois
+ * (74 boutons, contours SVG, emplacements de modules) puis mis à jour en place
+ * par `renderKeymap`. Le défilement horizontal et le focus sont ainsi conservés.
+ * `board` = { root, keys: Map<index, { btn, main, base }>, slots: Map<index, { el, value }> }.
+ */
+let board = null;
+
+function buildBoard() {
+  const keys = new Map();
+  const slots = new Map();
+  const keyButton = (k) => {
+    const main = h('span', { class: 'k-main' });
+    const base = h('span', { class: 'k-base', hidden: true });
+    const btn = h(
+      'button',
+      { type: 'button', class: 'key', style: boxStyle(k), dataset: { key: String(k.index) }, tabindex: '-1', onclick: () => selectKey(k.index) },
+      // Deux tracés identiques : l'anneau (sélection, recherche) derrière, la touche devant.
+      svg(
+        'svg',
+        { class: 'k-shape', viewBox: `0 0 ${k.w} ${k.h}`, 'aria-hidden': 'true', focusable: 'false' },
+        svg('path', { class: 'k-ring', d: k.path }),
+        svg('path', { class: 'k-body', d: k.path }),
+      ),
+      h('span', { class: 'k-label', style: labelStyle(k), 'aria-hidden': 'true' }, main, base, h('span', { class: 'k-index' }, hexIndex(k.index))),
+    );
+    keys.set(k.index, { btn, main, base });
+    return btn;
+  };
+  const moduleSlot = (m) => {
+    const value = h('span', {});
+    const el = h('span', { class: 'module-slot', style: boxStyle(m), role: 'img' }, value, h('span', { class: 'k-index' }, hexIndex(m.index)));
+    slots.set(m.index, { el, value });
+    return el;
+  };
+  const root = h(
+    'div',
+    { class: 'board-scroll' },
+    h(
+      'div',
+      { class: 'board', style: { aspectRatio: `${BOARD.width} / ${BOARD.height}` } },
+      h(
+        'div',
+        { class: 'board-modules', role: 'group', 'aria-label': 'Emplacements de modules (lecture seule)' },
+        MODULE_ROWS.map((r) => h('span', { class: `module-row${r.inactive ? ' inactive' : ''}`, style: boxStyle(r), 'aria-hidden': 'true' }, r.name)),
+        MODULE_SLOTS.map(moduleSlot),
+      ),
+      h('div', { class: 'board-keys', role: 'group', 'aria-label': 'Touches (0x00 à 0x49)' }, KEY_LAYOUT.map(keyButton)),
+    ),
+  );
+  return { root, keys, slots };
+}
+
+/** Met à jour une touche du plateau en place (libellés, classes, états, nom accessible). */
+function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
+  const { btn, main: mainEl, base: baseEl } = entry;
+  const pos = describePosition(i);
+  if (!rec) {
+    btn.disabled = true;
+    btn.className = 'key cat-unknown';
+    setText(mainEl, 'absente');
+    baseEl.hidden = true;
+    setAttr(btn, 'aria-pressed', null);
+    setAttr(btn, 'aria-label', `absente, touche ${hexIndex(i)}, ${pos}`);
+    setAttr(btn, 'title', `${hexIndex(i)} · ${pos}\nabsente de cette couche`);
+    return;
+  }
+  const d = decodeAction(actionOf(rec));
+  const cat = actionCategory(d);
+  const { main, sub } = shortActionLabel(d);
+  // Libellés longs (« KP_ASTERISK », « Ctrl+Maj+Tab ») : police réduite pour tenir dans la touche.
+  const length = [...main].length;
+  const size = length > 7 ? ' k-long2' : length > 4 ? ' k-long' : '';
+  btn.disabled = false;
+  btn.className = `key cat-${cat}${size}${modified ? ' modified' : ''}${isFound ? ' found' : ''}`;
+  setText(mainEl, main);
+  baseEl.hidden = baseLabel === null;
+  setText(baseEl, baseLabel === null ? '' : `⌂ ${baseLabel}`);
+  setAttr(btn, 'aria-pressed', String(state.selectedKey === i));
+  // Nom accessible : d'abord le libellé visible (WCAG 2.5.3), puis index,
+  // position, catégorie et action complète, rappel de la couche 0, états.
+  setAttr(
+    btn,
+    'aria-label',
+    `${main}, touche ${hexIndex(i)}, ${pos}, ${CATEGORY_NAMES[cat]} : ${d.label}` +
+      `${baseLabel !== null ? `, couche 0 : ${baseLabel}` : ''}${modified ? ', modifiée' : ''}${isFound ? ', trouvée' : ''}`,
+  );
+  setAttr(
+    btn,
+    'title',
+    `${hexIndex(i)} · ${pos}\n${d.label}${sub ? ` (${sub})` : ''} · ${CATEGORY_NAMES[cat]}` +
+      `${baseLabel !== null ? `\ncouche 0 : ${baseLabel}` : ''}\n${toHex(rec.raw)}`,
+  );
+}
+
+function updateModuleSlot({ el, value }, m, rec, modified) {
+  const text = rec ? moduleSlotValue(rec.value) : 'absent';
+  const short = !rec ? '—' : rec.value === 0 ? '∅' : rec.value === 0x78 ? '↥' : `C${rec.value}`;
+  const label = `Emplacement ${hexIndex(m.index)}, ${moduleSlotName(m.index)}, moitié ${SIDE_NAMES[m.side]}${m.hypothesis ? ' (place supposée)' : ''} : ${text}`;
+  el.className = `module-slot${m.hypothesis ? ' inactive' : ''}${rec && modified ? ' modified' : ''}`;
+  setText(value, short);
+  setAttr(el, 'aria-label', label);
+  setAttr(el, 'title', `${label} (lecture seule)`);
+}
+
+/**
+ * Tabulation itinérante : une seule touche a `tabindex=0` (celle qui a le
+ * focus, sinon la touche sélectionnée, sinon la première disponible), les
+ * autres `-1` ; Tab entre et sort du plateau en un pas, les flèches s'y déplacent.
+ */
+function setRovingKey(index) {
+  if (!board) return;
+  for (const [i, { btn }] of board.keys) {
+    const t = i === index ? '0' : '-1';
+    if (btn.getAttribute('tabindex') !== t) btn.setAttribute('tabindex', t);
+  }
+}
+
+function syncRovingKey() {
+  const usable = (i) => i !== null && i !== undefined && board.keys.has(i) && !board.keys.get(i).btn.disabled;
+  const active = document.activeElement?.closest?.('button.key[data-key]');
+  const focused = active && board.root.contains(active) ? Number(active.dataset.key) : null;
+  const first = KEY_LAYOUT.find((k) => usable(k.index))?.index ?? null;
+  setRovingKey([focused, state.selectedKey].find(usable) ?? first);
+}
+
 function renderKeymap() {
   const grid = $('#keymap-grid');
   renderFindControls();
   if (!state.target) return;
+  if (!board || !grid.contains(board.root)) {
+    board = buildBoard();
+    replace(grid, board.root);
+  }
   const layer = state.target.layer(state.layer);
   const changed = changedRecordsByArea(differences(), 'layer').get(state.layer) ?? new Set();
   const byIndex = new Map((layer?.records ?? []).map((r) => [r.index, r]));
   // Rappel de la couche 0 sur les autres couches, pour se repérer.
   const base = state.layer !== 0 ? new Map((state.target.layer(0)?.records ?? []).map((r) => [r.index, r])) : null;
   const found = state.findMode && state.found && state.layer === 0 ? new Set(state.found.positions) : new Set();
-  const keyButton = (i) => {
-    const rec = byIndex.get(i);
-    if (!rec) return h('button', { type: 'button', class: 'key cat-unknown', disabled: true }, h('span', { class: 'k-index' }, hexIndex(i)), 'absente');
-    const d = decodeAction(actionOf(rec));
-    const cat = actionCategory(d);
-    const { main, sub } = shortActionLabel(d);
-    const modified = changed.has(i);
-    const isFound = found.has(i);
+  for (const k of KEY_LAYOUT) {
+    const i = k.index;
     const baseRec = base?.get(i);
-    const baseLabel = baseRec ? shortActionLabel(decodeAction(actionOf(baseRec))).main : null;
-    return h(
-      'button',
-      {
-        type: 'button',
-        class: `key cat-${cat}${modified ? ' modified' : ''}${isFound ? ' found' : ''}`,
-        'aria-pressed': String(state.selectedKey === i),
-        'aria-label':
-          `Touche ${hexIndex(i)} : ${d.label} (${CATEGORY_NAMES[cat]})` +
-          `${baseLabel !== null ? `, couche 0 : ${baseLabel}` : ''}${modified ? ', modifiée' : ''}${isFound ? ', trouvée' : ''}`,
-        title: `${hexIndex(i)} · ${d.label}${baseLabel !== null ? `\ncouche 0 : ${baseLabel}` : ''}\n${toHex(rec.raw)}`,
-        dataset: { key: String(i) },
-        onclick: () => selectKey(i),
-      },
-      h('span', { class: 'k-index' }, hexIndex(i)),
-      h('span', { class: 'k-main' }, main),
-      h('span', { class: 'k-sub' }, sub || CATEGORY_NAMES[cat]),
-      baseLabel !== null ? h('span', { class: 'k-base', 'aria-hidden': 'true' }, `⌂ ${baseLabel}`) : null,
-    );
-  };
-  const half = (side) =>
-    h(
-      'div',
-      { class: `key-half key-half-${side}`, role: 'group', 'aria-label': `Moitié ${SIDE_NAMES[side]}` },
-      h('h3', {}, `Moitié ${SIDE_NAMES[side]}`),
-      KEY_ROWS.map((r) =>
-        h('div', { class: 'key-row', role: 'group', 'aria-label': `${r.name}, ${SIDE_NAMES[side]}` }, r[side].map(keyButton)),
-      ),
-    );
-  const focused = document.activeElement?.dataset?.key;
-  replace(grid, h('div', { class: 'key-halves' }, half('left'), half('right')));
-  if (focused !== undefined) grid.querySelector(`[data-key="${focused}"]`)?.focus();
+    updateKeyButton(board.keys.get(i), i, {
+      rec: byIndex.get(i),
+      modified: changed.has(i),
+      isFound: found.has(i),
+      baseLabel: baseRec ? shortActionLabel(decodeAction(actionOf(baseRec))).main : null,
+    });
+  }
+  for (const m of MODULE_SLOTS) {
+    const rec = byIndex.get(m.index);
+    updateModuleSlot(board.slots.get(m.index), m, rec?.kind === 'module-slot' ? rec : null, changed.has(m.index));
+  }
+  syncRovingKey();
+}
+
+const ARROW_DIRECTIONS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+
+/** Flèches entre touches, d'après la géométrie (hors mode Trouver, qui capte tout). */
+function onKeymapGridKeydown(e) {
+  if (state.findMode || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const dir = ARROW_DIRECTIONS[e.key];
+  const from = e.target?.closest?.('button.key[data-key]');
+  if (!dir || !from || !board) return;
+  e.preventDefault();
+  // Les touches absentes (boutons désactivés) ne prennent pas le focus : on continue dans la même direction.
+  let next = neighborKey(Number(from.dataset.key), dir);
+  while (next !== null) {
+    const btn = board.keys.get(next)?.btn;
+    if (btn && !btn.disabled) {
+      setRovingKey(next);
+      btn.focus();
+      return;
+    }
+    next = neighborKey(next, dir);
+  }
+}
+
+/** Un clic ou Tab donne le focus à une touche : elle devient l'arrêt de tabulation. */
+function onKeymapGridFocusin(e) {
+  const btn = e.target?.closest?.('button.key[data-key]');
+  if (btn && board?.root.contains(btn)) setRovingKey(Number(btn.dataset.key));
 }
 
 function renderKeymapExtra() {
@@ -1095,6 +1258,8 @@ function init() {
   }
   setupTabsKeyboard($('#profile > .tabs'));
   setupTabsKeyboard($('#layer-tabs'));
+  $('#keymap-grid').addEventListener('keydown', onKeymapGridKeydown);
+  $('#keymap-grid').addEventListener('focusin', onKeymapGridFocusin);
 
   window.addEventListener('beforeunload', (e) => {
     if (state.session?.busy || state.busy || isDirty()) {
