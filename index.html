@@ -16,7 +16,7 @@
     <header class="site-header">
       <h1>Naya Create — configuration libre</h1>
       <p class="subtitle">
-        Outil libre (GPL-3.0-or-later), non affilié à Naya. Firmware 0.3.41.0 : seule version observée dans les captures ; aucun essai matériel de cet outil à ce jour.
+        Outil libre (GPL-3.0-or-later), non affilié à Naya. Firmware 0.3.41.0 : seule version observée ; lecture et un premier flash vérifiés sur un vrai Create Left.
       </p>
     </header>
 
@@ -58,9 +58,24 @@
         <div id="view-keymap" role="tabpanel" aria-labelledby="tab-keymap">
           <div class="tabs layer-tabs" role="tablist" aria-label="Couches" id="layer-tabs"></div>
           <p class="hint">
-            La disposition physique des touches n'est pas connue : la grille montre les 74 touches par index
-            (0x00 à 0x49, en deux blocs de 37). L'index est le <code>position_id</code> de NayaFlow ; sa correspondance
-            avec l'emplacement réel de la touche reste à confirmer.
+            La grille montre les 74 touches (index 0x00 à 0x49, le <code>position_id</code> de NayaFlow) en cinq
+            rangées, moitié gauche et moitié droite. Cette disposition est <strong>déduite des libellés de la couche 0
+            (hypothèse)</strong> : l'ordre gauche/droite et l'appartenance aux rangées sont plausibles mais non mesurés.
+            Sur les autres couches, « ⌂ » rappelle la touche de la couche 0 à la même position.
+          </p>
+          <div class="toolbar find-toolbar">
+            <button type="button" id="btn-find" aria-pressed="false" aria-describedby="find-help">Trouver une touche</button>
+            <span id="find-status" class="status" role="status" aria-live="polite"></span>
+          </div>
+          <p id="find-help" class="hint">
+            « Trouver une touche » : activez le mode, puis appuyez sur une touche du Naya ; ses positions sont surlignées
+            sur la couche 0. La détection passe par le navigateur (le clavier envoie la touche à l'ordinateur comme
+            d'habitude) : <strong>rien n'est envoyé au clavier</strong>. Les modificateurs sont ignorés (Maj+A cherche A)
+            et les touches de couche (MO) ne produisent aucun événement. Pendant le mode, les touches sont captées,
+            Entrée, Espace et Tab compris (sauf dans un champ de saisie ou un dialogue). Pour sortir : Échap, re-clic sur
+            le bouton, perte de focus de la fenêtre, changement d'onglet ou ouverture d'un dialogue. Échap ne peut donc pas
+            être cherchée : sa position se lit dans la grille. Certains raccourcis du système ou du navigateur ne peuvent
+            pas être bloqués.
           </p>
           <ul class="legend" aria-label="Légende">
             <li class="cat-key">touche</li>
@@ -75,7 +90,7 @@
             <li class="modified-sample">modifiée</li>
           </ul>
           <div class="keymap-layout">
-            <div id="keymap-grid" class="keymap-grid"></div>
+            <div id="keymap-grid" class="keymap-grid" tabindex="-1"></div>
             <aside id="key-details" class="key-details" aria-live="polite" aria-label="Détails de la touche">
               <p class="hint">Choisissez une touche pour voir ses détails.</p>
             </aside>

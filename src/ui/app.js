@@ -9,7 +9,9 @@
  *   clavier) ; la cible (`state.target`) est ce que l'utilisateur veut écrire ;
  *   le plan est toujours `diffToWritePlan(session.profile, cible)` ;
  * - aucun port n'est ouvert sans clic sur « Connecter » (pas de `getPorts()`) ;
- * - tous les boutons d'action sont désactivés pendant une opération.
+ * - tous les boutons d'action sont désactivés pendant une opération ;
+ * - le mode « Trouver une touche » n'envoie rien au clavier : il écoute les
+ *   touches reçues par le navigateur et ne fait que surligner la grille.
  */
 
 import { toHex } from '../protocol/bytes.js';
@@ -34,7 +36,6 @@ import {
   formatListName,
   formatLogEntry,
   hexIndex,
-  keyBlocks,
   shortActionLabel,
   storeLocalBackup,
 } from './format.js';
@@ -48,6 +49,8 @@ import {
   usageOptions,
   usageValue,
 } from './editor-model.js';
+import { KEY_ROWS, SIDE_NAMES } from './layout.js';
+import { findKeyPositions, findMessage, shouldInterceptFindKey, usageForCode, usagesForCode } from './keycodes.js';
 import { deviceInfoView, flashReportView, keyFactsView, keymapExtraView, ledView, modulesView, planView, simulationView } from './views.js';
 
 const LOG_MAX_LINES = 5000;
@@ -68,6 +71,8 @@ const state = {
   disconnected: false,
   report: null,
   simulation: null,
+  findMode: false,
+  found: null, // { code, usage, positions } : dernier résultat du mode Trouver
 };
 
 const logLines = [];
@@ -150,6 +155,7 @@ function logEvent(level, message) {
 
 async function run(label, fn) {
   if (state.busy) return undefined;
+  exitFindMode();
   state.busy = true;
   setError(null);
   setStatus(label);
@@ -188,6 +194,7 @@ async function detectAndRead() {
 }
 
 async function teardown() {
+  exitFindMode();
   const { session, transport } = state;
   try {
     if (session) await session.close();
@@ -272,6 +279,7 @@ async function onDemo() {
 }
 
 function onPortDisconnect() {
+  exitFindMode();
   state.disconnected = true;
   setError(new Error('Le clavier a été déconnecté. Toutes les actions sont verrouillées ; cliquez sur « Déconnecter » pour fermer la session. Si le Left semble désynchronisé, éteignez-le puis rallumez-le.'));
   logEvent('error', 'port série déconnecté');
@@ -281,6 +289,8 @@ function onPortDisconnect() {
 
 async function onDisconnectClick() {
   if (!state.session || state.busy) return;
+  // Avant toute fenêtre de confirmation : le mode ne doit pas capter sa saisie.
+  exitFindMode();
   if (isDirty() && !window.confirm('Des modifications ne sont pas écrites. Déconnecter quand même ?')) return;
   state.busy = true;
   setStatus('Fermeture de la session…');
@@ -369,6 +379,8 @@ const simulateChecked = () => $('#chk-simulate').checked;
 
 async function onFlashClick() {
   if (!state.session || actionsLocked()) return;
+  // Avant `showModal()` : le dialogue mémorise l'élément actif pour lui rendre le focus.
+  exitFindMode();
   const { plan, errors } = planInfo();
   if (errors.length || !plan.length) return;
   if (simulateChecked()) {
@@ -472,6 +484,14 @@ function syncEditorWithSelection() {
   state.editorQuery = '';
 }
 
+/** Aucune touche sélectionnée : éditeur vidé (les modifications déjà appliquées restent dans la cible). */
+function clearSelection() {
+  state.selectedKey = null;
+  state.editor = null;
+  state.editorError = null;
+  state.editorQuery = '';
+}
+
 function selectKey(index) {
   state.selectedKey = index;
   syncEditorWithSelection();
@@ -482,6 +502,9 @@ function selectKey(index) {
 function selectLayer(layer) {
   state.layer = layer;
   syncEditorWithSelection();
+  const tabFocused = $('#layer-tabs').contains(document.activeElement);
+  renderLayerTabs();
+  if (tabFocused) $(`#layer-tabs [data-layer="${layer}"]`)?.focus();
   renderKeymap();
   renderDetails();
   renderKeymapExtra();
@@ -515,6 +538,124 @@ function revertKey() {
   state.target = next;
   syncEditorWithSelection();
   renderAll();
+}
+
+// ---------------------------------------------------------------------------
+// Mode « Trouver une touche » (rien n'est envoyé au clavier)
+// ---------------------------------------------------------------------------
+
+const FIND_LISTENER_OPTIONS = { capture: true };
+
+const canFind = () => Boolean(state.target) && !state.busy;
+
+let findStatusFrame = 0;
+
+/**
+ * Message du mode dans la zone `aria-live`. Le texte est vidé puis réécrit au
+ * frame suivant : un même résultat obtenu deux fois de suite est réannoncé.
+ */
+function setFindStatus(text) {
+  const el = $('#find-status');
+  cancelAnimationFrame(findStatusFrame);
+  findStatusFrame = 0;
+  if (!el) return;
+  el.textContent = '';
+  if (!text) return;
+  findStatusFrame = requestAnimationFrame(() => {
+    findStatusFrame = 0;
+    el.textContent = text;
+  });
+}
+
+function enterFindMode() {
+  if (state.findMode || !canFind()) return;
+  state.findMode = true;
+  state.found = null;
+  window.addEventListener('keydown', onFindKeydown, FIND_LISTENER_OPTIONS);
+  window.addEventListener('keyup', onFindKeyup, FIND_LISTENER_OPTIONS);
+  window.addEventListener('blur', onFindBlur);
+  setFindStatus('Mode Trouver actif : appuyez sur une touche du clavier (sortie : Échap, re-cliquer sur le bouton ou quitter la fenêtre).');
+  renderFindControls();
+  renderKeymap();
+  // Focus sur un conteneur non interactif : Entrée, Espace et Tab ne visent plus le bouton.
+  $('#keymap-grid').focus({ preventScroll: true });
+}
+
+/**
+ * Sort du mode et efface le surlignage. Sans effet si le mode est inactif.
+ * Le focus revient au bouton seulement s'il était dans la grille (sortie par
+ * Échap) : un clic sur un onglet ou un dialogue garde la main sur le focus.
+ */
+function exitFindMode() {
+  if (!state.findMode) return;
+  state.findMode = false;
+  state.found = null;
+  window.removeEventListener('keydown', onFindKeydown, FIND_LISTENER_OPTIONS);
+  window.removeEventListener('keyup', onFindKeyup, FIND_LISTENER_OPTIONS);
+  window.removeEventListener('blur', onFindBlur);
+  setFindStatus('');
+  renderFindControls();
+  renderKeymap();
+  if ($('#keymap-grid').contains(document.activeElement)) $('#btn-find').focus();
+}
+
+function onFindToggle() {
+  if (state.findMode) exitFindMode();
+  else enterFindMode();
+}
+
+function onFindBlur() {
+  exitFindMode();
+}
+
+const findDecision = (e) => shouldInterceptFindKey(e, { dialogOpen: Boolean(document.querySelector('dialog[open]')) });
+
+/**
+ * Touche reçue par le navigateur : on bloque son effet habituel (autant que
+ * le navigateur le permet), puis on cherche son usage HID sur la couche 0.
+ * `event.code` désigne la position physique, sans les modificateurs : Maj+A
+ * cherche donc A. Échap sans modificateur fait sortir du mode ; la saisie dans
+ * un champ ou un dialogue ouvert n'est pas captée.
+ */
+function onFindKeydown(e) {
+  const decision = findDecision(e);
+  if (decision === 'pass') return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (decision === 'exit') {
+    exitFindMode();
+    return;
+  }
+  if (decision !== 'find' || !state.findMode || !state.target) return;
+  const usage = usageForCode(e.code);
+  const layer0 = state.target.layer(0);
+  const positions = usage === null || !layer0 ? [] : findKeyPositions(layer0.records, usagesForCode(e.code));
+  state.found = { code: e.code, usage, positions };
+  setFindStatus(layer0 ? findMessage(state.found) : 'Couche 0 absente de ce profil : recherche impossible.');
+  if (state.layer !== 0 && layer0) {
+    // L'éditeur ne doit pas viser en silence la même position sur la couche 0.
+    clearSelection();
+    selectLayer(0);
+  } else {
+    renderKeymap();
+  }
+}
+
+/** Le relâchement est aussi bloqué : Espace active un bouton au relâchement. */
+function onFindKeyup(e) {
+  if (findDecision(e) === 'pass') return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+/** Libellé fixe (dans le HTML) ; l'état actif passe par `aria-pressed` et le style. */
+function renderFindControls() {
+  const btn = $('#btn-find');
+  if (!btn) return;
+  const disabled = !canFind();
+  if (btn.disabled !== disabled) btn.disabled = disabled;
+  const pressed = String(state.findMode);
+  if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
 }
 
 // ---------------------------------------------------------------------------
@@ -600,46 +741,54 @@ function renderLayerTabs() {
 
 function renderKeymap() {
   const grid = $('#keymap-grid');
+  renderFindControls();
   if (!state.target) return;
   const layer = state.target.layer(state.layer);
   const changed = changedRecordsByArea(differences(), 'layer').get(state.layer) ?? new Set();
   const byIndex = new Map((layer?.records ?? []).map((r) => [r.index, r]));
-  const [first, second] = keyBlocks();
-  const block = (indices, title) =>
+  // Rappel de la couche 0 sur les autres couches, pour se repérer.
+  const base = state.layer !== 0 ? new Map((state.target.layer(0)?.records ?? []).map((r) => [r.index, r])) : null;
+  const found = state.findMode && state.found && state.layer === 0 ? new Set(state.found.positions) : new Set();
+  const keyButton = (i) => {
+    const rec = byIndex.get(i);
+    if (!rec) return h('button', { type: 'button', class: 'key cat-unknown', disabled: true }, h('span', { class: 'k-index' }, hexIndex(i)), 'absente');
+    const d = decodeAction(actionOf(rec));
+    const cat = actionCategory(d);
+    const { main, sub } = shortActionLabel(d);
+    const modified = changed.has(i);
+    const isFound = found.has(i);
+    const baseRec = base?.get(i);
+    const baseLabel = baseRec ? shortActionLabel(decodeAction(actionOf(baseRec))).main : null;
+    return h(
+      'button',
+      {
+        type: 'button',
+        class: `key cat-${cat}${modified ? ' modified' : ''}${isFound ? ' found' : ''}`,
+        'aria-pressed': String(state.selectedKey === i),
+        'aria-label':
+          `Touche ${hexIndex(i)} : ${d.label} (${CATEGORY_NAMES[cat]})` +
+          `${baseLabel !== null ? `, couche 0 : ${baseLabel}` : ''}${modified ? ', modifiée' : ''}${isFound ? ', trouvée' : ''}`,
+        title: `${hexIndex(i)} · ${d.label}${baseLabel !== null ? `\ncouche 0 : ${baseLabel}` : ''}\n${toHex(rec.raw)}`,
+        dataset: { key: String(i) },
+        onclick: () => selectKey(i),
+      },
+      h('span', { class: 'k-index' }, hexIndex(i)),
+      h('span', { class: 'k-main' }, main),
+      h('span', { class: 'k-sub' }, sub || CATEGORY_NAMES[cat]),
+      baseLabel !== null ? h('span', { class: 'k-base', 'aria-hidden': 'true' }, `⌂ ${baseLabel}`) : null,
+    );
+  };
+  const half = (side) =>
     h(
       'div',
-      { class: 'key-block' },
-      h('h3', {}, title),
-      h(
-        'div',
-        { class: 'keys', role: 'group', 'aria-label': title },
-        indices.map((i) => {
-          const rec = byIndex.get(i);
-          if (!rec) return h('button', { type: 'button', class: 'key cat-unknown', disabled: true }, h('span', { class: 'k-index' }, hexIndex(i)), 'absente');
-          const d = decodeAction(actionOf(rec));
-          const cat = actionCategory(d);
-          const { main, sub } = shortActionLabel(d);
-          const modified = changed.has(i);
-          return h(
-            'button',
-            {
-              type: 'button',
-              class: `key cat-${cat}${modified ? ' modified' : ''}`,
-              'aria-pressed': String(state.selectedKey === i),
-              'aria-label': `Touche ${hexIndex(i)} : ${d.label} (${CATEGORY_NAMES[cat]})${modified ? ', modifiée' : ''}`,
-              title: `${hexIndex(i)} · ${d.label}\n${toHex(rec.raw)}`,
-              dataset: { key: String(i) },
-              onclick: () => selectKey(i),
-            },
-            h('span', { class: 'k-index' }, hexIndex(i)),
-            h('span', { class: 'k-main' }, main),
-            h('span', { class: 'k-sub' }, sub || CATEGORY_NAMES[cat]),
-          );
-        }),
+      { class: `key-half key-half-${side}`, role: 'group', 'aria-label': `Moitié ${SIDE_NAMES[side]}` },
+      h('h3', {}, `Moitié ${SIDE_NAMES[side]}`),
+      KEY_ROWS.map((r) =>
+        h('div', { class: 'key-row', role: 'group', 'aria-label': `${r.name}, ${SIDE_NAMES[side]}` }, r[side].map(keyButton)),
       ),
     );
   const focused = document.activeElement?.dataset?.key;
-  replace(grid, block(first, `Touches ${hexIndex(first[0])} à ${hexIndex(first.at(-1))}`), block(second, `Touches ${hexIndex(second[0])} à ${hexIndex(second.at(-1))}`));
+  replace(grid, h('div', { class: 'key-halves' }, half('left'), half('right')));
   if (focused !== undefined) grid.querySelector(`[data-key="${focused}"]`)?.focus();
 }
 
@@ -653,7 +802,7 @@ function renderKeymapExtra() {
 function renderDetails() {
   const el = $('#key-details');
   if (!state.target || state.selectedKey === null) {
-    replace(el, h('p', { class: 'hint' }, 'Choisissez une touche pour voir ses détails.'));
+    replace(el, h('p', { class: 'hint' }, 'Aucune touche sélectionnée. Choisissez une touche pour voir ses détails.'));
     return;
   }
   const rec = layerRecord(state.target, state.layer, state.selectedKey);
@@ -917,6 +1066,7 @@ function init() {
   $('#chk-simulate').addEventListener('change', renderFlash);
   $('#btn-flash').addEventListener('click', onFlashClick);
   $('#btn-flash-confirm').addEventListener('click', onFlashConfirm);
+  $('#btn-find').addEventListener('click', onFindToggle);
   $('#btn-copy-log').addEventListener('click', async () => {
     const ok = await copyText(logLines.join('\n'));
     if (ok) {
@@ -938,6 +1088,7 @@ function init() {
   });
   for (const v of ['keymap', 'modules', 'led']) {
     $(`#tab-${v}`).addEventListener('click', () => {
+      if (v !== 'keymap') exitFindMode();
       state.view = v;
       renderProfile();
     });

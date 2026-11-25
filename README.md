@@ -7,7 +7,11 @@ L'éditeur, Naya B.V., a fait faillite. Son outil officiel, NayaFlow, n'existe q
 ## Statut
 
 - **Version 1**, expérimentale. Projet indépendant, **non affilié à Naya**.
-- Firmware **0.3.41.0** : c'est la seule version observée dans les captures qui ont servi à documenter le protocole. **Aucun essai matériel de cet outil n'a été fait à ce jour** (il est testé contre des rejeus de captures et un faux clavier). Avec un autre firmware, la page reste en **lecture seule**.
+- Firmware **0.3.41.0** : c'est la seule version observée dans les captures qui ont servi à documenter le protocole. Avec un autre firmware, la page reste en **lecture seule**.
+- **Essais sur matériel** (un Create Left, firmware 0.3.41.0, le 25/11/2026) :
+  - lecture complète, identique octet pour octet à l'état relevé dans les captures NayaFlow ; déconnexion puis reconnexion sans désynchronisation ;
+  - un aller-retour en écriture : une touche de la couche 2 passée de « aucune action » à Mute, puis remise à l'état d'origine. Chaque fois : accusé exact (environ 130 ms), relecture identique à la cible, SET/GET ACTIVITY TIMEOUTS. Les trames émises sont celles qu'aurait envoyées NayaFlow ; elles servent de test de non-régression (`test/real-flash.test.js`).
+- Le reste (hold-tap, MO, restauration d'une sauvegarde, réglage du Touch, couleurs) n'est vérifié que contre des rejeus de captures et un faux clavier.
 - La lecture et la sauvegarde sont sûres (aucune commande d'écriture n'est envoyée). L'écriture est volontairement limitée : voir « Sécurité » et « Limites ».
 
 ## Navigateurs pris en charge
@@ -40,7 +44,7 @@ La page étant statique (HTML, CSS et modules ES natifs, sans dépendance ni ét
 2. **Connecter** : branchez le Left en USB, cliquez sur « Connecter le Create Left » et choisissez le port. Seule la moitié gauche (USB `37D1:0064`) est proposée ; le Right n'est jamais ouvert.
 3. **Lecture seule d'abord** : la page détecte le clavier puis lit tout le profil, sans rien écrire. Elle affiche le firmware, l'état de la lecture (« lecture propre » ou la liste des problèmes) et dit si l'écriture est autorisée, avec les raisons dans le cas contraire.
 4. **Exporter une sauvegarde** : « Exporter la sauvegarde JSON » télécharge `naya-create-backup-AAAAMMJJ-HHMMSS.json`. Gardez-la : elle permet de revenir en arrière.
-5. **Consulter** : onglets Keymap (3 couches), Modules et LED. Survolez une touche pour voir son action et ses octets, cliquez pour les détails.
+5. **Consulter** : onglets Keymap (3 couches), Modules et LED. Survolez une touche pour voir son action et ses octets, cliquez pour les détails. La grille range les touches en cinq rangées, moitié gauche et moitié droite (disposition déduite, voir « Limites ») ; sur les couches autres que 0, « ⌂ » rappelle la touche de la couche 0 à la même position. Le bouton **« Trouver une touche »** surligne sur la couche 0 la ou les positions de la touche sur laquelle vous appuyez : la détection passe par le navigateur (le clavier envoie la touche à l'ordinateur comme d'habitude), **rien n'est envoyé au clavier** ; les touches de couche (MO) ne produisent aucun événement. Pendant ce mode les touches sont captées (sauf dans un champ de saisie ou un dialogue) ; on en sort par **Échap**, en re-cliquant sur le bouton, quand la fenêtre perd le focus, en changeant d'onglet ou à l'ouverture d'un dialogue. Échap ne peut donc pas être cherchée : sa position se lit dans la grille. Certains raccourcis du système ou du navigateur ne peuvent pas être bloqués.
 6. **Éditer** (seulement si l'écriture est autorisée, ou en démo) : cliquez sur une touche et choisissez une touche simple, une combinaison (avec LCTRL, LSHIFT, LALT, LGUI), une couche MO, un hold-tap (maintien = MO, tap = touche sans modificateur ; 200 ms, fixe), transparente (pas sur la couche 0) ou aucune action. Les touches modifiées sont signalées. « Annuler les modifications » revient à la lecture. Vous pouvez aussi **importer** une sauvegarde : elle devient la version à écrire, et les différences sont toujours calculées par rapport à la lecture du clavier.
 7. **Simuler** : le panneau « Modifications à écrire » liste chaque commande avec sa trame en hexadécimal. La case « Simulation (n'envoie rien) » est cochée par défaut.
 8. **Flasher** : décochez « Simulation », cliquez sur « Écrire sur le clavier… ». La confirmation propose (coché par défaut) de **télécharger d'abord une sauvegarde** de la lecture actuelle ; une copie datée est aussi gardée dans le stockage local du navigateur. Après les écritures, le profil est entièrement relu ; si la relecture est identique, la page envoie **SET ACTIVITY TIMEOUTS avec les mêmes 12 octets que ceux lus** au départ (comme NayaFlow), puis les relit. La simulation et la confirmation montrent cette dernière trame. Le rapport affiche chaque écriture et son accusé, puis la vérification. Après un succès, la relecture devient la nouvelle référence. Si la relecture échoue, l'état du clavier est inconnu : l'écriture reste verrouillée et il faut se reconnecter.
@@ -64,7 +68,7 @@ La page étant statique (HTML, CSS et modules ES natifs, sans dépendance ni ét
   - des **couleurs LED déjà présentes** dans les cartes LED lues sur ce clavier (n'importe quelle couche) : on ne fait que rejouer des octets observés, une couleur nouvelle est refusée ;
   - sur les touches, les mêmes actions que l'éditeur, plus celles déjà vues en capture (souris : boutons seulement ; hold-tap : maintien MO, tap sans modificateur, 200 ms, hold-preferred).
 - Chaque commande d'écriture tient en **un seul paquet de 242 octets au plus**. Si une couche porte trop de modifications, le plan est refusé : **flashez en plusieurs fois**.
-- **Géométrie physique inconnue** : la grille montre les 74 touches par index (0x00 à 0x49, en deux blocs de 37). L'index est le `position_id` de NayaFlow ; la correspondance avec l'emplacement réel de chaque touche reste à confirmer.
+- **Disposition déduite, non mesurée** : la grille montre les 74 touches (index 0x00 à 0x49, le `position_id` de NayaFlow) en cinq rangées, moitié gauche puis moitié droite (rangée 1 : 0x00-0x07 | 0x08-0x0F ; rangée 2 : 0x10-0x16 | 0x17-0x1D ; rangée 3 : 0x1E-0x25 | 0x26-0x2D ; rangée 4 : 0x2E-0x35 | 0x36-0x3D ; rangée 5, pouces : 0x3E-0x43 | 0x44-0x49). Cette table est **déduite des libellés de la couche 0 (hypothèse)** : l'ordre gauche/droite et l'appartenance aux rangées sont plausibles mais non mesurés, et aucune géométrie (décalage des colonnes, position des pouces) n'est représentée. Le mode « Trouver une touche » aide à vérifier une position sur son propre clavier.
 - Le sens de certains octets (types de modules, couleurs LED, délais d'activité) est une **hypothèse**, signalée comme telle dans l'interface.
 - La moitié **Right n'est jamais adressée** ; tout passe par le Left.
 - Si le Left semble **désynchronisé** (pas de réponse, réponses incohérentes) : déconnectez, **éteignez-le puis rallumez-le**, et reconnectez.
@@ -79,7 +83,7 @@ npm test
 ```
 
 - `src/protocol/`, `src/model/`, `src/device/` : noyau protocole (cadrage, liste blanche, enregistrements, profil, session, faux clavier, transport Web Serial). Le JSDoc en tête de chaque module décrit son API.
-- `src/ui/` : interface (modules ES natifs, sans framework). La logique sans DOM (`format.js`, `editor-model.js`) est testée sous Node.
+- `src/ui/` : interface (modules ES natifs, sans framework). La logique sans DOM (`format.js`, `editor-model.js`, `layout.js`, `keycodes.js`) est testée sous Node.
 - `test/` : tests `node --test test/*.test.js` (les fichiers de `test/helpers/` ne sont pas des tests), dont des rejeus de trames réelles anonymisées (`test/fixtures/*.json`).
 - Régénérer les fixtures à partir des captures strace : `node tools/extract-fixtures.mjs "/chemin/vers/le/dossier/des/captures"`.
 - Régénérer le profil de démonstration à partir de la fixture de lecture : `node tools/make-demo-profile.mjs`.

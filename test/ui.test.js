@@ -22,7 +22,6 @@ import {
   backupFileName,
   changedRecordsByArea,
   formatRanges,
-  keyBlocks,
   ledGroups,
   moduleRecordName,
   moduleTypeName,
@@ -86,14 +85,6 @@ test('catégories et libellés courts des actions', () => {
       assert.ok(shortActionLabel(decodeAction(actionOf(r))).main.length > 0);
     }
   }
-});
-
-test('grille : deux blocs de 37 touches couvrant 0x00-0x49', () => {
-  const [a, b] = keyBlocks();
-  assert.equal(a.length, 37);
-  assert.equal(b.length, 37);
-  assert.equal(a[0], 0);
-  assert.equal(b.at(-1), 0x49);
 });
 
 test('plages et regroupement LED (teinte supposée u16 LE)', () => {

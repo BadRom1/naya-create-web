@@ -344,32 +344,48 @@ dl.facts dd {
   border-bottom-style: dashed;
 }
 
-/* Grille des touches */
+/* Grille des touches : deux moitiés côte à côte (rangées déduites, voir
+   src/ui/layout.js), qui passent l'une sous l'autre quand la place manque.
+   Les détails de la touche viennent sous la grille pour laisser la largeur
+   aux deux moitiés. */
 .keymap-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
 }
-@media (max-width: 960px) {
-  .keymap-layout {
-    grid-template-columns: 1fr;
-  }
-}
 
-.key-block {
-  margin-bottom: 0.8rem;
+.key-halves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.6rem;
 }
-.key-block h3 {
+.key-half {
+  flex: 1 1 26rem;
+  min-width: 0;
+}
+.key-half h3 {
   margin-top: 0.2rem;
   font-size: 0.95rem;
   color: var(--muted);
 }
-
-.keys {
+.key-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: 0.35rem;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.3rem;
+  margin-bottom: 0.3rem;
+}
+.key-row:last-child {
+  margin-top: 0.5rem;
+}
+
+.find-toolbar {
+  margin: 0.4rem 0 0.2rem;
+}
+#btn-find[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
 }
 
 .key {
@@ -399,6 +415,26 @@ dl.facts dd {
   font-size: 0.72rem;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+.key .k-base {
+  font-size: 0.7rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  border-top: 1px dotted var(--border);
+  margin-top: auto;
+}
+.key.found {
+  outline: 4px solid var(--ok);
+  outline-offset: 2px;
+  background: var(--ok-bg);
+}
+.key.found::before {
+  content: '◎';
+  position: absolute;
+  bottom: 0.15rem;
+  right: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--ok);
 }
 .key[aria-pressed='true'] {
   outline: 3px solid var(--accent);

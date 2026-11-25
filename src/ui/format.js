@@ -9,7 +9,7 @@
 
 import { hex2, readU32le } from '../protocol/bytes.js';
 import { PAGE } from '../protocol/hid.js';
-import { BEHAVIOUR, KEY_COUNT, KEY_FIRST } from '../protocol/records.js';
+import { BEHAVIOUR } from '../protocol/records.js';
 
 export { hex2 };
 export const hexIndex = (n) => `0x${hex2(n)}`;
@@ -214,15 +214,8 @@ export function shortActionLabel(decoded) {
 }
 
 // ---------------------------------------------------------------------------
-// Grille et différences
+// Différences
 // ---------------------------------------------------------------------------
-
-/** Deux blocs de 37 index de touche (0x00-0x24 et 0x25-0x49). */
-export function keyBlocks() {
-  const half = KEY_COUNT / 2;
-  const all = Array.from({ length: KEY_COUNT }, (_, i) => KEY_FIRST + i);
-  return [all.slice(0, half), all.slice(half)];
-}
 
 /**
  * Enregistrements modifiés par couche, d'après `compareProfiles(reference, cible)` :
