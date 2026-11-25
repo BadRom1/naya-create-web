@@ -1,0 +1,178 @@
+/**
+ * @module ui/editor-model
+ *
+ * Modèle de l'éditeur de touche, sans DOM : ce que l'éditeur v1 sait
+ * proposer, l'état du formulaire déduit d'une action existante, et la
+ * construction de l'action avec les encodeurs du noyau (qui font foi).
+ *
+ * Types proposés :
+ * - `key` : touche simple (page clavier ou consumer, sans modificateur) ;
+ * - `combo` : touche clavier + LCTRL/LSHIFT/LALT/LGUI ;
+ * - `mo` : MO(couche), couches existantes ;
+ * - `holdtap` : maintien = MO(couche), tap = touche sans modificateur ;
+ *   flavour 0 et 200 ms fixes (seule forme capturée) ;
+ * - `trans` : transparente (jamais sur la couche 0) ;
+ * - `none` : aucune action.
+ */
+
+import { CONSUMER_USAGES, KEYBOARD_USAGES, MODIFIER_BITS, PAGE } from '../protocol/hid.js';
+import {
+  BEHAVIOUR,
+  HOLD_TAP_FLAVOUR,
+  HOLD_TAP_TERM_MS,
+  decodeAction,
+  encodeHoldTap,
+  encodeKey,
+  encodeMo,
+  encodeNone,
+  encodeTrans,
+} from '../protocol/records.js';
+
+export const EDITOR_KINDS = Object.freeze([
+  { kind: 'key', label: 'Touche simple' },
+  { kind: 'combo', label: 'Combinaison (touche + modificateurs)' },
+  { kind: 'mo', label: 'Couche momentanée (MO)' },
+  { kind: 'holdtap', label: 'Hold-tap (maintien = MO, tap = touche)' },
+  { kind: 'trans', label: 'Transparente' },
+  { kind: 'none', label: 'Aucune action' },
+]);
+
+/** Modificateurs proposés (les droits ne sont pas confirmés : exclus). */
+export const EDITOR_MODIFIERS = Object.freeze(['LCTRL', 'LSHIFT', 'LALT', 'LGUI']);
+
+export { HOLD_TAP_FLAVOUR, HOLD_TAP_TERM_MS };
+
+/** Types proposés pour une couche donnée (pas de transparente sur la couche 0). */
+export function kindsForLayer(layer) {
+  return EDITOR_KINDS.filter((k) => !(k.kind === 'trans' && layer === 0));
+}
+
+/** Liste des usages proposés : page clavier (0x07) puis consumer (0x0C). */
+export function usageOptions() {
+  const opts = [];
+  for (const [u, name] of Object.entries(KEYBOARD_USAGES)) {
+    opts.push({ page: PAGE.KEYBOARD, usage: Number(u), name, value: `07:${Number(u).toString(16)}`, group: 'Clavier' });
+  }
+  for (const [u, name] of Object.entries(CONSUMER_USAGES)) {
+    opts.push({ page: PAGE.CONSUMER, usage: Number(u), name, value: `0c:${Number(u).toString(16)}`, group: 'Consumer (média)' });
+  }
+  return opts;
+}
+
+/** Filtre insensible à la casse sur le nom ou le code hexadécimal (« 0x29 », « 29 »). */
+export function filterUsages(options, query) {
+  const q = String(query ?? '').trim().toLowerCase();
+  if (!q) return options;
+  const qHex = q.replace(/^0x/, '');
+  return options.filter((o) => {
+    const name = o.name.toLowerCase();
+    if (name.includes(q) || name.replace(/_/g, ' ').includes(q)) return true;
+    return /^[0-9a-f]{1,4}$/.test(qHex) && o.usage === parseInt(qHex, 16);
+  });
+}
+
+export function parseUsageValue(value) {
+  const m = /^([0-9a-f]{2}):([0-9a-f]{1,4})$/.exec(value ?? '');
+  if (!m) return null;
+  return { page: parseInt(m[1], 16), usage: parseInt(m[2], 16) };
+}
+
+export function usageValue(page, usage) {
+  return `${page.toString(16).padStart(2, '0')}:${usage.toString(16)}`;
+}
+
+function modsToList(mask) {
+  return EDITOR_MODIFIERS.filter((m) => mask & MODIFIER_BITS[m]);
+}
+
+/**
+ * État initial du formulaire pour une action existante.
+ * `{ kind, page, usage, mods: string[], layer, supported }` ; `supported` est
+ * faux si l'action actuelle n'est pas représentable dans l'éditeur v1.
+ */
+export function editorStateFromAction(action, { layer, layerIndices }) {
+  const d = decodeAction(action);
+  const otherLayer = layerIndices.find((l) => l !== layer) ?? layerIndices[0] ?? 0;
+  const base = { kind: 'key', page: PAGE.KEYBOARD, usage: 0x04, mods: [], layer: otherLayer, supported: true };
+  if (!d.known) return { ...base, supported: false };
+  switch (d.type) {
+    case BEHAVIOUR.KEY_PRESS: {
+      const { usage, page, mods } = d.params;
+      const onlyLeft = (mods & ~0x0f) === 0;
+      return {
+        ...base,
+        kind: mods ? 'combo' : 'key',
+        page,
+        usage,
+        mods: modsToList(mods),
+        supported: onlyLeft,
+      };
+    }
+    case BEHAVIOUR.MO:
+      return { ...base, kind: 'mo', layer: d.params.layer };
+    case BEHAVIOUR.HOLD_TAP: {
+      const p = d.params;
+      if (p.holdType !== BEHAVIOUR.MO || p.tapType !== BEHAVIOUR.KEY_PRESS) return { ...base, kind: 'holdtap', supported: false };
+      return {
+        ...base,
+        kind: 'holdtap',
+        layer: p.hold.params.layer,
+        page: p.tap.params.page,
+        usage: p.tap.params.usage,
+        mods: [],
+        // flavour et tapping term fixes en v1 ; tap sans modificateur.
+        supported: p.flavour === HOLD_TAP_FLAVOUR && p.termMs === HOLD_TAP_TERM_MS && p.tap.params.mods === 0,
+      };
+    }
+    case BEHAVIOUR.TRANS:
+      return { ...base, kind: 'trans' };
+    case BEHAVIOUR.NONE:
+      return { ...base, kind: 'none' };
+    default:
+      return { ...base, supported: false };
+  }
+}
+
+function modsMask(mods) {
+  let m = 0;
+  for (const name of mods ?? []) {
+    if (!EDITOR_MODIFIERS.includes(name)) throw new RangeError(`modificateur ${name} non proposé`);
+    m |= MODIFIER_BITS[name];
+  }
+  return m;
+}
+
+/**
+ * Action `[TYPE][LEN][données]` correspondant à l'état du formulaire. Lève
+ * une erreur lisible (celle de l'encodeur du noyau le cas échéant).
+ */
+export function buildAction(state, { layer, layerIndices }) {
+  switch (state.kind) {
+    case 'key':
+      return encodeKey({ usage: state.usage, page: state.page, mods: 0 });
+    case 'combo': {
+      if (state.page !== PAGE.KEYBOARD) throw new RangeError('combinaison : choisissez une touche de la page clavier');
+      const mods = modsMask(state.mods);
+      if (!mods) throw new RangeError('combinaison : cochez au moins un modificateur');
+      return encodeKey({ usage: state.usage, page: state.page, mods });
+    }
+    case 'mo':
+      if (!layerIndices.includes(state.layer)) throw new RangeError(`couche ${state.layer} inexistante`);
+      return encodeMo(state.layer);
+    case 'holdtap':
+      if (!layerIndices.includes(state.layer)) throw new RangeError(`couche ${state.layer} inexistante`);
+      return encodeHoldTap({
+        layer: state.layer,
+        tap: { usage: state.usage, page: state.page, mods: 0 },
+        termMs: HOLD_TAP_TERM_MS,
+        flavour: HOLD_TAP_FLAVOUR,
+      });
+    case 'trans':
+      if (layer === 0) throw new RangeError('transparente interdite sur la couche 0 (couche de base)');
+      return encodeTrans();
+    case 'none':
+      return encodeNone();
+    default:
+      throw new RangeError(`type d'action « ${state.kind} » non proposé`);
+  }
+}

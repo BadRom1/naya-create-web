@@ -1,0 +1,959 @@
+/**
+ * @module ui/app
+ *
+ * Contrôleur de la page : connexion (Web Serial ou mode démo), lecture,
+ * édition de la keymap, sauvegarde, plan et flash, journal.
+ *
+ * Règles :
+ * - la référence est toujours `session.profile` (dernière lecture du
+ *   clavier) ; la cible (`state.target`) est ce que l'utilisateur veut écrire ;
+ *   le plan est toujours `diffToWritePlan(session.profile, cible)` ;
+ * - aucun port n'est ouvert sans clic sur « Connecter » (pas de `getPorts()`) ;
+ * - tous les boutons d'action sont désactivés pendant une opération.
+ */
+
+import { toHex } from '../protocol/bytes.js';
+import { actionOf, decodeAction } from '../protocol/records.js';
+import { PAGE } from '../protocol/hid.js';
+import { PlanError, compareProfiles, diffToWritePlan, fromBackup, setKey, toBackup } from '../model/profile.js';
+import { Session, planToFrames } from '../device/session.js';
+import { FakeKeyboard } from '../device/fake-keyboard.js';
+import {
+  NAYA_LEFT_PRODUCT_ID,
+  NAYA_VENDOR_ID,
+  WebSerialTransport,
+  isWebSerialAvailable,
+  requestLeftPort,
+} from '../device/webserial-transport.js';
+import { $, copyText, downloadText, h, replace, safeLocalStorage, selectContents } from './dom.js';
+import {
+  CATEGORY_NAMES,
+  actionCategory,
+  backupFileName,
+  changedRecordsByArea,
+  formatListName,
+  formatLogEntry,
+  hexIndex,
+  keyBlocks,
+  shortActionLabel,
+  storeLocalBackup,
+} from './format.js';
+import {
+  EDITOR_MODIFIERS,
+  buildAction,
+  editorStateFromAction,
+  filterUsages,
+  kindsForLayer,
+  parseUsageValue,
+  usageOptions,
+  usageValue,
+} from './editor-model.js';
+import { deviceInfoView, flashReportView, keyFactsView, keymapExtraView, ledView, modulesView, planView, simulationView } from './views.js';
+
+const LOG_MAX_LINES = 5000;
+const USAGE_OPTIONS = usageOptions();
+
+const state = {
+  mode: null, // 'device' | 'demo'
+  session: null,
+  transport: null,
+  target: null,
+  layer: 0,
+  view: 'keymap',
+  selectedKey: null,
+  editor: null,
+  editorError: null,
+  editorQuery: '',
+  busy: false,
+  disconnected: false,
+  report: null,
+  simulation: null,
+};
+
+const logLines = [];
+let logRenderPending = false;
+
+// ---------------------------------------------------------------------------
+// État dérivé
+// ---------------------------------------------------------------------------
+
+const reference = () => state.session?.profile ?? null;
+
+function differences() {
+  const ref = reference();
+  return ref && state.target ? compareProfiles(ref, state.target) : [];
+}
+
+const isDirty = () => differences().length > 0;
+
+function planInfo() {
+  const ref = reference();
+  if (!ref || !state.target) return { plan: [], frames: [], errors: [] };
+  try {
+    const plan = diffToWritePlan(ref, state.target);
+    return { plan, frames: planToFrames(plan).map((f) => toHex(f)), errors: [] };
+  } catch (e) {
+    return { plan: [], frames: [], errors: e instanceof PlanError ? e.errors : [e.message] };
+  }
+}
+
+/** Éditeur affiché : écriture autorisée sur ce clavier, ou mode démo. */
+function canEdit() {
+  if (!reference() || !state.target || state.busy || state.disconnected) return false;
+  return state.mode === 'demo' || state.session.canWrite();
+}
+
+const actionsLocked = () => state.busy || state.disconnected;
+
+// ---------------------------------------------------------------------------
+// Messages et journal
+// ---------------------------------------------------------------------------
+
+function setStatus(text) {
+  $('#status').textContent = text;
+}
+
+function errorText(e) {
+  if (!e) return '';
+  if (e instanceof PlanError) return `Plan refusé :\n- ${e.errors.join('\n- ')}`;
+  return e.message ?? String(e);
+}
+
+function setError(e) {
+  const el = $('#error');
+  el.textContent = errorText(e);
+  el.hidden = !e;
+}
+
+function pushLog(entry) {
+  logLines.push(formatLogEntry(entry));
+  if (logLines.length > LOG_MAX_LINES) logLines.splice(0, logLines.length - LOG_MAX_LINES);
+  if (!logRenderPending) {
+    logRenderPending = true;
+    requestAnimationFrame(() => {
+      logRenderPending = false;
+      const pre = $('#log');
+      const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+      pre.textContent = logLines.join('\n');
+      if (atBottom) pre.scrollTop = pre.scrollHeight;
+    });
+  }
+}
+
+function logEvent(level, message) {
+  pushLog({ kind: 'event', level, message: `[interface] ${message}`, time: Date.now() });
+}
+
+// ---------------------------------------------------------------------------
+// Opérations (toujours une à la fois)
+// ---------------------------------------------------------------------------
+
+async function run(label, fn) {
+  if (state.busy) return undefined;
+  state.busy = true;
+  setError(null);
+  setStatus(label);
+  renderAll();
+  try {
+    return await fn();
+  } catch (e) {
+    setError(e);
+    logEvent('error', errorText(e));
+    return undefined;
+  } finally {
+    state.busy = false;
+    renderAll();
+  }
+}
+
+function startSession(transport, usbInfo, mode) {
+  state.mode = mode;
+  state.transport = mode === 'device' ? transport : null;
+  state.disconnected = false;
+  state.session = new Session(transport, { usbInfo, onLog: pushLog });
+}
+
+async function detectAndRead() {
+  setStatus('Détection du clavier…');
+  const { fw } = await state.session.detect();
+  setStatus(`Firmware ${fw}. Lecture du profil (lecture seule)…`);
+  renderAll();
+  await state.session.readProfile();
+  state.target = state.session.profile.clone();
+  state.layer = state.target.layerIndices[0] ?? 0;
+  state.selectedKey = null;
+  state.report = null;
+  state.simulation = null;
+  setStatus(`Profil lu : firmware ${fw}, ${state.target.layers.length} couches.`);
+}
+
+async function teardown() {
+  const { session, transport } = state;
+  try {
+    if (session) await session.close();
+  } catch (e) {
+    logEvent('warn', `fermeture : ${e.message}`);
+  }
+  if (transport && !transport.closed) {
+    try {
+      await transport.close();
+    } catch {
+      // port disparu
+    }
+  }
+  Object.assign(state, {
+    mode: null,
+    session: null,
+    transport: null,
+    target: null,
+    selectedKey: null,
+    editor: null,
+    editorError: null,
+    disconnected: false,
+    report: null,
+    simulation: null,
+  });
+}
+
+async function onConnect() {
+  if (state.session || state.busy || !isWebSerialAvailable()) return;
+  // `run` pose l'état « occupé » avant la fenêtre de choix du port : un clic
+  // sur « Mode démo » pendant ce temps est ignoré et ne peut pas écraser la session.
+  await run('Choix du port…', async () => {
+    let port;
+    try {
+      // Fenêtre de choix du navigateur, filtrée sur le Left (37D1:0064).
+      port = await requestLeftPort();
+    } catch (e) {
+      if (e?.name === 'NotFoundError') {
+        setStatus('Aucun port choisi.');
+        return;
+      }
+      throw e;
+    }
+    setStatus('Ouverture du port…');
+    const info = port.getInfo();
+    if (info.usbVendorId !== NAYA_VENDOR_ID || info.usbProductId !== NAYA_LEFT_PRODUCT_ID) {
+      throw new Error('Ce port n’est pas la moitié Left d’un Naya Create (USB 37D1:0064 attendu).');
+    }
+    let transport;
+    try {
+      transport = await WebSerialTransport.open(port, {
+        onDisconnect: onPortDisconnect,
+        onError: (e) => logEvent('error', `lecture série : ${e.message}`),
+      });
+    } catch (e) {
+      throw new Error(`Impossible d’ouvrir le port : ${e.message}. Fermez NayaFlow (port exclusif) et vérifiez les droits d’accès (Linux : groupe dialout).`);
+    }
+    startSession(transport, transport.usbInfo, 'device');
+    try {
+      await detectAndRead();
+    } catch (e) {
+      if (!state.session?.profile) {
+        // Rien de lisible : on libère le port.
+        await teardown();
+      }
+      throw e;
+    }
+  });
+}
+
+async function onDemo() {
+  if (state.session || state.busy) return;
+  await run('Chargement du profil de démonstration…', async () => {
+    const resp = await fetch(new URL('../../demo/demo-profile.json', import.meta.url));
+    if (!resp.ok) throw new Error(`Profil de démonstration introuvable (HTTP ${resp.status}).`);
+    const profile = fromBackup(await resp.text());
+    const fake = new FakeKeyboard({ profile, fw: profile.fw, delayMs: 1, seed: Date.now() & 0xffff });
+    startSession(fake, { usbVendorId: NAYA_VENDOR_ID, usbProductId: NAYA_LEFT_PRODUCT_ID }, 'demo');
+    logEvent('info', 'mode démo : faux clavier en mémoire, aucun port série');
+    await detectAndRead();
+  });
+}
+
+function onPortDisconnect() {
+  state.disconnected = true;
+  setError(new Error('Le clavier a été déconnecté. Toutes les actions sont verrouillées ; cliquez sur « Déconnecter » pour fermer la session. Si le Left semble désynchronisé, éteignez-le puis rallumez-le.'));
+  logEvent('error', 'port série déconnecté');
+  closeFlashDialog();
+  renderAll();
+}
+
+async function onDisconnectClick() {
+  if (!state.session || state.busy) return;
+  if (isDirty() && !window.confirm('Des modifications ne sont pas écrites. Déconnecter quand même ?')) return;
+  state.busy = true;
+  setStatus('Fermeture de la session…');
+  renderAll();
+  try {
+    await teardown();
+    setStatus('Aucun clavier connecté.');
+    setError(null);
+  } finally {
+    state.busy = false;
+    renderAll();
+  }
+}
+
+async function onReread() {
+  if (!state.session || actionsLocked()) return;
+  const keepTarget = isDirty();
+  await run('Relecture du profil (lecture seule)…', async () => {
+    await state.session.readProfile();
+    if (!keepTarget || !state.target) state.target = state.session.profile.clone();
+    state.report = null;
+    state.simulation = null;
+    setStatus(keepTarget ? 'Profil relu ; vos modifications sont conservées et comparées à cette lecture.' : 'Profil relu.');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sauvegarde
+// ---------------------------------------------------------------------------
+
+function exportBackup(profile, extra = {}) {
+  const now = new Date();
+  const backup = toBackup(profile, { exportedBy: 'naya-create-web', ...extra });
+  downloadText(`${JSON.stringify(backup, null, 2)}\n`, backupFileName(now));
+  return backup;
+}
+
+function onExport() {
+  const ref = reference();
+  if (!ref || actionsLocked()) return;
+  exportBackup(ref, { content: state.mode === 'demo' ? 'lecture du faux clavier (démo)' : 'lecture du clavier' });
+  $('#backup-status').textContent = 'Sauvegarde de la lecture téléchargée.';
+}
+
+function onExportTarget() {
+  if (!state.target || actionsLocked()) return;
+  exportBackup(state.target, { content: 'version modifiée (non écrite)' });
+  $('#backup-status').textContent = 'Version modifiée téléchargée.';
+}
+
+async function onImport(ev) {
+  const input = ev.target;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || !reference() || actionsLocked()) return;
+  await run(`Import de ${file.name}…`, async () => {
+    const profile = fromBackup(await file.text());
+    state.target = profile;
+    state.report = null;
+    state.simulation = null;
+    if (!state.target.layer(state.layer)) state.layer = state.target.layerIndices[0] ?? 0;
+    syncEditorWithSelection();
+    const n = differences().length;
+    $('#backup-status').textContent = `« ${file.name} » importé : ${n} différence(s) avec la lecture du clavier.`;
+    setStatus('Sauvegarde importée : c’est maintenant la version à écrire.');
+  });
+}
+
+function onRevert() {
+  const ref = reference();
+  if (!ref || actionsLocked()) return;
+  state.target = ref.clone();
+  state.report = null;
+  state.simulation = null;
+  state.editorError = null;
+  syncEditorWithSelection();
+  $('#backup-status').textContent = 'Modifications annulées : retour à la lecture du clavier.';
+  renderAll();
+}
+
+// ---------------------------------------------------------------------------
+// Flash
+// ---------------------------------------------------------------------------
+
+const simulateChecked = () => $('#chk-simulate').checked;
+
+async function onFlashClick() {
+  if (!state.session || actionsLocked()) return;
+  const { plan, errors } = planInfo();
+  if (errors.length || !plan.length) return;
+  if (simulateChecked()) {
+    await run('Simulation…', async () => {
+      state.simulation = await state.session.flash(plan, { simulate: true });
+      state.report = null;
+      const n = state.simulation.frames.length + (state.simulation.followUp?.frame ? 1 : 0);
+      setStatus(`Simulation : ${n} trame(s) d’écriture préparée(s), rien n’a été envoyé.`);
+    });
+    return;
+  }
+  if (!state.session.canWrite()) {
+    setError(new Error(`Écriture interdite :\n- ${state.session.writeBlockers().join('\n- ')}`));
+    return;
+  }
+  $('#flash-dialog-summary').textContent =
+    `${plan.length} commande(s) d’écriture vers ${state.mode === 'demo' ? 'le faux clavier de démonstration' : 'le Create Left'} (firmware ${state.session.fw}), ` +
+    'puis relecture complète et, si elle est identique, SET ACTIVITY TIMEOUTS avec les 12 octets lus (comme NayaFlow).';
+  $('#chk-auto-backup').checked = true;
+  $('#flash-dialog').showModal();
+}
+
+function closeFlashDialog() {
+  const d = $('#flash-dialog');
+  if (d.open) d.close();
+}
+
+/**
+ * Confirmation du flash. La sauvegarde automatique est déclenchée ici, de
+ * façon synchrone, avant tout `await` : le téléchargement reste attaché au clic.
+ */
+function onFlashConfirm() {
+  const session = state.session;
+  const ref = reference();
+  const target = state.target;
+  if (!session || !ref || !target || actionsLocked()) return;
+  let plan;
+  try {
+    plan = diffToWritePlan(ref, target);
+  } catch (e) {
+    closeFlashDialog();
+    setError(e);
+    return;
+  }
+  if ($('#chk-auto-backup').checked) {
+    const now = new Date();
+    const backup = exportBackup(ref, { content: 'sauvegarde automatique avant flash' });
+    const stored = storeLocalBackup(safeLocalStorage(), backup, now);
+    $('#backup-status').textContent = stored.ok
+      ? `Sauvegarde avant flash téléchargée ; copie gardée dans ce navigateur (${stored.count} conservée(s)).`
+      : `Sauvegarde avant flash téléchargée ; copie locale impossible (${stored.error}).`;
+    logEvent('info', `sauvegarde avant flash : ${backupFileName(now)}`);
+  }
+  closeFlashDialog();
+  runFlash(plan, target);
+}
+
+async function runFlash(plan, target) {
+  // Effacés avant le premier rendu de l'opération.
+  state.simulation = null;
+  state.report = null;
+  await run('Écriture en cours… ne débranchez pas le clavier.', async () => {
+    const report = await state.session.flash(plan, { target });
+    state.report = report;
+    if (report.ok) {
+      // La relecture (session.profile) devient la nouvelle référence.
+      state.target = state.session.profile.clone();
+      syncEditorWithSelection();
+      setStatus('Écriture réussie et vérifiée.');
+    } else if (!state.session.profile) {
+      // Relecture impossible : l'état du clavier est inconnu, aucun plan n'est possible.
+      setStatus('Écriture interrompue, état du clavier inconnu : voir le rapport.');
+      setError(new Error('L’écriture ne s’est pas terminée correctement et le profil n’a pas pu être relu : l’état du clavier est inconnu. Écriture verrouillée. Cliquez sur « Déconnecter », éteignez puis rallumez le Left, puis reconnectez-le pour relire son profil.'));
+    } else {
+      setStatus('Écriture interrompue : voir le rapport.');
+      setError(new Error('L’écriture ne s’est pas terminée correctement. L’écriture est verrouillée jusqu’à la reconnexion. Si le Left se comporte mal, éteignez-le puis rallumez-le.'));
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Keymap et éditeur
+// ---------------------------------------------------------------------------
+
+function layerRecord(profile, layer, index) {
+  return profile?.layer(layer)?.records.find((r) => r.index === index) ?? null;
+}
+
+function editorCtx() {
+  return { layer: state.layer, layerIndices: state.target.layerIndices };
+}
+
+function syncEditorWithSelection() {
+  state.editorError = null;
+  if (state.selectedKey === null || !state.target) {
+    state.editor = null;
+    return;
+  }
+  const rec = layerRecord(state.target, state.layer, state.selectedKey);
+  state.editor = rec ? editorStateFromAction(actionOf(rec), editorCtx()) : null;
+  state.editorQuery = '';
+}
+
+function selectKey(index) {
+  state.selectedKey = index;
+  syncEditorWithSelection();
+  renderKeymap();
+  renderDetails();
+}
+
+function selectLayer(layer) {
+  state.layer = layer;
+  syncEditorWithSelection();
+  renderKeymap();
+  renderDetails();
+  renderKeymapExtra();
+}
+
+function applyEditor() {
+  if (!canEdit() || !state.editor) return;
+  try {
+    const action = buildAction(state.editor, editorCtx());
+    state.target = setKey(state.target, state.layer, state.selectedKey, action);
+    state.editorError = null;
+    state.report = null;
+    state.simulation = null;
+    syncEditorWithSelection();
+    renderAll();
+    $('#ed-apply')?.focus();
+  } catch (e) {
+    state.editorError = e.message;
+    renderDetails();
+  }
+}
+
+function revertKey() {
+  const ref = reference();
+  if (!ref || !state.target || actionsLocked()) return;
+  const refRec = layerRecord(ref, state.layer, state.selectedKey);
+  if (!refRec) return;
+  const next = state.target.clone();
+  const l = next.layer(state.layer);
+  l.records = l.records.map((r) => (r.index === refRec.index ? refRec : r));
+  state.target = next;
+  syncEditorWithSelection();
+  renderAll();
+}
+
+// ---------------------------------------------------------------------------
+// Rendu
+// ---------------------------------------------------------------------------
+
+function renderAll() {
+  renderConnection();
+  renderDevice();
+  renderProfile();
+  renderBackup();
+  renderFlash();
+}
+
+function renderConnection() {
+  const connected = Boolean(state.session);
+  const serial = isWebSerialAvailable();
+  $('#btn-connect').disabled = connected || state.busy || !serial;
+  $('#btn-demo').disabled = connected || state.busy;
+  $('#btn-disconnect').hidden = !connected;
+  $('#btn-disconnect').disabled = state.busy;
+  $('#btn-reread').hidden = !connected;
+  $('#btn-reread').disabled = actionsLocked() || !state.session?.fw;
+  $('#demo-banner').hidden = state.mode !== 'demo';
+  document.body.classList.toggle('busy', state.busy);
+  document.body.setAttribute('aria-busy', state.busy ? 'true' : 'false');
+}
+
+function renderDevice() {
+  const sec = $('#device');
+  sec.hidden = !state.session;
+  if (!state.session) return;
+  replace($('#device-info'), deviceInfoView({ session: state.session, mode: state.mode, disconnected: state.disconnected }));
+}
+
+function renderProfile() {
+  const show = Boolean(reference() && state.target);
+  $('#profile').hidden = !show;
+  if (!show) return;
+  for (const v of ['keymap', 'modules', 'led']) {
+    const tab = $(`#tab-${v}`);
+    const sel = state.view === v;
+    tab.setAttribute('aria-selected', String(sel));
+    tab.tabIndex = sel ? 0 : -1;
+    $(`#view-${v}`).hidden = !sel;
+  }
+  renderLayerTabs();
+  renderKeymap();
+  renderDetails();
+  renderKeymapExtra();
+  const diffs = differences();
+  replace($('#view-modules'), modulesView({ profile: state.target, changed: changedRecordsByArea(diffs, 'moduleConfig') }));
+  replace($('#view-led'), ledView({ profile: state.target, changed: changedRecordsByArea(diffs, 'ledMap') }));
+}
+
+function renderLayerTabs() {
+  const tabs = $('#layer-tabs');
+  const changed = changedRecordsByArea(differences(), 'layer');
+  replace(
+    tabs,
+    state.target.layers.map(({ index }) => {
+      const entry = state.target.layerList.entries.find((e) => e.index === index);
+      const sel = index === state.layer;
+      const n = changed.get(index)?.size ?? 0;
+      return h(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(sel),
+          tabindex: sel ? '0' : '-1',
+          'aria-controls': 'keymap-grid',
+          title: entry ? `Identifiant : ${formatListName(entry.name)}` : 'absente de la liste des couches',
+          dataset: { layer: String(index) },
+          onclick: () => selectLayer(index),
+        },
+        `Couche ${index}`,
+        n ? ` (${n} modif.)` : '',
+      );
+    }),
+  );
+}
+
+function renderKeymap() {
+  const grid = $('#keymap-grid');
+  if (!state.target) return;
+  const layer = state.target.layer(state.layer);
+  const changed = changedRecordsByArea(differences(), 'layer').get(state.layer) ?? new Set();
+  const byIndex = new Map((layer?.records ?? []).map((r) => [r.index, r]));
+  const [first, second] = keyBlocks();
+  const block = (indices, title) =>
+    h(
+      'div',
+      { class: 'key-block' },
+      h('h3', {}, title),
+      h(
+        'div',
+        { class: 'keys', role: 'group', 'aria-label': title },
+        indices.map((i) => {
+          const rec = byIndex.get(i);
+          if (!rec) return h('button', { type: 'button', class: 'key cat-unknown', disabled: true }, h('span', { class: 'k-index' }, hexIndex(i)), 'absente');
+          const d = decodeAction(actionOf(rec));
+          const cat = actionCategory(d);
+          const { main, sub } = shortActionLabel(d);
+          const modified = changed.has(i);
+          return h(
+            'button',
+            {
+              type: 'button',
+              class: `key cat-${cat}${modified ? ' modified' : ''}`,
+              'aria-pressed': String(state.selectedKey === i),
+              'aria-label': `Touche ${hexIndex(i)} : ${d.label} (${CATEGORY_NAMES[cat]})${modified ? ', modifiée' : ''}`,
+              title: `${hexIndex(i)} · ${d.label}\n${toHex(rec.raw)}`,
+              dataset: { key: String(i) },
+              onclick: () => selectKey(i),
+            },
+            h('span', { class: 'k-index' }, hexIndex(i)),
+            h('span', { class: 'k-main' }, main),
+            h('span', { class: 'k-sub' }, sub || CATEGORY_NAMES[cat]),
+          );
+        }),
+      ),
+    );
+  const focused = document.activeElement?.dataset?.key;
+  replace(grid, block(first, `Touches ${hexIndex(first[0])} à ${hexIndex(first.at(-1))}`), block(second, `Touches ${hexIndex(second[0])} à ${hexIndex(second.at(-1))}`));
+  if (focused !== undefined) grid.querySelector(`[data-key="${focused}"]`)?.focus();
+}
+
+function renderKeymapExtra() {
+  if (!state.target) return;
+  const layer = state.target.layer(state.layer);
+  const changed = changedRecordsByArea(differences(), 'layer').get(state.layer) ?? new Set();
+  replace($('#keymap-extra'), keymapExtraView({ layerRecords: layer?.records ?? [], changed }));
+}
+
+function renderDetails() {
+  const el = $('#key-details');
+  if (!state.target || state.selectedKey === null) {
+    replace(el, h('p', { class: 'hint' }, 'Choisissez une touche pour voir ses détails.'));
+    return;
+  }
+  const rec = layerRecord(state.target, state.layer, state.selectedKey);
+  if (!rec) {
+    replace(el, h('p', { class: 'hint' }, `Touche ${hexIndex(state.selectedKey)} absente de cette couche.`));
+    return;
+  }
+  const refRec = layerRecord(reference(), state.layer, state.selectedKey);
+  const modified = refRec && toHex(refRec.raw) !== toHex(rec.raw);
+  const focusedId = document.activeElement?.id;
+  replace(
+    el,
+    keyFactsView({ layer: state.layer, record: rec, refRecord: refRec }),
+    modified ? h('button', { type: 'button', id: 'ed-revert-key', onclick: revertKey, disabled: actionsLocked() }, 'Rétablir la valeur lue') : null,
+    canEdit()
+      ? editorView()
+      : h(
+          'p',
+          { class: 'hint' },
+          state.busy
+            ? 'Opération en cours…'
+            : 'Édition indisponible : l’écriture n’est pas autorisée sur ce clavier (voir « Appareil »). Tout reste consultable.',
+        ),
+  );
+  if (focusedId && focusedId.startsWith('ed-')) document.getElementById(focusedId)?.focus();
+}
+
+function usageSelectOptions(select, query, current) {
+  const opts = filterUsages(USAGE_OPTIONS, query);
+  const groups = new Map();
+  for (const o of opts) {
+    if (!groups.has(o.group)) groups.set(o.group, []);
+    groups.get(o.group).push(o);
+  }
+  replace(
+    select,
+    [...groups.entries()].map(([label, items]) =>
+      h(
+        'optgroup',
+        { label },
+        items.map((o) => h('option', { value: o.value, selected: o.value === current }, `${o.name} (0x${o.usage.toString(16).padStart(2, '0')})`)),
+      ),
+    ),
+  );
+  if (!opts.length) select.append(h('option', { value: '', disabled: true }, 'aucun résultat'));
+}
+
+function editorView() {
+  const ed = state.editor;
+  if (!ed) return null;
+  const layerIndices = state.target.layerIndices;
+  const kinds = kindsForLayer(state.layer);
+  const needsKey = ['key', 'combo', 'holdtap'].includes(ed.kind);
+  const needsLayer = ['mo', 'holdtap'].includes(ed.kind);
+  const update = (patch) => {
+    Object.assign(state.editor, patch);
+    state.editorError = null;
+    renderDetails();
+  };
+  const currentValue = usageValue(ed.page, ed.usage);
+  const usageSelect = h('select', {
+    id: 'ed-usage',
+    size: '8',
+    'aria-label': 'Touche HID',
+    onchange: (e) => {
+      const v = parseUsageValue(e.target.value);
+      if (v) Object.assign(state.editor, v, { mods: v.page === PAGE.CONSUMER ? [] : state.editor.mods });
+      state.editorError = null;
+    },
+  });
+  usageSelectOptions(usageSelect, state.editorQuery, currentValue);
+  return h(
+    'form',
+    {
+      class: 'editor',
+      'aria-label': 'Éditeur de touche',
+      onsubmit: (e) => {
+        e.preventDefault();
+        applyEditor();
+      },
+    },
+    h('h3', {}, 'Modifier la touche'),
+    ed.supported ? null : h('p', { class: 'notice' }, 'L’action actuelle n’est pas modifiable telle quelle dans l’éditeur v1 : choisissez une nouvelle action pour la remplacer.'),
+    h(
+      'label',
+      {},
+      'Type d’action',
+      h(
+        'select',
+        { id: 'ed-kind', onchange: (e) => update({ kind: e.target.value }) },
+        kinds.map((k) => h('option', { value: k.kind, selected: k.kind === ed.kind }, k.label)),
+      ),
+    ),
+    needsLayer
+      ? h(
+          'label',
+          {},
+          ed.kind === 'holdtap' ? 'Couche activée au maintien (MO)' : 'Couche',
+          h(
+            'select',
+            { id: 'ed-layer', onchange: (e) => update({ layer: Number(e.target.value) }) },
+            layerIndices.map((l) => h('option', { value: String(l), selected: l === ed.layer }, `Couche ${l}`)),
+          ),
+        )
+      : null,
+    needsKey
+      ? h(
+          'fieldset',
+          {},
+          h('legend', {}, ed.kind === 'holdtap' ? 'Touche au tap' : 'Touche'),
+          h(
+            'label',
+            {},
+            'Rechercher (nom ou code)',
+            h('input', {
+              type: 'search',
+              id: 'ed-search',
+              value: state.editorQuery,
+              autocomplete: 'off',
+              oninput: (e) => {
+                state.editorQuery = e.target.value;
+                usageSelectOptions(usageSelect, state.editorQuery, usageValue(state.editor.page, state.editor.usage));
+              },
+            }),
+          ),
+          usageSelect,
+          h('p', { class: 'hint' }, `Choisie : ${USAGE_OPTIONS.find((o) => o.value === currentValue)?.name ?? '—'}`),
+        )
+      : null,
+    ed.kind === 'combo'
+      ? h(
+          'fieldset',
+          {},
+          h('legend', {}, 'Modificateurs (gauches uniquement)'),
+          h(
+            'div',
+            { class: 'mods' },
+            EDITOR_MODIFIERS.map((m) =>
+              h(
+                'label',
+                {},
+                h('input', {
+                  type: 'checkbox',
+                  id: `ed-mod-${m}`,
+                  checked: ed.mods.includes(m),
+                  onchange: (e) => {
+                    const set = new Set(state.editor.mods);
+                    if (e.target.checked) set.add(m);
+                    else set.delete(m);
+                    state.editor.mods = EDITOR_MODIFIERS.filter((x) => set.has(x));
+                    state.editorError = null;
+                  },
+                }),
+                m,
+              ),
+            ),
+          ),
+        )
+      : null,
+    ed.kind === 'holdtap'
+      ? h('p', { class: 'hint' }, 'Tap sans modificateur, flavour hold-preferred (0) et tapping term de 200 ms : seule forme observée, fixe en v1.')
+      : null,
+    state.editorError ? h('p', { class: 'error', role: 'alert' }, state.editorError) : null,
+    h('div', { class: 'toolbar' }, h('button', { type: 'submit', id: 'ed-apply', class: 'primary' }, 'Appliquer à la version modifiée')),
+    h('p', { class: 'hint' }, 'Rien n’est écrit sur le clavier à cette étape : voir « Modifications à écrire ».'),
+  );
+}
+
+function renderBackup() {
+  const ref = reference();
+  $('#backup').hidden = !ref;
+  if (!ref) return;
+  const locked = actionsLocked();
+  const dirty = isDirty();
+  $('#btn-export').disabled = locked;
+  $('#btn-export-target').hidden = !dirty;
+  $('#btn-export-target').disabled = locked;
+  $('#btn-revert').disabled = locked || !dirty;
+  const input = $('#input-import');
+  input.disabled = locked;
+  input.closest('.file-button').classList.toggle('disabled', locked);
+}
+
+function renderFlash() {
+  const ref = reference();
+  // Le rapport d'un flash en échec reste visible même si la relecture a échoué.
+  $('#flash').hidden = !ref && !state.report;
+  if (!ref) {
+    $('#flash-plan').replaceChildren();
+    $('#btn-flash').disabled = true;
+    $('#chk-simulate').disabled = true;
+    replace($('#flash-report'), state.report ? flashReportView(state.report) : null);
+    return;
+  }
+  const info = planInfo();
+  const dirty = isDirty();
+  replace($('#flash-plan'), planView({ dirty, ...info }));
+  const simulate = simulateChecked();
+  const btn = $('#btn-flash');
+  btn.textContent = simulate ? 'Simuler l’écriture' : 'Écrire sur le clavier…';
+  btn.className = simulate ? 'primary' : 'danger';
+  const writable = state.session?.canWrite() ?? false;
+  btn.disabled = actionsLocked() || !info.plan.length || info.errors.length > 0 || (!simulate && !writable);
+  $('#chk-simulate').disabled = actionsLocked();
+  const report = $('#flash-report');
+  const parts = [];
+  if (!simulate && !writable) {
+    parts.push(h('p', { class: 'notice' }, 'Écriture impossible sur ce clavier : voir les raisons dans « Appareil ». La simulation reste disponible.'));
+  }
+  if (state.simulation) parts.push(simulationView(state.simulation));
+  if (state.report) parts.push(flashReportView(state.report));
+  replace(report, parts);
+}
+
+// ---------------------------------------------------------------------------
+// Initialisation
+// ---------------------------------------------------------------------------
+
+function setupTabsKeyboard(tablist) {
+  tablist.addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[next].click();
+    tablist.querySelectorAll('[role="tab"]')[next]?.focus();
+  });
+}
+
+function showSupportNotice() {
+  const el = $('#serial-support');
+  if (isWebSerialAvailable() && window.isSecureContext) {
+    el.hidden = true;
+    return;
+  }
+  // Cause détectée d'abord, puis les trois conditions.
+  let cause;
+  if (location.protocol === 'file:') cause = 'La page est ouverte en file://.';
+  else if (!window.isSecureContext) cause = 'La page n’est pas servie dans un contexte sécurisé (https ou localhost).';
+  else cause = 'Ce navigateur ne fournit pas Web Serial.';
+  el.textContent =
+    `Connexion au clavier indisponible. ${cause} Il faut Chrome, Edge ou Chromium (Firefox et Safari ne prennent pas en charge Web Serial), ` +
+    'une page servie en https ou depuis localhost (par exemple python3 -m http.server 8000, puis http://localhost:8000), jamais en file://. ' +
+    'Le mode démo reste utilisable.';
+  el.classList.add('bad');
+  el.hidden = false;
+}
+
+function init() {
+  showSupportNotice();
+  $('#btn-connect').addEventListener('click', onConnect);
+  $('#btn-demo').addEventListener('click', onDemo);
+  $('#btn-disconnect').addEventListener('click', onDisconnectClick);
+  $('#btn-reread').addEventListener('click', onReread);
+  $('#btn-export').addEventListener('click', onExport);
+  $('#btn-export-target').addEventListener('click', onExportTarget);
+  $('#input-import').addEventListener('change', onImport);
+  $('#btn-revert').addEventListener('click', onRevert);
+  $('#chk-simulate').addEventListener('change', renderFlash);
+  $('#btn-flash').addEventListener('click', onFlashClick);
+  $('#btn-flash-confirm').addEventListener('click', onFlashConfirm);
+  $('#btn-copy-log').addEventListener('click', async () => {
+    const ok = await copyText(logLines.join('\n'));
+    if (ok) {
+      $('#log-status').textContent = `${logLines.length} ligne(s) copiée(s).`;
+      return;
+    }
+    // Presse-papiers refusé : on sélectionne le journal pour une copie manuelle.
+    $('#log-panel').open = true;
+    $('#log').textContent = logLines.join('\n');
+    const selected = selectContents($('#log'));
+    $('#log-status').textContent = selected
+      ? 'Copie refusée par le navigateur : le journal est sélectionné, copiez-le avec Ctrl+C.'
+      : 'Copie refusée par le navigateur.';
+  });
+  $('#btn-clear-log').addEventListener('click', () => {
+    logLines.length = 0;
+    $('#log').textContent = '';
+    $('#log-status').textContent = 'Journal vidé.';
+  });
+  for (const v of ['keymap', 'modules', 'led']) {
+    $(`#tab-${v}`).addEventListener('click', () => {
+      state.view = v;
+      renderProfile();
+    });
+  }
+  setupTabsKeyboard($('#profile > .tabs'));
+  setupTabsKeyboard($('#layer-tabs'));
+
+  window.addEventListener('beforeunload', (e) => {
+    if (state.session?.busy || state.busy || isDirty()) {
+      // `preventDefault()` est la forme standard. `returnValue = ''` est déprécié mais
+      // reste nécessaire à Chrome/Edge < 119, les seuls navigateurs ciblés (Web Serial).
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+  renderAll();
+}
+
+init();
