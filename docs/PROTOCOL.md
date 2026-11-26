@@ -12,8 +12,8 @@ Chaque affirmation porte une marque de source :
 
 | Marque | Source |
 |---|---|
-| **(C)** | Vu dans une capture strace (`strace -f -tt -xx -s 65536`, datée d'après les journaux). Quatre captures, toutes valides (checksum et EOT) avec `scripts/decode-capture.py`. Trois datent du 25/11/2026 : `analysis/strace-lecture.txt` (12:56:04 à 12:58:47, lecture seule, 228 trames) ; `analysis/strace-ecriture.txt` (session de 14:10:50, 4 flashs, 1 750 trames) ; `analysis/strace-retour.txt` (session de 14:19:17, relecture de l'état modifié puis flash de restauration ; capture arrêtée ; le fichier, figé, fait 72 368 721 octets, contient 354 trames et sa dernière trame date de 14:20:36.758). Ces deux dernières ne tracent que flow-bg-server et NayaCore (`--seccomp-bpf`). La quatrième date du 26/11/2026 : `analysis/strace-modules.txt` (session de 11:10:27, de 11:10 à 11:20, 6 flashs de réglages et d'un geste de modules, 1 354 trames ; capture arrêtée ; le fichier, figé, fait 171 433 574 octets et sa dernière trame date de 11:20:27.388). Seul le Left était branché pendant cette session. |
-| **(J)** | Vu dans les journaux NayaCore (`…/NayaFlow/logs/core/*.log`), notamment celui de la session de lecture (12:57:30), celui de 12:19:54 qui contient les flashs de 12:30 et 12:33, celui de 12:10:45 qui contient un repli texte de détection, ceux de 14:10:50 et 14:19:17 qui accompagnent les captures d'écriture, et celui du 26/11 à 11:10:27 qui accompagne la capture des modules. S'y ajoute le journal de flow-bg-server pendant la capture d'écriture (`logs/run15-strace.log`), qui trace les sauvegardes de la base et les demandes de flash ; ses horodatages internes sont en UTC (heure locale moins 1 h). Avant chaque flash, NayaCore journalise le profil qu'il va écrire, avec pour chaque touche son nom d'action et ses octets (champ « wire »). |
+| **(C)** | Vu dans une capture strace (`strace -f -tt -xx -s 65536`, datée d'après les journaux). Cinq captures, toutes valides (checksum et EOT) avec `scripts/decode-capture.py`. Trois datent du 25/11/2026 : `analysis/strace-lecture.txt` (12:56:04 à 12:58:47, lecture seule, 228 trames) ; `analysis/strace-ecriture.txt` (session de 14:10:50, 4 flashs, 1 750 trames) ; `analysis/strace-retour.txt` (session de 14:19:17, relecture de l'état modifié puis flash de restauration ; capture arrêtée ; le fichier, figé, fait 72 368 721 octets, contient 354 trames et sa dernière trame date de 14:20:36.758). Ces deux dernières ne tracent que flow-bg-server et NayaCore (`--seccomp-bpf`). Les deux dernières datent du 26/11/2026 : `analysis/strace-modules.txt` (session de 11:10:27, de 11:10 à 11:20, 6 flashs de réglages et d'un geste de modules, 1 354 trames ; capture arrêtée ; le fichier, figé, fait 171 433 574 octets et sa dernière trame date de 11:20:27.388) ; `analysis/strace-gestes.txt` (session de 12:28:44, de 12:28 à 12:36, 4 flashs de gestes de modules, 636 trames ; capture arrêtée ; le fichier, figé, fait 96 159 821 octets et sa dernière trame date de 12:36:39.159). Seul le Left était branché pendant ces deux sessions. |
+| **(J)** | Vu dans les journaux NayaCore (`…/NayaFlow/logs/core/*.log`), notamment celui de la session de lecture (12:57:30), celui de 12:19:54 qui contient les flashs de 12:30 et 12:33, celui de 12:10:45 qui contient un repli texte de détection, ceux de 14:10:50 et 14:19:17 qui accompagnent les captures d'écriture, et ceux du 26/11 à 11:10:27 et 12:28:44 qui accompagnent les captures des modules et des gestes. S'y ajoute le journal de flow-bg-server pendant la capture d'écriture (`logs/run15-strace.log`), qui trace les sauvegardes de la base et les demandes de flash ; ses horodatages internes sont en UTC (heure locale moins 1 h). Avant chaque flash, NayaCore journalise le profil qu'il va écrire, avec pour chaque touche son nom d'action et ses octets (champ « wire »). |
 | **(B)** | Vu dans la base NayaFlow `user-data.db` (toujours ouverte en lecture seule), qui sert à donner un sens aux octets de la capture. Pour l'écriture : état d'origine `import/NayaFlow-Beta/user-data-beta.db`, état modifié `import/apres-tests-ecriture-*/user-data.db` ; leur différence est la vérité terrain des flashs de 14:10 à 14:18. Une marque « C+B » signifie : octets vus en capture, sens établi par la base. |
 | **(G)** | Déduit du décompilé Ghidra de `NayaCore.exe` v6.11.0 (`analysis/decomp/`). Seules 613 fonctions ont été exportées, ce qui laisse plusieurs trous. La correspondance entre chaque affirmation (G) et ses fonctions sources n'est pas publiée. |
 | **(U)** | Définitions des réglages de modules de l'interface NayaFlow 1.25.1 : JSON embarqué dans le serveur `flow-bg-server.exe`. Elles donnent, pour chaque identifiant `MS-n`, le libellé, le type de contrôle, les bornes et la valeur par défaut **côté interface**. Ce n'est ni la base ni le firmware. |
@@ -25,12 +25,12 @@ Les adresses BLE et les identifiants d'appareils (numéros de série USB, noms) 
 
 ### Ce qui est confirmé et ce qui ne l'est pas
 
-État établi sur les quatre captures (trois du 25/11, une du 26/11) et leurs journaux.
+État établi sur les cinq captures (trois du 25/11, deux du 26/11) et leurs journaux.
 
 | Sujet | État |
 |---|---|
 | Cadrage des trames : SOF, adresses, ID, type, longueur, commande, status, EOT | **Confirmé (C+G)** |
-| Checksum : XOR des octets de CMD_HI à la fin de DATA | **Confirmé (C)** sur 3 686 trames (228 + 1 750 + 354 + 1 354), y compris les trames écrites par l'hôte. La fonction de calcul est absente du décompilé (G : le parseur ne fait que lire l'octet) |
+| Checksum : XOR des octets de CMD_HI à la fin de DATA | **Confirmé (C)** sur 4 322 trames (228 + 1 750 + 354 + 1 354 + 636), y compris les trames écrites par l'hôte. La fonction de calcul est absente du décompilé (G : le parseur ne fait que lire l'octet) |
 | Adresses hôte 0x00, Left 0x50, Right 0x51 | **Confirmé (C+G)** |
 | Noms et codes de toutes les catégories et commandes | **Confirmé (G)**. 22 couples (catégorie, commande) observés en capture (C), dont 3 écritures REMAP et SET ACTIVITY TIMEOUTS |
 | Octet ID = nombre de paquets restants d'une réponse multi-paquet | **Confirmé (C+G)** |
@@ -40,7 +40,8 @@ Les adresses BLE et les identifiants d'appareils (numéros de série USB, noms) 
 | Codes d'action (types de « behaviour » ZMK, usages HID, modificateurs) | Largement **confirmé (C+G)**. Combo = touche HID + masque de modificateurs **(C+B+J)**. Sous-codes LED, bluetooth, out et naya : **(C)** seulement |
 | Lecture des configurations de modules et de la carte LED | Format **(C)**. Couleur = teinte + 1 octet, en partie **(H)** |
 | Réglages des modules Touch, Track et Tune | **Confirmé (C+J)** pour les 15 réglages : index, nom et valeur écrite (§9.5). Lien avec les identifiants `MS-n` de la base par **(G+U)**, recoupé par la base (B) sauf pour Track 0x00 et 0x01. Conversion des crans par tour en angle, avec troncature **(C+J+G)** ; interrupteurs écrits 1/0 **(C+J)**. Index 0x04 (MODE) : jamais écrit |
-| **Écriture (flash) des données de couche, de config de module et de carte LED** | **Confirmé (C+J+B)** : 16 écritures capturées (11 flashs : 5 le 25/11, 6 le 26/11). Une commande par élément modifié, **différentielle** (seulement les enregistrements changés), un seul paquet `ID=00 STATUS=00`, accusé de même CMD avec `STATUS=00`, DATA = `[index]`. Format des enregistrements **identique** à la lecture. Puis relecture complète et SET ACTIVITY TIMEOUTS |
+| Gestes (liaisons) des modules | Format en écriture identique à celui d'une touche **(C+J)** ; 9 index de gestes confirmés en écriture ; effacer un geste écrit none (`07 00`) ; gestes à deux sens répartis sur deux index selon la règle de NayaCore **(C+G)**. Anomalies **(C+J+B)** : le maintien d'un bouton Track écrase l'appui ; le pincer à 2 doigts du Tune n'est écrit nulle part (§9.5) |
+| **Écriture (flash) des données de couche, de config de module et de carte LED** | **Confirmé (C+J+B)** : 23 écritures capturées (15 flashs : 5 le 25/11, 10 le 26/11). Une commande par élément modifié, **différentielle** (seulement les enregistrements changés), un seul paquet `ID=00 STATUS=00`, accusé de même CMD avec `STATUS=00`, DATA = `[index]`. Format des enregistrements **identique** à la lecture. Puis relecture complète et SET ACTIVITY TIMEOUTS |
 | Écriture en plusieurs paquets (> 242 octets), écriture des listes, CLEAR ALL DATA, réponses d'erreur à une écriture | **Non capturé.** Connu par (G) seulement |
 | Délais, nombre de tentatives, association réponse/requête | **(G)**, partiellement. Plusieurs fonctions clés manquent |
 | Sens des réponses BLE STATUS, TEST FLASH, batterie, modules | Partiellement **(C)** et **(H)** |
@@ -71,7 +72,7 @@ champ  : AA   SRC  DST  ID   TYPE  LEN  CMD_HI  CMD_LO  STATUS  DATA…       CH
 | CMD | 2 | Code de commande, **big-endian** (`10 02` = 0x1002) | C, G |
 | STATUS | 1 | Statut, ou drapeau de continuation (§5) | C, G |
 | DATA | LEN-3 | Charge utile | C |
-| CHK | 1 | **XOR** des LEN octets de CMD_HI à la fin de DATA. La fonction de calcul est absente du décompilé : la plage n'est établie que par la capture | C (3 686/3 686 trames sur les quatre captures) |
+| CHK | 1 | **XOR** des LEN octets de CMD_HI à la fin de DATA. La fonction de calcul est absente du décompilé : la plage n'est établie que par la capture | C (4 322/4 322 trames sur les cinq captures) |
 | EOT | 1 | Toujours `0x04` | C, G |
 
 Une trame fait donc **LEN + 8** octets, et au moins 11 (G : le parseur exige plus de 10 octets).
@@ -100,7 +101,7 @@ Exemples (C) :
 - `_getDestination` (G) ne connaît que ces deux adresses. Pour un type d'appareil inconnu, il se rabat sur 0x50.
 - Aucune adresse de module, de dongle ou de diffusion n'apparaît comme destination (C, G). Les modules sont joints *à travers* la moitié qui les porte, par la catégorie MODULES.
 - Les octets `0x40` (module du Left) et `0x11` (module du Right) qui apparaissent dans les réponses MODULES sont sans doute des identifiants de module (H, §6.4).
-- Avec un fd par port (C) : pendant la détection, fd 78 = Left et fd 81 = Right. Ces ports sont fermés à 12:57:35.6, puis rouverts en fd 92 = Left et fd 97 = Right. L'attribution est vérifiée par les adresses des trames. Les numéros changent d'une session à l'autre : 77/81 puis 95 (Left) / 99 (Right) dans la capture d'écriture, 78/82 puis 95 (Left) / 100 (Right) dans la capture de retour, 74 puis 81 dans la capture des modules (Left seul).
+- Avec un fd par port (C) : pendant la détection, fd 78 = Left et fd 81 = Right. Ces ports sont fermés à 12:57:35.6, puis rouverts en fd 92 = Left et fd 97 = Right. L'attribution est vérifiée par les adresses des trames. Les numéros changent d'une session à l'autre : 77/81 puis 95 (Left) / 99 (Right) dans la capture d'écriture, 78/82 puis 95 (Left) / 100 (Right) dans la capture de retour, 74 puis 81 dans la capture des modules, 75 puis 81 dans celle des gestes (Left seul).
 
 ## 4. Catégories (octet TYPE)
 
@@ -122,7 +123,7 @@ Les noms des catégories et des commandes viennent des tables de NayaCore (G).
 ## 5. Octet STATUS
 
 - **Requête de lecture** : 0x00 (C). Pour les lectures REMAP multi-paquets, l'hôte envoie 0x00 au premier paquet, puis **0x01 pour demander le paquet suivant** (C).
-- **Paquet d'écriture** : 0x00 pour une écriture en un seul paquet (C, 16 écritures REMAP sur 16, plus SET ACTIVITY TIMEOUTS). Le STATUS des paquets non finaux d'une écriture en plusieurs paquets n'a jamais été observé (§10.7).
+- **Paquet d'écriture** : 0x00 pour une écriture en un seul paquet (C, 23 écritures REMAP sur 23, plus SET ACTIVITY TIMEOUTS). Le STATUS des paquets non finaux d'une écriture en plusieurs paquets n'a jamais été observé (§10.7).
 - **Réponse** (G) :
 
 | Valeur | REMAP (0x30) | Autres catégories |
@@ -470,13 +471,32 @@ Conversions :
 - Tune : `08 01 04 2c 00 07 01` = LCTRL + SPACE (tap 1 doigt) ; `22 … 2b 00 07 00` = TAB (rotation horaire) ; `23 … 2b 00 07 02` = LSHIFT + TAB.
 - Track : boutons `03/1`, `03/4`, `03/2`, `03/8` pour button_1 à button_4 ; axes `0/±1` et `1/±1`.
 
-Une liaison de module s'écrit exactement comme celle d'une touche (C+J) : affecter F13 au tap 1 doigt du Tune écrit `08 01 04 68 00 07 00` (TYPE 0x01, usage 0x68, page 0x07), et rétablir LCTRL + SPACE réécrit `08 01 04 2c 00 07 01` (§10.1).
+Une liaison de module s'écrit exactement comme celle d'une touche (C+J) : affecter F13 au tap 1 doigt du Tune écrit `08 01 04 68 00 07 00` (TYPE 0x01, usage 0x68, page 0x07), et rétablir LCTRL + SPACE réécrit `08 01 04 2c 00 07 01` (§10.1). La page consumer s'écrit de même : `10 01 04 6f 00 0c 00` = C_BRIGHTNESS_INC.
 
-La signification de chaque index dépend du type de module. Le journal (J) en nomme une partie, ceux qui portent une liaison dans le profil :
+**Gestes confirmés en écriture** (C+J, captures du 26/11, §10.1). Chaque geste modifié dans NayaFlow est écrit à l'index que le journal lui donne, puis relu identique :
 
-- Touch : 0x0D à 0x10 UP_2, DOWN_2, LEFT_2, RIGHT_2 ; 0x13 TAP_3 ; 0x15 à 0x18 UP_3 à RIGHT_3 ; 0x19 TAP_4 ; 0x1B à 0x1E UP_4 à RIGHT_4 ;
+| Config | Index (nom du journal) | Geste dans NayaFlow | Écrit (C) |
+|---|---|---|---|
+| Touch | 0x11 (PINCH_2) | pincer, 2 doigts | `11 01 04 68 00 07 00` (F13) |
+| Touch | 0x12 (SPREAD_2) | écarter, 2 doigts | `12 01 04 69 00 07 00` (F14) |
+| Touch | 0x19 (TAP_4) | appui, 4 doigts | effacé : `19 07 00` ; rétabli : `19 01 04 2b 00 07 00` |
+| Track | 0x0B (BUTTON_1) | maintien du bouton 1 (voir ci-dessous) | `0b 01 04 6a 00 07 00` (F15) |
+| Tune | 0x08 (TAP_1) | appui, 1 doigt | `08 01 04 68 00 07 00` (F13) |
+| Tune | 0x10 (UP_2) et 0x11 (DOWN_2) | vertical, 2 doigts, combiné « SCROLL_UP − SCROLL_DOWN » | `10 0f 08 04 00 00 00 ff ff ff ff` (SCROLL_DOWN) et `11 0f 08 04 00 00 00 01 00 00 00` (SCROLL_UP) |
+| Tune | 0x15 (PINCH_OUT_2) | écarter, 2 doigts | `15 01 04 6c 00 07 00` (F17) |
+
+- **Effacer un geste écrit none (`07 00`)** (C+J), et non `00 00` ni trans : c'est vrai aussi pour un emplacement qui valait déjà `07 00` à l'origine (Touch 0x11 et 0x12, Tune 0x15 au retour). Un emplacement à `07 00` accepte une nouvelle liaison.
+- **Gestes à deux sens.** Un geste combiné « A − B » occupe deux index : la 1re action va à l'index bas de la paire que NayaCore associe au geste, la 2e à l'index haut (G). L'écriture le confirme (C) : pour le vertical 2 doigts du Tune (paire 0x10/0x11), SCROLL_UP, 1re action, est écrit en 0x11 et SCROLL_DOWN en 0x10. Les noms du journal (UP_2 en 0x10) ne suivent donc pas le sens de l'action.
+- **Maintien d'un bouton Track : écrasement** (C+J+B). Affecter F15 au « hold » du bouton 1 écrit F15 en 0x0B, l'emplacement BUTTON_1, à la place de l'appui (M1, `0b 0f 08 03 00 00 00 01 00 00 00`), que le journal remplace aussi. Le flux ne représente pas les sous-emplacements des boutons (maintien, double appui, appui-maintien) : NayaCore réduit le geste à son emplacement. (H) Défaut de NayaCore ou de NayaFlow ; la cause n'est pas établie.
+- **Pincer à 2 doigts du Tune : jamais écrit** (C+J). Le pincer (F16) et l'écarter (F17) ont été affectés ensemble ; seul l'écarter est écrit, en 0x15, et le journal ne liste pas 0x14 (PINCH_IN_2). NayaCore associe au pincer seul la même valeur qu'au geste combiné « pincer et écarter » (paire 0x14/0x15), et non un emplacement simple comme pour l'écarter (G) ; en capture, cette valeur ne produit aucune écriture (C). Sur le Touch, le pincer a son propre emplacement et s'écrit bien en 0x11. L'index 0x14 n'a jamais été écrit.
+- **Modificateur entre crochets non transmis** (C+J+B). Au retour, l'appui à 4 doigts du Touch est stocké en base et journalisé « [LALT] + TAB », mais écrit `2b 00 07 00` : TAB seul, sans modificateur. Le Touch portait à l'origine `2b 00 07 08` (LGUI + TAB). (H) Les crochets marquent un modificateur maintenu, géré hors du clavier ou ignoré par NayaCore.
+- **Action LED dans un module** (C+B+J). Les gestes Tune 0x18 et 0x19 (UP_3, DOWN_3) portent LED_BRIGHTNESS_UP et LED_BRIGHTNESS_DOWN en base et dans le journal, mais valent `01 04 00 00 00 00` au clavier, un key_press nul. Sur une touche, la même action s'écrit rgb_ug (TYPE 0x09). (H) NayaCore ne sait pas encoder une action LED dans une config de module.
+
+La signification de chaque index dépend du type de module. Le journal (J) en nomme une partie, ceux qui portent une liaison dans le profil (y compris ceux affectés pendant les captures du 26/11) :
+
+- Touch : 0x0D à 0x10 UP_2, DOWN_2, LEFT_2, RIGHT_2 ; 0x11 PINCH_2 ; 0x12 SPREAD_2 ; 0x13 TAP_3 ; 0x15 à 0x18 UP_3 à RIGHT_3 ; 0x19 TAP_4 ; 0x1B à 0x1E UP_4 à RIGHT_4 ;
 - Track : 0x05 à 0x08 UP, DOWN, LEFT, RIGHT ; 0x09 ROTATE_CW ; 0x0A ROTATE_CCW ; 0x0B à 0x0E BUTTON_1 à BUTTON_4 ;
-- Tune : 0x08 TAP_1 ; 0x0A à 0x0D UP_1 à RIGHT_1 ; 0x0E TAP_2 ; 0x10 à 0x13 UP_2 à RIGHT_2 ; 0x16 TAP_3 ; 0x18 à 0x1B UP_3 à RIGHT_3 ; 0x22 CLOCKWISE_ROTATE ; 0x23 COUNTER_CLOCKWISE_ROTATE.
+- Tune : 0x08 TAP_1 ; 0x0A à 0x0D UP_1 à RIGHT_1 ; 0x0E TAP_2 ; 0x10 à 0x13 UP_2 à RIGHT_2 ; 0x15 PINCH_OUT_2 ; 0x16 TAP_3 ; 0x18 à 0x1B UP_3 à RIGHT_3 ; 0x22 CLOCKWISE_ROTATE ; 0x23 COUNTER_CLOCKWISE_ROTATE.
 
 Les autres index ne sont pas nommés par le journal. Sur Track, les index 0x10 à 0x13 portent des liaisons de défilement (C), mais aucun nom ni aucun geste de NayaFlow n'y mène (G).
 
@@ -489,7 +509,7 @@ Flux d'enregistrements fixes de 4 octets : `[index de LED][3 octets]`. Les index
 
 ## 10. Écriture (« flash »)
 
-Cette section repose sur trois captures (C) : `analysis/strace-ecriture.txt`, qui contient 4 flashs de 14:12 à 14:18, `analysis/strace-retour.txt`, qui contient un flash de restauration à 14:19:58, et `analysis/strace-modules.txt`, qui contient 6 flashs de configs de modules du 26/11, de 11:12 à 11:19. Elle s'appuie aussi sur les journaux de ces trois sessions (J) et sur la différence entre la base d'origine et la base modifiée (B). Toutes les écritures observées sont petites et différentielles, et tiennent en un seul paquet. L'écriture en plusieurs paquets, l'écriture des listes et CLEAR ALL DATA ne sont connues que par le décompilé (§10.7).
+Cette section repose sur trois captures (C) : `analysis/strace-ecriture.txt`, qui contient 4 flashs de 14:12 à 14:18, `analysis/strace-retour.txt`, qui contient un flash de restauration à 14:19:58, `analysis/strace-modules.txt`, qui contient 6 flashs de configs de modules du 26/11, de 11:12 à 11:19, et `analysis/strace-gestes.txt`, qui contient 4 flashs de gestes de modules du 26/11, de 12:30 à 12:36. Elle s'appuie aussi sur les journaux de ces quatre sessions (J) et sur la différence entre la base d'origine et la base modifiée (B). Toutes les écritures observées sont petites et différentielles, et tiennent en un seul paquet. L'écriture en plusieurs paquets, l'écriture des listes et CLEAR ALL DATA ne sont connues que par le décompilé (§10.7).
 
 ### 10.1 Flashs capturés et vérité terrain
 
@@ -532,9 +552,23 @@ Recoupements (C+J) :
 - La capture contient 7 lectures complètes du profil : une au démarrage, puis une relecture après chacun des 6 flashs. Chaque relecture redonne exactement l'état écrit, sans aucun autre changement ; couches et cartes LED restent identiques d'un bout à l'autre.
 - La lecture du démarrage est identique, à l'octet près, à celle de `strace-lecture.txt`. La dernière relecture n'en diffère qu'en deux points, les deux réglages gardés : config 1, index 0x02 = 50 (au lieu de 20) ; config 3, index 0x05 = 14 (au lieu de 10). L'état du clavier après cette capture n'est donc plus exactement l'état d'origine des captures du 25/11.
 
+**Flashs des gestes de modules (26/11, après-midi).** Même déroulement : uniquement des WRITE MODULE CONFIG DATA (7 en tout), chacun en un seul paquet, accusé `[index de config]`. Entre les deux captures, la vitesse de défilement du Track (config 2, index 0x01) avait été passée de 10 à 33 depuis naya-create-web, sans passer par NayaFlow.
+
+| Flash | Durée (J) | Écritures capturées (C) | Modification dans NayaFlow (J, B) |
+|---|---|---|---|
+| G1 : 12:30:37 | 1 958 ms | Config 1 : `11 01 04 68 00 07 00`, `12 01 04 69 00 07 00`, `19 07 00` ; config 2 : `01 01 01 0a` | Touch : pincer 2 doigts → F13, écarter → F14, appui 4 doigts effacé. Config 2 : NayaCore remet la vitesse de défilement du Track à 10, sa valeur en base, sans que l'utilisateur y ait touché (journal « Writing data for 2 module config indices ») |
+| G2 : 12:31:56 | 1 728 ms | Config 2 : `0b 01 04 6a 00 07 00` | Track : maintien du bouton 1 → F15. Écrit à la place de l'appui M1 (§9.5) |
+| G3 : 12:33:27 | 2 111 ms | Config 3 : `10 0f 08 04 00 00 00 ff ff ff ff`, `11 0f 08 04 00 00 00 01 00 00 00`, `15 01 04 6c 00 07 00` | Tune : vertical 2 doigts → combiné « SCROLL_UP − SCROLL_DOWN » ; pincer → F16 (jamais écrit) ; écarter → F17 |
+| G4 : 12:36:04 | 1 853 ms | Config 1 : `11 07 00`, `12 07 00`, `19 01 04 2b 00 07 00` ; config 2 : `0b 0f 08 03 00 00 00 01 00 00 00` ; config 3 : `10 01 04 6f 00 0c 00`, `11 01 04 70 00 0c 00`, `15 07 00` | Retour, en trois écritures (configs 1, 2 et 3). Pincer et écarter effacés (écrits `07 00`), appui 4 doigts rétabli (journalisé « [LALT] + TAB », écrit TAB seul), bouton 1 → M1, vertical 2 doigts du Tune → C_BRIGHTNESS_INC / C_BRIGHTNESS_DEC |
+
+Recoupements (C+J) :
+
+- La capture contient 5 lectures complètes du profil : une au démarrage, puis une relecture après chacun des 4 flashs. Chaque relecture redonne exactement l'état écrit ; couches, cartes LED et listes ne changent pas.
+- La lecture du démarrage est identique à la dernière relecture de `strace-modules.txt`, sauf Track 0x01 = 33 (réglé entre-temps). La dernière relecture ne diffère de la lecture du démarrage qu'en deux points : Touch 0x19 = `2b 00 07 00` (au lieu de `2b 00 07 08`, LGUI + TAB) et Track 0x01 = 10 (au lieu de 33).
+
 ### 10.2 Séquence d'un flash (C, J)
 
-1. NayaFlow envoie la commande `update_keymap` à NayaCore (J). NayaCore relit le profil dans la base (environ 180 ms), puis le compare au profil lu sur le clavier et gardé en cache. **Aucune lecture du clavier ne précède l'écriture** (C) : sur le port du Left, la première trame émise, 340 à 840 ms après la commande selon le flash, est déjà une écriture (vérifié pour les 11 flashs). Un flash suppose donc un profil lu auparavant, au démarrage de la session ou au flash précédent (G : « Keymap profile missing or not read; cannot flash keymap to board. »).
+1. NayaFlow envoie la commande `update_keymap` à NayaCore (J). NayaCore relit le profil dans la base (environ 180 ms), puis le compare au profil lu sur le clavier et gardé en cache. **Aucune lecture du clavier ne précède l'écriture** (C) : sur le port du Left, la première trame émise, 340 à 840 ms après la commande selon le flash, est déjà une écriture (vérifié pour les 15 flashs). Un flash suppose donc un profil lu auparavant, au démarrage de la session ou au flash précédent (G : « Keymap profile missing or not read; cannot flash keymap to board. »).
 2. **WRITE LAYER LIST**, si la liste des couches a changé. Jamais observé.
 3. **WRITE LAYER DATA**, une commande par couche dont une liaison a changé.
 4. **WRITE MODULE CONFIG LIST**, si la liste des configs a changé. Jamais observé.
@@ -543,14 +577,14 @@ Recoupements (C+J) :
 7. **Relecture complète** (§8) : READ LAYER LIST, READ LAYER DATA pour chaque couche, READ MODULE CONFIG LIST, READ MODULE CONFIG DATA pour chaque config, READ LED MAP DATA pour chaque couche. Ici : 1 + 8 + 1 + 4 + 9 requêtes. NayaCore compare ensuite ce qu'il relit à ce qu'il voulait écrire (G : listes, touches, configs, LED et `led_layer_override`). Une vérification réussie ne laisse aucune trace dans le journal (J) ; un écart y fait apparaître « Profile verification FAILED » (G).
 8. **SYSTEM SET ACTIVITY TIMEOUTS** (C), avec les mêmes 12 octets que ceux lus au démarrage : 90 000, 300 000 et 30 000 (3 × u32 LE). NayaCore lit des délais « idle » et « sleep » dans la table `settings` de la base, avec des valeurs par défaut s'ils sont absents (G) ; ici, la table est vide (B). Que ce soient ces valeurs qui partent dans cette commande reste une hypothèse (H).
 9. **SYSTEM GET ACTIVITY TIMEOUTS** (C).
-10. NayaCore répond « success » à NayaFlow (J), 7 à 90 ms après la réponse à GET ACTIVITY TIMEOUTS (C+J) : environ 79, 62, 8, 10 et 9 ms pour les flashs 1 à 4 et le flash de retour du 25/11 ; 87, 7, 7, 90, 8 et 20 ms pour les flashs M1 à M6 du 26/11.
+10. NayaCore répond « success » à NayaFlow (J), 7 à 90 ms après la réponse à GET ACTIVITY TIMEOUTS (C+J) : environ 79, 62, 8, 10 et 9 ms pour les flashs 1 à 4 et le flash de retour du 25/11 ; 87, 7, 7, 90, 8 et 20 ms pour les flashs M1 à M6 du 26/11 ; 86, 7, 46 et 21 ms pour les flashs G1 à G4.
 
 Règles observées (C) :
 
 - Les étapes sans changement sont sautées (journal « No data to write for … ») et n'émettent **aucune trame**. Un flash sans aucun changement relit quand même tout le profil : c'est le cas du flash de 12:27:51 (J, 1 562 ms), qui n'a rien écrit. Les flashs de 12:30:09 et 12:33:34, une couche écrite chacun, ont duré 1 472 et 2 179 ms (J).
 - Une modification de couleur seule n'entraîne pas de WRITE LAYER DATA (flash 3), et inversement (flash 1).
 - Tout le flash passe par le port du Left. Une seule requête est en vol à la fois : l'hôte attend l'accusé avant la requête suivante, puis laisse environ 25 ms d'intervalle. Les interrogations périodiques continuent sur le port du Right pendant ce temps.
-- Délai de l'accusé : 119 à 128 ms pour WRITE LAYER DATA ; 4 à 117 ms pour WRITE LED MAP DATA ; 4 à 128 ms pour WRITE MODULE CONFIG DATA, en deux groupes (environ 4 à 19 ms, ou 118 à 128 ms, sans lien apparent avec la taille de l'écriture) ; environ 2 ms pour SET ACTIVITY TIMEOUTS. (H) Le délai le plus long correspond à l'enregistrement en flash.
+- Délai de l'accusé : 119 à 128 ms pour WRITE LAYER DATA ; 4 à 117 ms pour WRITE LED MAP DATA ; 4 à 128 ms pour WRITE MODULE CONFIG DATA, le plus souvent en deux groupes (environ 4 à 19 ms, ou 118 à 128 ms ; une fois 69 ms), sans lien apparent avec la taille de l'écriture ; environ 2 ms pour SET ACTIVITY TIMEOUTS. (H) Le délai le plus long correspond à l'enregistrement en flash.
 - Chaque trame est émise en un seul `write()`.
 
 Exemple complet, flash 4 (C) :
@@ -584,7 +618,7 @@ Exemple complet, flash 4 (C) :
 ### 10.4 Contenu : écriture différentielle, même format qu'en lecture (C, J)
 
 - **Seuls les enregistrements modifiés sont envoyés**, et non la couche ou la config entière : 1 à 8 enregistrements par écriture dans les captures (1 ou 2 pour les couches et les cartes LED), au lieu de tous ceux de la couche : 82 pour les couches 0 et 1 (0x00 à 0x51), 156 pour la couche 2 (0x00 à 0x9B, avec le second jeu d'emplacements).
-- **La différence est calculée par rapport à l'état lu sur le clavier**, et non par rapport à l'état précédent de la base. Le flash de retour le montre : NayaCore a redémarré à 14:19:17 et la base d'origine a été restaurée, mais le clavier porte encore les modifications. Les trois écritures du flash de 14:19:58 sont exactement l'écart entre la lecture du démarrage et la base (C+B).
+- **La différence est calculée par rapport à l'état lu sur le clavier**, et non par rapport à l'état précédent de la base. Le flash de retour le montre : NayaCore a redémarré à 14:19:17 et la base d'origine a été restaurée, mais le clavier porte encore les modifications. Les trois écritures du flash de 14:19:58 sont exactement l'écart entre la lecture du démarrage et la base (C+B). La cible est donc toujours le profil de la base NayaFlow, et non l'intention de l'utilisateur : au flash G1, une vitesse de défilement du Track réglée sur le clavier hors de NayaFlow (33) est ramenée à sa valeur en base (10), alors que l'utilisateur n'avait modifié que des gestes du Touch (C+J).
 - **Le format est identique à celui de la lecture** (§9.2, §9.5, §9.6), octet pour octet. Pour une touche : `[index][TYPE][LEN][données]`. Pour un réglage de module : `[index][01][01][valeur]`. Pour une LED : `[LED][3 octets]`. Chaque enregistrement écrit est aussi identique au champ « wire » du profil journalisé, par exemple `1001040e000703` pour la touche 16 (J), et à ce que renvoie la relecture au même index.
 - Les enregistrements sont envoyés par index croissant (touche 16, puis 30 ; réglages 0x00 à 0x07, puis liaison 0x08). Une même écriture de config peut mêler réglages et liaisons (flash M5 : `07 01 01 00` puis `08 01 04 68 00 07 00`). Quand plusieurs configs changent, chacune reçoit sa propre commande, par index de config croissant (flash M6 : configs 1, 2, puis 3).
 - Un enregistrement peut changer de longueur. Par exemple, `1e 07 00` (3 octets) devient `1e 0f 08 …` (11 octets). Le clavier réinsère l'enregistrement dans la couche : l'hôte n'a pas à réécrire la suite.
@@ -609,6 +643,11 @@ Les modifications de touches et de couleurs portent toutes sur la couche 2, « S
 | Tune MS-16 : 36 → 100 crans par tour, puis 25 | WRITE MODULE CONFIG DATA, config 3 | `05 01 01 03`, puis `05 01 01 0e` | Réglage 0x05 (TICK_ANGLE) = partie entière de 360 / crans : 3 (3,6), puis 14 (14,4) |
 | Tune MS-17 : 100 → 61 ; MS-18 : « on » → « off » | WRITE MODULE CONFIG DATA, config 3 | `06 01 01 3d` ; `07 01 01 00` | Réglages 0x06 (TICK_CURRENT), tel quel, et 0x07 (TICK_TOGGLE) |
 | Tune, tap 1 doigt : LCTRL + SPACE → F13, puis retour | WRITE MODULE CONFIG DATA, config 3 | `08 01 04 68 00 07 00`, puis `08 01 04 2c 00 07 01` | Liaison 0x08 (TAP_1) : TYPE 0x01 key_press, exactement comme une touche |
+| Touch, pincer / écarter 2 doigts : F13 / F14, puis effacés | WRITE MODULE CONFIG DATA, config 1 | `11 01 04 68 00 07 00`, `12 01 04 69 00 07 00`, puis `11 07 00`, `12 07 00` | Liaisons 0x11 (PINCH_2) et 0x12 (SPREAD_2). Un geste effacé est écrit none |
+| Touch, appui 4 doigts : effacé, puis « [LALT] + TAB » | WRITE MODULE CONFIG DATA, config 1 | `19 07 00`, puis `19 01 04 2b 00 07 00` | Liaison 0x19 (TAP_4). Le modificateur entre crochets n'est pas écrit |
+| Track, maintien du bouton 1 : F15, puis retour | WRITE MODULE CONFIG DATA, config 2 | `0b 01 04 6a 00 07 00`, puis `0b 0f 08 03 00 00 00 01 00 00 00` | F15 remplace l'appui M1 en 0x0B (BUTTON_1) ; le retour réécrit M1 |
+| Tune, vertical 2 doigts : « SCROLL_UP − SCROLL_DOWN », puis retour | WRITE MODULE CONFIG DATA, config 3 | `10 0f 08 04 00 00 00 ff ff ff ff`, `11 0f 08 04 00 00 00 01 00 00 00`, puis `10 01 04 6f 00 0c 00`, `11 01 04 70 00 0c 00` | 1re action (SCROLL_UP) en 0x11, 2e en 0x10 ; retour en page consumer (C_BRIGHTNESS_INC, C_BRIGHTNESS_DEC) |
+| Tune, pincer / écarter 2 doigts : F16 / F17, puis effacés | WRITE MODULE CONFIG DATA, config 3 | `15 01 04 6c 00 07 00`, puis `15 07 00` | Seul l'écarter est écrit, en 0x15 (PINCH_OUT_2) ; rien n'est écrit en 0x14 |
 
 - **Supprimer une liaison n'équivaut pas à DISABLE.**
   - DISABLE est la behaviour none (`07 00`) : la touche ne fait rien.
@@ -618,7 +657,7 @@ Les modifications de touches et de couleurs portent toutes sur la couche 2, « S
 - **Un combo n'a pas de TYPE propre.** C'est une touche HID (TYPE 0x01) dont l'octet 3 porte le masque des modificateurs, exactement comme un raccourci (§9.3).
 - **La couleur d'une touche** est écrite dans la carte LED de sa couche, à l'index de LED égal à sa position, et non dans l'enregistrement de touche. Pour le format, voir §9.6.
 - **Un réglage de module** est écrit dans la config de module (WRITE MODULE CONFIG DATA), à l'index du réglage (§9.5). La config 1 est celle du module Touch (UUID fictif `00000000-0000-4000-8000-000000000004`, §9.4), la config 2 celle du Track, la config 3 celle du Tune. Seuls les enregistrements des réglages modifiés sont envoyés, et seulement pour les réglages qui ont une ligne dans `module_settings` (J+B). L'index 0x04 (MODE) n'est jamais écrit.
-- **Un geste de module** s'écrit comme une touche : `[index du geste][TYPE][LEN][données]`, dans la même commande que les réglages de la même config (C+J). Seul le geste Tune 0x08 (TAP_1) a été modifié en capture.
+- **Un geste de module** s'écrit comme une touche : `[index du geste][TYPE][LEN][données]`, dans la même commande que les réglages de la même config (C+J). Neuf index de gestes ont été écrits en capture, sur les trois modules (§9.5). Effacer un geste écrit none (`07 00`).
 
 ### 10.6 Ce qui n'est pas transmis au clavier (C+J+B)
 
@@ -678,7 +717,7 @@ Ces points n'ont jamais été capturés.
 
 ## 12. Zones d'ombre et captures à faire
 
-Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse du clavier, écriture différentielle et format du flux écrit, correspondance de MS-2, nature de la couleur (pas du RGB (C+B) ; teinte (H)), SET ACTIVITY TIMEOUTS. Levées par la capture des modules du 26/11 : index, noms et encodage des 15 réglages de modules, conversion des crans par tour (troncature), encodage des interrupteurs, format d'un geste de module (§9.5).
+Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse du clavier, écriture différentielle et format du flux écrit, correspondance de MS-2, nature de la couleur (pas du RGB (C+B) ; teinte (H)), SET ACTIVITY TIMEOUTS. Levées par la capture des modules du 26/11 : index, noms et encodage des 15 réglages de modules, conversion des crans par tour (troncature), encodage des interrupteurs, format d'un geste de module (§9.5). Levés par la capture des gestes du 26/11 : index de neuf gestes en écriture, effacement d'un geste (none), répartition d'un geste à deux sens (§9.5).
 
 1. **Écriture en plusieurs paquets** : jamais observée, puisque toutes les écritures capturées tiennent en un paquet. Restent inconnus le STATUS des paquets non finaux, l'accusé intermédiaire (0x01 ?) et la façon dont un enregistrement coupé entre deux paquets est recollé. À faire : un flash qui modifie assez de touches d'une même couche pour dépasser 242 octets, par exemple une trentaine de hold-tap.
 2. **Écriture des listes** (WRITE LAYER LIST, WRITE MODULE CONFIG LIST) : jamais observée. À faire : ajouter ou supprimer une couche, ou une config de module, puis capturer.
@@ -688,8 +727,10 @@ Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse
 6. **Configs de modules.** Les réglages sont levés : les 15 réglages Touch, Track et Tune sont reliés à leur index (C+J) et à leur identifiant `MS-n` (G+U), conversion des crans comprise (§9.5). Pour Track 0x00 et 0x01, il restait à confirmer quel libellé a reçu 41 et lequel 19. La saisie n'a pas pu être confirmée, mais l'index 0x00 a été vérifié au toucher (pointeur) le 26/11/2026. Restent ouverts :
    - le rôle de l'index 0x04 (MODE), qu'aucun réglage de NayaFlow n'alimente et que NayaCore n'écrit jamais ;
    - les index Track 0x10 à 0x13, qui portent des liaisons de défilement au clavier mais qu'aucun geste de NayaFlow n'atteint ;
-   - l'encodage des sous-emplacements des boutons Track (hold, double tap, tap-hold) ;
-   - les gestes autres que Tune 0x08 (TAP_1), seul geste modifié en capture : les autres index de liaison non nommés par le journal restent à cartographier ;
+   - l'index Tune 0x14 (PINCH_IN_2) : le pincer à 2 doigts du Tune n'y est jamais écrit (§9.5) ;
+   - les sous-emplacements des boutons Track (maintien, double appui, appui-maintien) : le maintien écrase l'appui dans l'emplacement du bouton, et le format d'un vrai sous-emplacement reste inconnu ;
+   - les emplacements des gestes masqués dans l'interface (double appui, pincer et écarter à 3 et 4 doigts du Touch, etc.) et les index que le journal ne nomme pas ;
+   - l'action LED dans un module, écrite sous forme de key_press nul, et le modificateur entre crochets (« [LALT] »), non transmis ;
    - l'effet des colonnes `invert`, `direction`, `threshold` et `mode` de `module_bindings`, lues par NayaCore (G) mais toujours à leur valeur par défaut en base ;
    - les bornes du firmware : seules celles de l'interface sont connues (U).
 7. **Carte LED** : rôle exact des 3 octets. À faire : capturer une couleur de teinte > 255° avec S ≠ V, par exemple `#8040c0`, pour confirmer la teinte sur 16 bits et trancher entre saturation et luminosité pour l'octet 3.
@@ -699,7 +740,7 @@ Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse
 11. **Sous-codes bluetooth, LED, out et naya** : seuls ceux présents dans le keymap actuel sont connus (C). Les tables complètes ne sont pas dans le décompilé exporté.
 12. **Autres écritures SYSTEM et BLE** (SET HOST OS, SET BLE NAME, SELECT BLE PROFILE…) : jamais capturées.
 13. **Détection texte** (fwvchk, keyboard_mode_release_toggle) : exécutée et journalisée le 25/11 à 12:10:45 (J), mais jamais capturée avec strace ; les réponses texte attendues ne sont donc pas connues. Elle s'est déclenchée sur un clavier laissé dans un état incohérent par un arrêt brutal de NayaCore. (H) Elle pourrait aussi servir pour un firmware ancien ou un mode particulier.
-14. **Validateur de champs** et **calcul du checksum** : absents du décompilé (le parseur se contente de lire l'octet CHK). La plage du XOR n'est donc établie que par les captures (C, 3 686 trames sur 3 686, dont les trames écrites par l'hôte).
+14. **Validateur de champs** et **calcul du checksum** : absents du décompilé (le parseur se contente de lire l'octet CHK). La plage du XOR n'est donc établie que par les captures (C, 4 322 trames sur 4 322, dont les trames écrites par l'hôte).
 
 ## Annexe : outil de décodage
 
@@ -732,7 +773,7 @@ Code de sortie, quel que soit le mode : 0 sans anomalie ; 1 en cas de trames inv
 | `--max-bytes N` | Tronque l'affichage des données |
 | `--invalid-only` | N'affiche que les trames invalides |
 
-Résultats sur les quatre captures (code de sortie 0 dans les trois modes, aucun bloc douteux ni MALFORMÉ) :
+Résultats sur les cinq captures (code de sortie 0 dans les trois modes, aucun bloc douteux ni MALFORMÉ) :
 
 | Capture | Trames valides | Blocs de lecture | Écritures REMAP |
 |---|---|---|---|
@@ -740,4 +781,5 @@ Résultats sur les quatre captures (code de sortie 0 dans les trois modes, aucun
 | `strace-ecriture.txt` | 1 750 / 1 750 | 50 complets | 5 complètes |
 | `strace-retour.txt` (figée, 72 368 721 octets) | 354 / 354 | 20 complets | 3 complètes |
 | `strace-modules.txt` (figée, 171 433 574 octets) | 1 354 / 1 354 | 70 complets | 8 complètes |
+| `strace-gestes.txt` (figée, 96 159 821 octets) | 636 / 636 | 50 complets | 7 complètes |
 

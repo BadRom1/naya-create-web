@@ -29,6 +29,9 @@
  *   `blocks = [{ cmd, index, packets: [{ id, status, data }] }]` (une entrée par
  *   lecture REMAP).
  * - `setKey(profile, layer, keyIndex, action) → Profile` (action = `[TYPE][LEN][données]`).
+ * - `setModuleGesture(profile, configIndex, index, action) → Profile` : action
+ *   `[TYPE][LEN][données]` d'un geste de module ; lève `RangeError` si
+ *   `gestureWriteProblems` le refuse.
  * - `setModuleSetting(profile, configIndex, settingIndex, value) → Profile` :
  *   `value` est l'octet stocké (voir `model/module-settings` pour l'encodage) ;
  *   lève `RangeError` si `settingWriteProblems` le refuse.
@@ -43,7 +46,14 @@
 
 import { bytesEqual, concatBytes, fromHex, hex2, readU32le, toHex } from '../protocol/bytes.js';
 import { CMD, MAX_DATA } from '../protocol/frame.js';
-import { settingRecordShapeProblems, settingWriteProblems } from './module-settings.js';
+import {
+  combinedPairProblems,
+  combinedPartnerSlots,
+  gestureWriteProblems,
+  isGestureSlot,
+  settingRecordShapeProblems,
+  settingWriteProblems,
+} from './module-settings.js';
 import {
   KEY_COUNT,
   KEY_FIRST,
@@ -304,6 +314,27 @@ export function setModuleSetting(profile, configIndex, settingIndex, value) {
   return next;
 }
 
+/**
+ * Remplace l'action d'un emplacement de geste de module (`action` =
+ * `[TYPE][LEN][données]`, `07 00` pour effacer). Le type vient de la liste des
+ * configs. Refuse (RangeError) ce que `gestureWriteProblems` refuse : config 0,
+ * emplacement masqué ou en lecture seule, forme d'action non admise. La
+ * cohérence d'une valeur combinée (deux emplacements) est contrôlée par le plan.
+ */
+export function setModuleGesture(profile, configIndex, index, action) {
+  const cfg = profile.moduleConfig(configIndex);
+  if (!cfg) throw new RangeError(`config ${configIndex} inexistante`);
+  const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
+  const entry = profile.moduleConfigList.entries.find((e) => e.index === configIndex);
+  const problems = gestureWriteProblems({ configIndex, typeByte: entry?.b2, index, action: bytes });
+  if (problems.length) throw new RangeError(`geste refusé : ${problems.join(' ; ')}`);
+  if (!cfg.records.some((r) => r.index === index)) throw new RangeError(`config ${configIndex} : enregistrement 0x${hex2(index)} absent`);
+  const next = profile.clone();
+  const c = next.moduleConfig(configIndex);
+  c.records = replaceRecord(c.records, index, concatBytes(index, bytes), parseModuleConfigStream);
+  return next;
+}
+
 // ---------------------------------------------------------------------------
 // Comparaison
 // ---------------------------------------------------------------------------
@@ -432,9 +463,14 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
  *
  * Restrictions v1 (rien d'écrit ne repose sur une hypothèse) :
  * - touches 0x00-0x49 seulement, actions admises par `writableKeyActionProblems` ;
- * - configs de modules : réglages seulement (`[i] 01 01 [v]` avant comme après),
- *   validés par `settingWriteProblems` d'après le type lu dans la liste des
- *   configs (bornes de l'interface NayaFlow, MODE et gestes jamais écrits) ;
+ * - configs de modules, d'après le type lu dans la liste des configs :
+ *   réglages (`[i] 01 01 [v]` avant comme après) validés par
+ *   `settingWriteProblems` (bornes de l'interface NayaFlow, MODE jamais écrit) ;
+ *   gestes validés par `gestureWriteProblems` (emplacements modifiables dans
+ *   NayaFlow, formes d'actions vues en capture) et `combinedPairProblems`
+ *   (déplacement ou défilement seulement en valeur combinée complète, admise
+ *   pour l'axe, dans le sens observé) ; les deux moitiés d'une valeur combinée
+ *   partent toujours dans la même commande, même si l'une est inchangée ;
  * - cartes LED : une nouvelle valeur doit déjà figurer dans une carte LED lue
  *   sur l'appareil (n'importe quelle couche) ;
  * - mêmes index et même ordre d'enregistrements que sur l'appareil.
@@ -481,7 +517,21 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
     const changes = changedRecords(`config ${index}`, dev.moduleConfig(index).records, tgt.moduleConfig(index).records, errors);
     // Le type vient de l'entrée de liste lue sur l'appareil, jamais de l'index.
     const typeByte = dev.moduleConfigList.entries.find((e) => e.index === index)?.b2;
+    // Une valeur combinée part entière : l'autre moitié est écrite même inchangée.
+    if (changes.length) {
+      const changedSet = new Set(changes.map((c) => c.after.index));
+      for (const slot of combinedPartnerSlots(typeByte, tgt.moduleConfig(index).records, changedSet)) {
+        const before = dev.moduleConfig(index).records.find((r) => r.index === slot);
+        const after = tgt.moduleConfig(index).records.find((r) => r.index === slot);
+        if (before && after) changes.push({ before, after });
+      }
+      changes.sort((a, b) => a.after.index - b.after.index);
+    }
     for (const { before, after } of changes) {
+      if (isGestureSlot(typeByte, after.index)) {
+        errors.push(...gestureWriteProblems({ configIndex: index, typeByte, index: after.index, action: after.raw.subarray(1) }));
+        continue;
+      }
       const where = `config ${index}, enregistrement 0x${hex2(after.index)}`;
       const place = settingWriteProblems({ configIndex: index, typeByte, index: after.index });
       if (place.length) {
@@ -494,6 +544,11 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
         continue;
       }
       errors.push(...settingWriteProblems({ configIndex: index, typeByte, index: after.index, value: after.value }));
+    }
+    if (changes.length) {
+      const changed = new Set(changes.map((c) => c.after.index));
+      errors.push(...combinedPairProblems(typeByte, tgt.moduleConfig(index).records, changed).map((p) => `config ${index}, ${p}`));
+      // (`changed` comprend les moitiés ajoutées ci-dessus.)
     }
     pushCommand(configCmds, errors, CMD.REMAP.WRITE_MODULE_CONFIG_DATA, index, changes, `WRITE MODULE CONFIG DATA config ${index}`);
   }

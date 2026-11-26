@@ -21,8 +21,9 @@
  * ne sort de la capture. Une vérification finale interrompt l'extraction si un
  * UUID d'origine, une catégorie ou une adresse inattendue subsiste.
  *
- * Capture `modules` (strace-modules.txt, 26/11/2026 : réglages des modules
- * Touch, Track et Tune modifiés dans NayaFlow) : seules les trames des configs
+ * Captures `modules` (strace-modules.txt, 26/11/2026 : réglages des modules
+ * Touch, Track et Tune modifiés dans NayaFlow) et `gestes` (strace-gestes.txt,
+ * même jour : gestes des modules modifiés) : seules les trames des configs
  * de modules sont gardées, dans les deux sens : READ MODULE CONFIG LIST
  * (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C)
  * et leurs réponses. Les trames sont découpées par le parseur de trames, donc
@@ -31,12 +32,12 @@
  * Relancer (depuis n'importe quel dossier) :
  *
  *   node /chemin/vers/naya-create-web/tools/extract-fixtures.mjs \
- *     "/chemin/vers/Naya flow/analysis" [lecture ecriture retour modules]
+ *     "/chemin/vers/Naya flow/analysis" [lecture ecriture retour modules gestes]
  *
  * Sans nom, toutes les captures sont traitées : le dossier doit contenir
- * strace-lecture.txt, strace-ecriture.txt, strace-retour.txt et
- * strace-modules.txt. Les JSON produits (quelques dizaines de Ko) sont les
- * seuls fichiers dérivés des captures à entrer dans le dépôt.
+ * strace-lecture.txt, strace-ecriture.txt, strace-retour.txt,
+ * strace-modules.txt et strace-gestes.txt. Les JSON produits (quelques
+ * dizaines de Ko) sont les seuls fichiers dérivés des captures à entrer dans le dépôt.
  */
 
 import { createReadStream } from 'node:fs';
@@ -51,6 +52,9 @@ import { toHex } from '../src/protocol/bytes.js';
 const MODULE_CONFIG_CMDS = new Set([0x1009, 0x100b, 0x100c]);
 const isModuleConfigFrame = (frame) => frame.type === 0x30 && MODULE_CONFIG_CMDS.has(frame.cmd);
 
+const MODULES_DESCRIPTION =
+  'Trames complètes du port du Left limitées aux configs de modules : READ MODULE CONFIG LIST (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C) et leurs réponses, dans l’ordre chronologique. UUID de la liste remplacés par des valeurs fictives (CHK recalculé).';
+
 const CAPTURES = [
   ['lecture', 'strace-lecture.txt'],
   ['ecriture', 'strace-ecriture.txt'],
@@ -58,12 +62,9 @@ const CAPTURES = [
   [
     'modules',
     'strace-modules.txt',
-    {
-      keep: isModuleConfigFrame,
-      description:
-        'Trames complètes du port du Left limitées aux configs de modules : READ MODULE CONFIG LIST (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C) et leurs réponses, dans l’ordre chronologique. UUID de la liste remplacés par des valeurs fictives (CHK recalculé).',
-    },
+    { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION },
   ],
+  ['gestes', 'strace-gestes.txt', { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION }],
 ];
 
 const DEFAULT_DESCRIPTION =
@@ -317,7 +318,7 @@ function postCheck(name, frames, seenUuids) {
 async function main() {
   const [dir, ...names] = process.argv.slice(2);
   if (!dir) {
-    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace> [lecture|ecriture|retour|modules …]');
+    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace> [lecture|ecriture|retour|modules|gestes …]');
     process.exit(2);
   }
   const unknown = names.filter((n) => !CAPTURES.some(([name]) => name === n));

@@ -11,13 +11,23 @@
  * API publique : `moduleScreenView(props) → HTMLElement` avec
  * `props = { reference, target, configIndex, tab: 'settings'|'gestures', editable,
  * busy, chosenTicks, error, changed: Map<config, Set<index>>, rawView, rawOpen,
- * handlers: { onSelectConfig(i), onTab(t), onSetValue(config, index, valeur), onReset(config, index), onRawToggle(open) } }`.
+ * gestureGroup, gestureEdit: { slot, ed, query, error } | null, handlers }` ;
+ * `handlers = { onSelectConfig(i), onTab(t), onSetValue(config, index, valeur),
+ * onReset(config, index), onRawToggle(open), onGestureGroup(clé),
+ * onGestureEdit(config, slot), onGestureClose(), onGestureApply(),
+ * onGestureEditorUpdate(patch), onGestureEditorPatch(patch), onGestureEditorQuery(texte),
+ * onGestureClear(config, slot), onCombined(config, gestureKey) }`.
+ * Les gestes reprennent l'onglet « bindings » de NayaFlow : sous-onglets par
+ * nombre de doigts (ou axes et boutons), une ligne par emplacement, valeur
+ * combinée sur un axe, et le sélecteur d'action de l'éditeur de touche.
  */
 
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { hexIndex } from './format.js';
-import { gestureRows, moduleConfigEntries, settingRows } from './module-editor-model.js';
+import { gestureModel, moduleConfigEntries, settingRows } from './module-editor-model.js';
+import { GESTURE_KINDS } from './editor-model.js';
+import { actionEditorView } from './action-editor.js';
 import { TICK_ANGLE_INDEX, angleToTicks, moduleTypeInfo, ticksToAngle } from '../model/module-settings.js';
 
 const fmt = (row, v) => (v === null || v === undefined ? '?' : `${v}${row.def.unit ? ` ${row.def.unit}` : ''}`);
@@ -238,46 +248,214 @@ function settingsPanel({ rows, cfg, info, disabled, handlers }) {
   );
 }
 
-function gesturesPanel({ rows }) {
-  const named = rows.filter((r) => !r.empty);
-  const empty = rows.length - named.length;
+function combinedControls({ g, cfg, slotKey, disabled, handlers }) {
+  const active = g.combined && !g.combined.inverted && g.combined.key === g.combinedValue.key;
   return h(
     'div',
-    {},
+    { class: 'toolbar gesture-combined' },
+    h('span', {}, `Valeur combinée admise : ${g.combinedValue.label}`),
     h(
-      'p',
-      { class: 'hint' },
-      'Lecture seule : l’édition des gestes n’est pas prise en charge. Noms des emplacements d’après NayaCore ; action décodée depuis les octets lus.',
+      'button',
+      {
+        type: 'button',
+        id: `ges-${cfg}-${slotKey}-apply`,
+        disabled: disabled || active,
+        title: active ? 'Déjà en place' : 'Écrit les deux moitiés (seule valeur vue en capture sur cet axe, dans ce sens)',
+        onclick: () => handlers.onCombined(cfg, g.key),
+      },
+      'Appliquer aux deux moitiés',
     ),
-    h(
-      'div',
-      { class: 'table-wrap' },
-      h(
-        'table',
-        {},
-        h('thead', {}, h('tr', {}, ['Index', 'Emplacement', 'Geste', 'Action', 'Octets'].map((x) => h('th', { scope: 'col' }, x)))),
-        h(
-          'tbody',
-          {},
-          named.map((r) =>
-            h(
-              'tr',
-              { class: r.modified ? 'modified' : null },
-              h('td', { class: 'mono' }, hexIndex(r.index)),
-              h('td', { class: 'mono' }, r.name ?? '—'),
-              h('td', {}, r.label ?? '—'),
-              h('td', {}, r.action),
-              h('td', { class: 'mono' }, r.hex),
-            ),
-          ),
-        ),
-      ),
-    ),
-    empty ? h('p', { class: 'hint' }, `${empty} emplacement(s) vide(s) ([index] 00 00) non affiché(s).`) : null,
   );
 }
 
-export function moduleScreenView({ reference, target, configIndex, tab, editable, busy, chosenTicks, error, changed, rawView, rawOpen, handlers }) {
+function gestureBlock({ g, cfg, edit, disabled, handlers }) {
+  const slotKey = g.halves[0]?.slot ?? 'x';
+  const modified = g.halves.some((x) => x.modified);
+  const editing = edit && g.halves.some((x) => x.slot === edit.slot) ? edit : null;
+  return h(
+    'section',
+    { class: `gesture-block${modified ? ' modified' : ''}`, 'aria-label': g.label },
+    h(
+      'div',
+      { class: 'ms-title' },
+      h('span', { class: 'ms-title-text' }, g.label),
+      h(
+        'span',
+        {},
+        g.readonly ? h('span', { class: 'badge' }, 'lecture seule') : null,
+        g.combined ? h('span', { class: 'badge ok' }, `valeur combinée : ${g.combined.label}${g.combined.inverted ? ' (inversée)' : ''}`) : null,
+        modified ? h('span', { class: 'badge warn' }, 'modifié') : null,
+      ),
+    ),
+    g.readonly
+      ? h('p', { class: 'ms-note' }, `Lecture seule : ${g.readonly}.${g.nayaflow ? ` NayaFlow affiche : ${g.nayaflow}.` : ''}`)
+      : null,
+    g.combinable ? combinedControls({ g, cfg, slotKey, disabled, handlers }) : null,
+    g.problems.length ? h('p', { class: 'ms-note warn', role: 'alert' }, `Non inscriptible : ${g.problems.join(' ; ')}. Appliquez une valeur combinée, ou modifiez les deux moitiés.`) : null,
+    g.halves.length
+      ? h(
+          'div',
+          { class: 'table-wrap' },
+          h(
+            'table',
+            { class: 'gesture-table' },
+            h('thead', {}, h('tr', {}, ['Emplacement', g.kind === 'axis' ? 'Moitié' : null, 'Action', ''].filter(Boolean).map((x) => h('th', { scope: 'col' }, x)))),
+            h(
+              'tbody',
+              {},
+              g.halves.map((x) =>
+                h(
+                  'tr',
+                  { class: x.modified ? 'modified' : null },
+                  h('td', { class: 'mono', title: x.hex }, `${hexIndex(x.slot)} ${x.name ?? ''}`),
+                  g.kind === 'axis' ? h('td', {}, x.label) : null,
+                  h(
+                    'td',
+                    {},
+                    x.action,
+                    x.modified ? h('div', { class: 'ms-note' }, `Lu sur le clavier : ${x.readAction}`) : null,
+                    x.readonly && !g.readonly ? h('div', { class: 'ms-note' }, `Lecture seule : ${x.readonly}.`) : null,
+                  ),
+                  h(
+                    'td',
+                    { class: 'gesture-actions' },
+                    x.editable
+                      ? [
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              id: `ges-${cfg}-${x.slot}-edit`,
+                              'aria-label': `Modifier ${g.label}${x.label ? ` ${x.label}` : ''}`,
+                              'aria-expanded': String(editing?.slot === x.slot),
+                              'aria-controls': `ged-${cfg}-${x.slot}-form`,
+                              disabled,
+                              onclick: () => handlers.onGestureEdit(cfg, x.slot),
+                            },
+                            'Modifier',
+                          ),
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              id: `ges-${cfg}-${x.slot}-clear`,
+                              'aria-label': `Effacer ${g.label}${x.label ? ` ${x.label}` : ''}`,
+                              disabled,
+                              onclick: () => handlers.onGestureClear(cfg, x.slot),
+                            },
+                            'Effacer',
+                          ),
+                        ]
+                      : null,
+                    x.modified
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            class: 'ms-reset',
+                            id: `ges-${cfg}-${x.slot}-reset`,
+                            title: `Remet l’action lue sur le clavier : ${x.readAction} (${x.readHex}).`,
+                            'aria-label': `Réinitialiser ${g.label}${x.label ? `, ${x.label}` : ''}`,
+                            disabled,
+                            onclick: () => handlers.onReset(cfg, x.slot),
+                          },
+                          icon('reset'),
+                          'Reset',
+                        )
+                      : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : null,
+    editing
+      ? actionEditorView({
+          ed: editing.ed,
+          kinds: GESTURE_KINDS,
+          query: editing.query,
+          error: editing.error,
+          notice: editing.notice,
+          formId: `ged-${cfg}-${editing.slot}-form`,
+          unsupportedText: `Action actuelle (${g.halves.find((x) => x.slot === editing.slot)?.action}) non représentable dans l’éditeur : choisissez un type pour la remplacer${g.combinedValue ? ', ou utilisez la valeur combinée' : ''}.`,
+          idPrefix: `ged-${cfg}-${editing.slot}`,
+          title: `${g.label}${g.halves.find((x) => x.slot === editing.slot)?.label ? `, ${g.halves.find((x) => x.slot === editing.slot).label}` : ''} (${hexIndex(editing.slot)})`,
+          ariaLabel: `Éditeur du geste ${g.label}`,
+          submitLabel: 'Appliquer',
+          footnote:
+            g.kind === 'axis'
+              ? `Une moitié prend une touche, une combinaison ou un bouton de souris${g.combinedValue ? ' ; un déplacement ou un défilement s’écrit en valeur combinée sur les deux moitiés' : ''}.`
+              : null,
+          onUpdate: handlers.onGestureEditorUpdate,
+          onPatch: handlers.onGestureEditorPatch,
+          onQuery: handlers.onGestureEditorQuery,
+          onSubmit: handlers.onGestureApply,
+          extra: h('button', { type: 'button', id: `ged-${cfg}-${editing.slot}-cancel`, onclick: handlers.onGestureClose }, 'Fermer'),
+        })
+      : null,
+  );
+}
+
+function gesturesPanel({ reference, target, cfg, group, edit, disabled, handlers }) {
+  const { groups, hidden } = gestureModel({ reference, target, configIndex: cfg });
+  const current = groups.find((g) => g.key === group) ?? groups[0];
+  if (!current) return h('p', { class: 'hint' }, 'Aucun geste pour ce module.');
+  return h(
+    'div',
+    { class: 'gestures' },
+    h(
+      'p',
+      { class: 'hint' },
+      'Un geste s’écrit comme une touche. « Effacer » écrit « aucune action » (07 00). Les gestes verrouillés ou non confirmés dans NayaFlow restent en lecture seule ; un emplacement que vous ne modifiez pas n’est jamais réécrit.',
+    ),
+    h(
+      'div',
+      { class: 'tabs nf-tabs', role: 'tablist', 'aria-label': 'Groupes de gestes', id: 'module-gesture-tabs' },
+      groups.map((g) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            id: `module-gesture-tab-${g.key}`,
+            'aria-selected': String(g === current),
+            'aria-controls': 'module-gesture-panel',
+            tabindex: g === current ? '0' : '-1',
+            onclick: () => handlers.onGestureGroup(g.key),
+          },
+          g.label,
+          g.gestures.some((x) => x.halves.some((y) => y.modified)) ? ' ●' : '',
+        ),
+      ),
+    ),
+    h(
+      'div',
+      { id: 'module-gesture-panel', role: 'tabpanel', 'aria-labelledby': `module-gesture-tab-${current.key}`, class: 'nf-group-body' },
+      current.gestures.map((g) => gestureBlock({ g, cfg, edit, disabled, handlers })),
+    ),
+    hidden.length
+      ? h('p', { class: 'hint' }, `${hidden.length} emplacement(s) masqué(s) comme dans NayaFlow (doubles appuis, relâchements, emplacements vides ou sans nom) : visibles dans les données brutes.`)
+      : null,
+  );
+}
+
+export function moduleScreenView({
+  reference,
+  target,
+  configIndex,
+  tab,
+  editable,
+  busy,
+  chosenTicks,
+  error,
+  changed,
+  rawView,
+  rawOpen,
+  gestureGroup,
+  gestureEdit,
+  handlers,
+}) {
   const entries = moduleConfigEntries(reference);
   const entry = entries.find((e) => e.index === configIndex) ?? null;
   const info = entry ? moduleTypeInfo(entry.typeByte) : null;
@@ -320,7 +498,7 @@ export function moduleScreenView({ reference, target, configIndex, tab, editable
           ? h('p', { class: 'notice' }, busy ? 'Opération en cours…' : 'Édition indisponible : l’écriture n’est pas autorisée sur ce clavier (voir « Appareil »). Tout reste consultable.')
           : null,
         tab === 'gestures'
-          ? gesturesPanel({ rows: gestureRows({ reference, target, configIndex }) })
+          ? gesturesPanel({ reference, target, cfg: configIndex, group: gestureGroup, edit: gestureEdit, disabled, handlers })
           : settingsPanel({ rows: settingRows({ reference, target, configIndex, chosenTicks }), cfg: configIndex, info, disabled, handlers }),
       ),
     ];
@@ -331,7 +509,7 @@ export function moduleScreenView({ reference, target, configIndex, tab, editable
     h(
       'p',
       { class: 'hint' },
-      'Le type de chaque configuration (Touch, Track, Tune) vient de son entrée dans la liste des configs lue sur le clavier. Les réglages modifiés passent par « Modifications à écrire » (aperçu, puis écriture et relecture vérifiée), comme les touches.',
+      'Le type de chaque configuration (Touch, Track, Tune) vient de son entrée dans la liste des configs lue sur le clavier. Les réglages et gestes modifiés passent par « Modifications à écrire » (aperçu, puis écriture et relecture vérifiée), comme les touches.',
     ),
     h(
       'div',

@@ -131,9 +131,12 @@ test('refus : emplacement de module ou second jeu modifié (0x4A-0x9B)', () => {
   refuses(original, replaceRaw(original, 'layers', 2, 0x60, new Uint8Array([0x60, 0x0e, 0x00])), /hors des touches/);
 });
 
-test('refus : geste de module modifié (pas un réglage TYPE 01 LEN 1)', () => {
+test('refus : geste de module modifié hors des formes admises', () => {
+  // Une moitié de valeur combinée effacée seule : le défilement doit rester en paire.
   const t = replaceRaw(original, 'moduleConfigs', 1, 0x0d, concatBytes(0x0d, encodeNone()));
-  refuses(original, t, /config 1, enregistrement 0x0d : emplacement de geste d'un module Touch, en lecture seule/);
+  refuses(original, t, /config 1, Vertical \(0x0e\/0x0d\) : un déplacement ou défilement ne s'écrit qu'en valeur combinée « Défilement vertical »/);
+  // Geste verrouillé dans NayaFlow (Touch, appui 1 doigt).
+  refuses(original, replaceRaw(original, 'moduleConfigs', 1, 0x05, concatBytes(0x05, encodeTrans())), /0x05 \(TAP_1\) : en lecture seule/);
   // Un réglage, lui, passe.
   const ok = setModuleSetting(original, 1, 0x01, 35);
   assert.deepEqual(frames(diffToWritePlan(original, ok)), ['aa 00 50 00 30 08 10 0c 00 01 01 01 01 23 3f 04']);
@@ -184,8 +187,8 @@ test('I1 : réglages inscriptibles selon le type lu dans la liste (Touch 0x00-0x
   // MODE (0x04) et emplacements de gestes : refusés, à l'édition comme au plan.
   assert.throws(() => setModuleSetting(original, 1, 0x04, 1), /MODE \(0x04\) n'est jamais écrit/);
   refuses(original, replaceRaw(original, 'moduleConfigs', 1, 0x04, Uint8Array.from([0x04, 1, 1, 1])), /MODE \(0x04\)/);
-  refuses(original, replaceRaw(original, 'moduleConfigs', 1, 0x05, Uint8Array.from([0x05, 1, 1, 1])), /0x05 : emplacement de geste d'un module Touch/);
-  refuses(original, replaceRaw(original, 'moduleConfigs', 3, 0x08, Uint8Array.from([0x08, 1, 1, 1])), /0x08 : emplacement de geste d'un module Tune/);
+  refuses(original, replaceRaw(original, 'moduleConfigs', 1, 0x05, Uint8Array.from([0x05, 1, 1, 1])), /0x05 \(TAP_1\) : en lecture seule/);
+  refuses(original, replaceRaw(original, 'moduleConfigs', 3, 0x08, Uint8Array.from([0x08, 1, 1, 1])), /0x08 \(TAP_1\) : action non inscriptible dans un geste/);
 });
 
 function withLed(profile, layer, led, value) {

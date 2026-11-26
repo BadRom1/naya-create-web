@@ -17,12 +17,13 @@
  * - REMAP écritures 0x1004, 0x100C, 0x100E : ID 00, STATUS 00,
  *   1 ≤ len(DATA) ≤ 242, et seulement si `ctx.writeEnabled` est vrai ;
  * - pour WRITE MODULE CONFIG DATA (0x100C), en plus, le contenu : DATA =
- *   `[config]` + au moins un réglage `[i] 01 01 [v]`, index strictement
- *   croissants, chaque réglage accepté par `settingWriteProblems` (table de
- *   `model/module-settings`) d'après le type de la config lu dans la liste
- *   (`ctx.moduleConfigTypes`, `Map<config, type>`, obligatoire). Refusés
- *   notamment : config 0, type inconnu, MODE (0x04), emplacement de geste,
- *   valeur hors bornes.
+ *   `[config]` + au moins un enregistrement, index strictement croissants ;
+ *   un réglage `[i] 01 01 [v]` accepté par `settingWriteProblems`, un geste
+ *   accepté par `gestureWriteProblems` (table de `model/module-settings`),
+ *   d'après le type de la config lu dans la liste (`ctx.moduleConfigTypes`,
+ *   `Map<config, type>`, obligatoire). Refusés notamment : config 0, type
+ *   inconnu, MODE (0x04), geste masqué ou en lecture seule, forme d'action non
+ *   admise, moitié isolée ou paire inversée d'une valeur combinée, valeur hors bornes.
  *
  * Refusé notamment : WRITE LAYER LIST, WRITE MODULE CONFIG LIST, CLEAR ALL DATA,
  * les macros, les catégories BLE / MODULES / LED / POWER / SPIFLASH / FIRMWARE,
@@ -37,7 +38,7 @@
 
 import { bytesEqual } from './bytes.js';
 import { ADDR, CMD, MAX_DATA, TYPE, commandName, typeName } from './frame.js';
-import { settingWriteProblems } from '../model/module-settings.js';
+import { combinedPairProblems, gestureWriteProblems, isGestureSlot, settingWriteProblems } from '../model/module-settings.js';
 
 export class WhitelistError extends Error {
   constructor(message) {
@@ -128,8 +129,11 @@ export function assertAllowed(frame, ctx = {}) {
 
 /**
  * Contenu d'une écriture de config de module : `[config]` puis des
- * enregistrements `[index][TYPE][LEN][données]`, qui doivent tous être des
- * réglages `[i] 01 01 [v]` autorisés, par index strictement croissant.
+ * enregistrements `[index][TYPE][LEN][données]`, par index strictement
+ * croissant : réglages `[i] 01 01 [v]` autorisés, ou gestes autorisés par
+ * `gestureWriteProblems` ; un déplacement ou défilement n'est admis qu'en valeur
+ * combinée complète et correctement orientée, présente dans la même trame
+ * (`combinedPairProblems`).
  * Renvoie la raison d'un refus, ou null.
  */
 function moduleConfigWriteProblem(data, types) {
@@ -138,19 +142,29 @@ function moduleConfigWriteProblem(data, types) {
   const typeByte = types.get(config);
   if (data.length < 2) return 'DATA sans enregistrement : [config] + au moins un réglage attendu';
   let last = -1;
+  const records = [];
   for (let o = 1; o < data.length; ) {
     if (o + 3 > data.length) return 'enregistrement tronqué en fin de DATA';
     const [index, type, len] = data.subarray(o, o + 3);
     if (o + 3 + len > data.length) return `enregistrement 0x${index.toString(16)} tronqué (LEN ${len})`;
-    // Emplacement d'abord (config, type, MODE, geste), puis forme, puis valeur.
+    if (index <= last) return 'index des enregistrements non strictement croissants';
+    last = index;
+    if (isGestureSlot(typeByte, index)) {
+      const problems = gestureWriteProblems({ configIndex: config, typeByte, index, action: data.subarray(o + 1, o + 3 + len) });
+      if (problems.length) return problems.join(' ; ');
+      records.push({ index, raw: data.subarray(o, o + 3 + len) });
+      o += 3 + len;
+      continue;
+    }
+    // Réglage : emplacement d'abord (config, type, MODE), puis forme, puis valeur.
     const place = settingWriteProblems({ configIndex: config, typeByte, index });
     if (place.length) return place.join(' ; ');
     if (type !== 0x01 || len !== 0x01) return `enregistrement 0x${index.toString(16)} : réglage [index] 01 01 [valeur] attendu`;
-    if (index <= last) return 'index des réglages non strictement croissants';
-    last = index;
     const problems = settingWriteProblems({ configIndex: config, typeByte, index, value: data[o + 3] });
     if (problems.length) return problems.join(' ; ');
     o += 3 + len;
   }
-  return null;
+  // Déplacement ou défilement : seulement en valeur combinée complète, présente dans cette trame.
+  const pairs = combinedPairProblems(typeByte, records, new Set(records.map((r) => r.index)));
+  return pairs.length ? pairs.map((p) => `config ${config}, ${p}`).join(' ; ') : null;
 }

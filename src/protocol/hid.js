@@ -189,6 +189,8 @@ export const CONSUMER_USAGES = Object.freeze({
   0x30: 'C_POWER',
   0x6f: 'C_BRIGHTNESS_UP',
   0x70: 'C_BRIGHTNESS_DOWN',
+  0xb3: 'C_FAST_FORWARD', // vu dans une config de module Tune (capture)
+  0xb4: 'C_REWIND', // idem
   0xb5: 'C_NEXT',
   0xb6: 'C_PREV',
   0xb7: 'C_STOP',

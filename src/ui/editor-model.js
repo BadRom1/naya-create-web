@@ -1,9 +1,10 @@
 /**
  * @module ui/editor-model
  *
- * Modèle de l'éditeur de touche, sans DOM : ce que l'éditeur v1 sait
- * proposer, l'état du formulaire déduit d'une action existante, et la
- * construction de l'action avec les encodeurs du noyau (qui font foi).
+ * Modèle de l'éditeur d'action, sans DOM : ce que l'éditeur sait proposer,
+ * l'état du formulaire déduit d'une action existante, et la construction de
+ * l'action avec les encodeurs du noyau (qui font foi). Il sert aux touches et
+ * aux gestes des modules (`GESTURE_KINDS`, contexte `{ gesture: true }`).
  *
  * Types proposés :
  * - `key` : touche simple (page clavier ou consumer, sans modificateur) ;
@@ -12,18 +13,21 @@
  * - `holdtap` : maintien = MO(couche), tap = touche sans modificateur ;
  *   flavour 0 et 200 ms fixes (seule forme capturée) ;
  * - `trans` : transparente (jamais sur la couche 0) ;
- * - `none` : aucune action.
+ * - `none` : aucune action ;
+ * - `mouse` (gestes des modules seulement) : bouton de souris M1 à M4.
  */
 
 import { CONSUMER_USAGES, KEYBOARD_USAGES, MODIFIER_BITS, PAGE } from '../protocol/hid.js';
 import {
   BEHAVIOUR,
   HOLD_TAP_FLAVOUR,
+  MOUSE_BUTTON_MASKS,
   HOLD_TAP_TERM_MS,
   decodeAction,
   encodeHoldTap,
   encodeKey,
   encodeMo,
+  encodeMouse,
   encodeNone,
   encodeTrans,
 } from '../protocol/records.js';
@@ -36,6 +40,18 @@ export const EDITOR_KINDS = Object.freeze([
   { kind: 'trans', label: 'Transparente' },
   { kind: 'none', label: 'Aucune action' },
 ]);
+
+/** Types proposés pour un geste de module : formes vues en capture dans les configs. */
+export const GESTURE_KINDS = Object.freeze([
+  { kind: 'key', label: 'Touche simple' },
+  { kind: 'combo', label: 'Combinaison (touche + modificateurs)' },
+  { kind: 'mouse', label: 'Bouton de souris' },
+  { kind: 'none', label: 'Aucune action (effacer)' },
+]);
+
+const MOUSE_BUTTON_LABELS = { 1: 'M1 (clic gauche)', 2: 'M2 (clic droit)', 4: 'M3 (clic milieu)', 8: 'M4' };
+/** Boutons de souris proposés dans un geste (masques de `MOUSE_BUTTON_MASKS`). */
+export const MOUSE_BUTTONS = Object.freeze(MOUSE_BUTTON_MASKS.map((mask) => ({ mask, label: MOUSE_BUTTON_LABELS[mask] ?? `masque ${mask}` })));
 
 /** Modificateurs proposés (les droits ne sont pas confirmés : exclus). */
 export const EDITOR_MODIFIERS = Object.freeze(['LCTRL', 'LSHIFT', 'LALT', 'LGUI']);
@@ -88,12 +104,20 @@ function modsToList(mask) {
 /**
  * État initial du formulaire pour une action existante.
  * `{ kind, page, usage, mods: string[], layer, supported }` ; `supported` est
- * faux si l'action actuelle n'est pas représentable dans l'éditeur v1.
+ * faux si l'action actuelle n'est pas représentable dans l'éditeur v1. Pour un
+ * geste (`gesture`), une action non représentable donne `kind: null` (aucune
+ * sélection) : le formulaire ne s'applique pas tel quel.
  */
-export function editorStateFromAction(action, { layer, layerIndices }) {
+export function editorStateFromAction(action, { layer = 0, layerIndices = [], gesture = false }) {
+  const s = stateFromAction(action, { layer, layerIndices, gesture });
+  // Geste non représentable : aucune sélection, rien d'applicable tant qu'on n'a pas choisi.
+  return gesture && !s.supported ? { ...s, kind: null } : s;
+}
+
+function stateFromAction(action, { layer, layerIndices, gesture }) {
   const d = decodeAction(action);
   const otherLayer = layerIndices.find((l) => l !== layer) ?? layerIndices[0] ?? 0;
-  const base = { kind: 'key', page: PAGE.KEYBOARD, usage: 0x04, mods: [], layer: otherLayer, supported: true };
+  const base = { kind: 'key', page: PAGE.KEYBOARD, usage: 0x04, mods: [], layer: otherLayer, button: 1, supported: true };
   if (!d.known) return { ...base, supported: false };
   switch (d.type) {
     case BEHAVIOUR.KEY_PRESS: {
@@ -128,8 +152,32 @@ export function editorStateFromAction(action, { layer, layerIndices }) {
       return { ...base, kind: 'trans' };
     case BEHAVIOUR.NONE:
       return { ...base, kind: 'none' };
+    case BEHAVIOUR.MOUSE:
+      if (gesture && d.params.subtype === 3 && MOUSE_BUTTONS.some((b) => b.mask === d.params.value)) {
+        return { ...base, kind: 'mouse', button: d.params.value };
+      }
+      return { ...base, supported: false };
     default:
       return { ...base, supported: false };
+  }
+}
+
+/** Même formulaire : l'appliquer ne changerait rien (sert à ne jamais réencoder un octet non modifié). */
+export function sameEditorState(a, b) {
+  if (!a || !b || a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'key':
+      return a.page === b.page && a.usage === b.usage;
+    case 'combo':
+      return a.page === b.page && a.usage === b.usage && [...a.mods].sort().join() === [...b.mods].sort().join();
+    case 'mouse':
+      return a.button === b.button;
+    case 'mo':
+      return a.layer === b.layer;
+    case 'holdtap':
+      return a.layer === b.layer && a.page === b.page && a.usage === b.usage;
+    default:
+      return true;
   }
 }
 
@@ -146,7 +194,8 @@ function modsMask(mods) {
  * Action `[TYPE][LEN][données]` correspondant à l'état du formulaire. Lève
  * une erreur lisible (celle de l'encodeur du noyau le cas échéant).
  */
-export function buildAction(state, { layer, layerIndices }) {
+export function buildAction(state, { layer = 0, layerIndices = [], gesture = false }) {
+  if (gesture && !GESTURE_KINDS.some((k) => k.kind === state.kind)) throw new RangeError(`type d'action « ${state.kind} » non proposé pour un geste`);
   switch (state.kind) {
     case 'key':
       return encodeKey({ usage: state.usage, page: state.page, mods: 0 });
@@ -172,6 +221,10 @@ export function buildAction(state, { layer, layerIndices }) {
       return encodeTrans();
     case 'none':
       return encodeNone();
+    case 'mouse':
+      if (!gesture) throw new RangeError('bouton de souris : proposé seulement pour les gestes des modules');
+      if (!MOUSE_BUTTONS.some((b) => b.mask === state.button)) throw new RangeError(`bouton de souris ${state.button} non proposé (M1 à M4)`);
+      return encodeMouse(3, state.button);
     default:
       throw new RangeError(`type d'action « ${state.kind} » non proposé`);
   }

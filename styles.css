@@ -1102,3 +1102,42 @@ dialog::backdrop {
     transition: none;
   }
 }
+
+/* Gestes des modules (onglet « Gestes ») : un bloc par geste, une ligne par emplacement. */
+.gestures .nf-group-body {
+  padding-top: 1rem;
+}
+.gesture-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-left: 4px solid transparent;
+  padding-left: 0.6rem;
+}
+.gesture-block.modified {
+  border-left-color: var(--modified);
+}
+.gesture-block .ms-title .badge {
+  margin-left: 0.3rem;
+}
+.gesture-combined {
+  font-size: 0.85rem;
+}
+.gesture-table td.gesture-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.gesture-actions button {
+  padding: 0.15rem 0.5rem;
+  margin-left: 0.25rem;
+  font-size: 0.85rem;
+}
+.gesture-block .editor {
+  border: 1px solid var(--nf-element-outline-variant);
+  border-radius: 6px;
+  padding: 0.5rem 0.8rem;
+}
+.gesture-block .editor h3 {
+  margin-top: 0;
+  font-size: 1rem;
+}

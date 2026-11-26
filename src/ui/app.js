@@ -17,7 +17,6 @@
 
 import { toHex } from '../protocol/bytes.js';
 import { actionOf, decodeAction } from '../protocol/records.js';
-import { PAGE } from '../protocol/hid.js';
 import { PlanError, compareProfiles, diffToWritePlan, fromBackup, setKey, toBackup } from '../model/profile.js';
 import { moduleConfigTypes, TICK_ANGLE_INDEX } from '../model/module-settings.js';
 import { Session, planToFrames } from '../device/session.js';
@@ -43,24 +42,24 @@ import {
   shortActionLabel,
   storeLocalBackup,
 } from './format.js';
-import {
-  EDITOR_MODIFIERS,
-  buildAction,
-  editorStateFromAction,
-  filterUsages,
-  kindsForLayer,
-  parseUsageValue,
-  usageOptions,
-  usageValue,
-} from './editor-model.js';
+import { buildAction, editorStateFromAction, kindsForLayer } from './editor-model.js';
+import { actionEditorView } from './action-editor.js';
 import { BOARD, KEY_LAYOUT, MODULE_ROWS, MODULE_SLOTS, SIDE_NAMES, describePosition, neighborKey } from './layout.js';
 import { findKeyPositions, findMessage, shouldInterceptFindKey, usageForCode, usagesForCode } from './keycodes.js';
 import { deviceInfoView, flashReportView, keyFactsView, keymapExtraView, ledView, modulesView, planView, simulationView } from './views.js';
-import { applySetting, defaultModuleConfig, moduleConfigEntries, resetSetting } from './module-editor-model.js';
+import {
+  applyCombinedValue,
+  applyGestureEditor,
+  applySetting,
+  clearGesture,
+  defaultModuleConfig,
+  openGestureEditor,
+  moduleConfigEntries,
+  resetRecord,
+} from './module-editor-model.js';
 import { moduleScreenView } from './module-view.js';
 
 const LOG_MAX_LINES = 5000;
-const USAGE_OPTIONS = usageOptions();
 
 const state = {
   mode: null, // 'device' | 'demo'
@@ -84,6 +83,8 @@ const state = {
   moduleTicks: new Map(), // config → nombre de crans choisi (affiché tant qu'il donne l'angle de la cible)
   moduleError: null,
   moduleRawOpen: false,
+  moduleGestureGroup: null, // onglet de gestes affiché (clé du groupe)
+  gestureEdit: null, // { config, slot, ed, query, error } : éditeur de geste ouvert
 };
 
 const logLines = [];
@@ -209,6 +210,7 @@ async function detectAndRead() {
   state.layer = state.target.layerIndices[0] ?? 0;
   state.moduleConfig = defaultModuleConfig(state.target);
   state.moduleTicks = new Map();
+  state.gestureEdit = null;
   state.moduleError = null;
   state.selectedKey = null;
   state.report = null;
@@ -245,6 +247,7 @@ async function teardown() {
     moduleConfig: null,
     moduleTicks: new Map(),
     moduleError: null,
+    gestureEdit: null,
   });
 }
 
@@ -339,6 +342,7 @@ async function onReread() {
     if (!keepTarget || !state.target) state.target = state.session.profile.clone();
     // Nouvelle lecture : l'octet lu fait foi pour l'affichage des crans.
     state.moduleTicks = new Map();
+    state.gestureEdit = null;
     state.report = null;
     state.simulation = null;
     setStatus(keepTarget ? 'Profil relu ; vos modifications sont conservées et comparées à cette lecture.' : 'Profil relu.');
@@ -378,6 +382,7 @@ async function onImport(ev) {
     const profile = fromBackup(await file.text());
     state.target = profile;
     state.moduleTicks = new Map();
+    state.gestureEdit = null;
     state.report = null;
     state.simulation = null;
     if (!state.target.layer(state.layer)) state.layer = state.target.layerIndices[0] ?? 0;
@@ -396,6 +401,7 @@ function onRevert() {
   state.simulation = null;
   state.editorError = null;
   state.moduleTicks = new Map();
+  state.gestureEdit = null;
   state.moduleError = null;
   syncEditorWithSelection();
   $('#backup-status').textContent = 'Modifications annulées : retour à la lecture du clavier.';
@@ -480,6 +486,7 @@ async function runFlash(plan, target) {
       // La relecture (session.profile) devient la nouvelle référence.
       state.target = state.session.profile.clone();
       state.moduleTicks = new Map();
+      state.gestureEdit = null;
       syncEditorWithSelection();
       setStatus('Écriture réussie et vérifiée.');
     } else if (!state.session.profile) {
@@ -751,12 +758,14 @@ const MODULE_HANDLERS = {
   onSelectConfig(index) {
     state.moduleConfig = index;
     state.moduleError = null;
+    state.gestureEdit = null;
     renderModules();
     document.querySelector('.module-list-item.selected')?.focus();
   },
   onTab(tab) {
     state.moduleTab = tab;
     state.moduleError = null;
+    state.gestureEdit = null;
     renderModules();
     $(`#module-tab-${tab}`)?.focus();
   },
@@ -778,14 +787,100 @@ const MODULE_HANDLERS = {
   onReset(config, index) {
     const ref = reference();
     if (!ref || !state.target || actionsLocked()) return;
-    state.target = resetSetting(ref, state.target, config, index);
+    state.target = resetRecord(ref, state.target, config, index);
     if (index === TICK_ANGLE_INDEX) state.moduleTicks.delete(config);
     state.moduleError = null;
+    state.gestureEdit = null;
     state.report = null;
     state.simulation = null;
     renderAll();
-    // Le bouton Reset est désactivé une fois la valeur lue rétablie : le focus va au réglage.
-    document.getElementById(`ms-${config}-${index}`)?.focus();
+    // Le bouton Reset disparaît ou se désactive une fois la valeur lue rétablie : le focus va au contrôle.
+    (document.getElementById(`ms-${config}-${index}`) ?? document.getElementById(`ges-${config}-${index}-edit`))?.focus();
+  },
+  onGestureGroup(key) {
+    state.moduleGestureGroup = key;
+    state.gestureEdit = null;
+    state.moduleError = null;
+    renderModules();
+    $(`#module-gesture-tab-${key}`)?.focus();
+  },
+  onGestureEdit(config, slot) {
+    if (!canEdit()) return;
+    if (state.gestureEdit?.config === config && state.gestureEdit.slot === slot) {
+      MODULE_HANDLERS.onGestureClose();
+      return;
+    }
+    // `initial` : état à l'ouverture ; appliquer sans rien changer n'écrit rien.
+    state.gestureEdit = openGestureEditor(state.target, config, slot);
+    state.moduleError = null;
+    renderModules();
+    document.getElementById(`ged-${config}-${slot}-kind`)?.focus();
+  },
+  onGestureClose() {
+    const edit = state.gestureEdit;
+    state.gestureEdit = null;
+    renderModules();
+    if (edit) document.getElementById(`ges-${edit.config}-${edit.slot}-edit`)?.focus();
+  },
+  onGestureEditorUpdate(patch) {
+    if (!state.gestureEdit) return;
+    Object.assign(state.gestureEdit.ed, patch);
+    state.gestureEdit.error = null;
+    state.gestureEdit.notice = null;
+    renderModules();
+  },
+  onGestureEditorPatch(patch) {
+    if (!state.gestureEdit) return;
+    Object.assign(state.gestureEdit.ed, patch);
+    state.gestureEdit.error = null;
+    state.gestureEdit.notice = null;
+  },
+  onGestureEditorQuery(query) {
+    if (state.gestureEdit) state.gestureEdit.query = query;
+  },
+  onGestureApply() {
+    const edit = state.gestureEdit;
+    if (!edit || !canEdit()) return;
+    try {
+      const result = applyGestureEditor(reference(), state.target, edit);
+      if (!result.changed) {
+        edit.notice = 'Aucun changement : l’action choisie est celle de l’emplacement, rien n’est écrit.';
+        renderModules();
+        return;
+      }
+      state.target = result.target;
+      state.gestureEdit = null;
+      state.moduleError = null;
+      state.report = null;
+      state.simulation = null;
+      renderAll();
+      document.getElementById(`ges-${edit.config}-${edit.slot}-edit`)?.focus();
+    } catch (e) {
+      edit.error = e.message;
+      renderModules();
+    }
+  },
+  onGestureClear(config, slot) {
+    if (!canEdit()) return;
+    MODULE_HANDLERS._change(() => clearGesture(reference(), state.target, config, slot));
+  },
+  onCombined(config, gestureKey) {
+    if (!canEdit()) return;
+    MODULE_HANDLERS._change(() => applyCombinedValue(reference(), state.target, config, gestureKey));
+  },
+  /** Applique une modification de la cible ; une erreur s'affiche dans l'onglet. */
+  _change(fn) {
+    try {
+      state.target = fn();
+      state.gestureEdit = null;
+      state.moduleError = null;
+      state.report = null;
+      state.simulation = null;
+      renderAll();
+    } catch (e) {
+      state.moduleError = e.message;
+      renderModules();
+    }
   },
   onRawToggle(open) {
     state.moduleRawOpen = open;
@@ -819,11 +914,15 @@ function renderModules() {
       changed,
       rawView: modulesView({ profile: state.target, changed }),
       rawOpen: state.moduleRawOpen,
+      gestureGroup: state.moduleGestureGroup,
+      gestureEdit: state.gestureEdit?.config === state.moduleConfig ? state.gestureEdit : null,
       handlers: MODULE_HANDLERS,
     }),
   );
-  const tabs = $('#module-tabs');
-  if (tabs) setupTabsKeyboard(tabs);
+  for (const sel of ['#module-tabs', '#module-gesture-tabs']) {
+    const tabs = $(sel);
+    if (tabs) setupTabsKeyboard(tabs);
+  }
   if (focusedId) document.getElementById(focusedId)?.focus();
 }
 
@@ -1098,145 +1197,35 @@ function renderDetails() {
   if (focusedId && focusedId.startsWith('ed-')) document.getElementById(focusedId)?.focus();
 }
 
-function usageSelectOptions(select, query, current) {
-  const opts = filterUsages(USAGE_OPTIONS, query);
-  const groups = new Map();
-  for (const o of opts) {
-    if (!groups.has(o.group)) groups.set(o.group, []);
-    groups.get(o.group).push(o);
-  }
-  replace(
-    select,
-    [...groups.entries()].map(([label, items]) =>
-      h(
-        'optgroup',
-        { label },
-        items.map((o) => h('option', { value: o.value, selected: o.value === current }, `${o.name} (0x${o.usage.toString(16).padStart(2, '0')})`)),
-      ),
-    ),
-  );
-  if (!opts.length) select.append(h('option', { value: '', disabled: true }, 'aucun résultat'));
-}
-
 function editorView() {
   const ed = state.editor;
   if (!ed) return null;
-  const layerIndices = state.target.layerIndices;
-  const kinds = kindsForLayer(state.layer);
-  const needsKey = ['key', 'combo', 'holdtap'].includes(ed.kind);
-  const needsLayer = ['mo', 'holdtap'].includes(ed.kind);
-  const update = (patch) => {
-    Object.assign(state.editor, patch);
-    state.editorError = null;
-    renderDetails();
-  };
-  const currentValue = usageValue(ed.page, ed.usage);
-  const usageSelect = h('select', {
-    id: 'ed-usage',
-    size: '8',
-    'aria-label': 'Touche HID',
-    onchange: (e) => {
-      const v = parseUsageValue(e.target.value);
-      if (v) Object.assign(state.editor, v, { mods: v.page === PAGE.CONSUMER ? [] : state.editor.mods });
+  return actionEditorView({
+    ed,
+    kinds: kindsForLayer(state.layer),
+    layerIndices: state.target.layerIndices,
+    query: state.editorQuery,
+    error: state.editorError,
+    idPrefix: 'ed',
+    title: 'Modifier la touche',
+    ariaLabel: 'Éditeur de touche',
+    submitLabel: 'Appliquer à la version modifiée',
+    footnote: 'Rien n’est écrit sur le clavier à cette étape : voir « Modifications à écrire ».',
+    unsupportedText: 'L’action actuelle n’est pas modifiable telle quelle dans l’éditeur v1 : choisissez une nouvelle action pour la remplacer.',
+    onUpdate: (patch) => {
+      Object.assign(state.editor, patch);
+      state.editorError = null;
+      renderDetails();
+    },
+    onPatch: (patch) => {
+      Object.assign(state.editor, patch);
       state.editorError = null;
     },
-  });
-  usageSelectOptions(usageSelect, state.editorQuery, currentValue);
-  return h(
-    'form',
-    {
-      class: 'editor',
-      'aria-label': 'Éditeur de touche',
-      onsubmit: (e) => {
-        e.preventDefault();
-        applyEditor();
-      },
+    onQuery: (q) => {
+      state.editorQuery = q;
     },
-    h('h3', {}, 'Modifier la touche'),
-    ed.supported ? null : h('p', { class: 'notice' }, 'L’action actuelle n’est pas modifiable telle quelle dans l’éditeur v1 : choisissez une nouvelle action pour la remplacer.'),
-    h(
-      'label',
-      {},
-      'Type d’action',
-      h(
-        'select',
-        { id: 'ed-kind', onchange: (e) => update({ kind: e.target.value }) },
-        kinds.map((k) => h('option', { value: k.kind, selected: k.kind === ed.kind }, k.label)),
-      ),
-    ),
-    needsLayer
-      ? h(
-          'label',
-          {},
-          ed.kind === 'holdtap' ? 'Couche activée au maintien (MO)' : 'Couche',
-          h(
-            'select',
-            { id: 'ed-layer', onchange: (e) => update({ layer: Number(e.target.value) }) },
-            layerIndices.map((l) => h('option', { value: String(l), selected: l === ed.layer }, `Couche ${l}`)),
-          ),
-        )
-      : null,
-    needsKey
-      ? h(
-          'fieldset',
-          {},
-          h('legend', {}, ed.kind === 'holdtap' ? 'Touche au tap' : 'Touche'),
-          h(
-            'label',
-            {},
-            'Rechercher (nom ou code)',
-            h('input', {
-              type: 'search',
-              id: 'ed-search',
-              value: state.editorQuery,
-              autocomplete: 'off',
-              oninput: (e) => {
-                state.editorQuery = e.target.value;
-                usageSelectOptions(usageSelect, state.editorQuery, usageValue(state.editor.page, state.editor.usage));
-              },
-            }),
-          ),
-          usageSelect,
-          h('p', { class: 'hint' }, `Choisie : ${USAGE_OPTIONS.find((o) => o.value === currentValue)?.name ?? '—'}`),
-        )
-      : null,
-    ed.kind === 'combo'
-      ? h(
-          'fieldset',
-          {},
-          h('legend', {}, 'Modificateurs (gauches uniquement)'),
-          h(
-            'div',
-            { class: 'mods' },
-            EDITOR_MODIFIERS.map((m) =>
-              h(
-                'label',
-                {},
-                h('input', {
-                  type: 'checkbox',
-                  id: `ed-mod-${m}`,
-                  checked: ed.mods.includes(m),
-                  onchange: (e) => {
-                    const set = new Set(state.editor.mods);
-                    if (e.target.checked) set.add(m);
-                    else set.delete(m);
-                    state.editor.mods = EDITOR_MODIFIERS.filter((x) => set.has(x));
-                    state.editorError = null;
-                  },
-                }),
-                m,
-              ),
-            ),
-          ),
-        )
-      : null,
-    ed.kind === 'holdtap'
-      ? h('p', { class: 'hint' }, 'Tap sans modificateur, flavour hold-preferred (0) et tapping term de 200 ms : seule forme observée, fixe en v1.')
-      : null,
-    state.editorError ? h('p', { class: 'error', role: 'alert' }, state.editorError) : null,
-    h('div', { class: 'toolbar' }, h('button', { type: 'submit', id: 'ed-apply', class: 'primary' }, 'Appliquer à la version modifiée')),
-    h('p', { class: 'hint' }, 'Rien n’est écrit sur le clavier à cette étape : voir « Modifications à écrire ».'),
-  );
+    onSubmit: applyEditor,
+  });
 }
 
 function renderBackup() {

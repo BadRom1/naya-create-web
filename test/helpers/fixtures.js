@@ -104,7 +104,8 @@ export function cleanStats(ep) {
 }
 
 /**
- * Épisodes de la fixture `modules` (trames des configs de modules seulement) :
+ * Épisodes d'une fixture de configs de modules (`modules` ou `gestes` : trames
+ * des configs de modules seulement) :
  * - `{ kind: 'read', listStream, configs: [{ index, stream }] }` : READ MODULE
  *   CONFIG LIST puis les READ MODULE CONFIG DATA qui suivent. Chaque bloc
  *   réunit les paquets K>H de la requête jusqu'au paquet d'ID 00 (ID annoncés
@@ -112,15 +113,15 @@ export function cleanStats(ep) {
  * - `{ kind: 'write', frames: [{ hex, frame, ack }] }` : WRITE MODULE CONFIG
  *   DATA consécutives (un flash), chacune avec son accusé (hex).
  */
-export function moduleEpisodes() {
-  const frames = loadFixture('modules');
+export function moduleEpisodes(name = 'modules') {
+  const frames = loadFixture(name);
   const out = [];
   let read = null;
   let block = null;
   let write = null;
   let lastWrite = null;
   for (const { dir, hex, frame: f } of frames) {
-    if (f.type !== TYPE.REMAP) throw new Error(`fixture modules : TYPE 0x${f.type.toString(16)} inattendu`);
+    if (f.type !== TYPE.REMAP) throw new Error(`fixture ${name} : TYPE 0x${f.type.toString(16)} inattendu`);
     if (dir === 'H>K' && f.cmd === R.READ_MODULE_CONFIG_LIST) {
       write = null;
       read = { kind: 'read', blocks: [] };
@@ -153,15 +154,15 @@ export function moduleEpisodes() {
       lastWrite.ack = hex;
       continue;
     }
-    throw new Error(`fixture modules : trame inattendue ${dir} ${hex}`);
+    throw new Error(`fixture ${name} : trame inattendue ${dir} ${hex}`);
   }
   return out.map((ep) => {
     if (ep.kind !== 'read') return ep;
     const [list, ...configs] = ep.blocks;
-    if (list.cmd !== R.READ_MODULE_CONFIG_LIST) throw new Error('fixture modules : lecture sans liste en tête');
+    if (list.cmd !== R.READ_MODULE_CONFIG_LIST) throw new Error(`fixture ${name} : lecture sans liste en tête`);
     const join = (b) => {
       const j = joinPackets(b.packets, b.index);
-      if (j.problems.length) throw new Error(`fixture modules : ${j.problems.join(' ; ')}`);
+      if (j.problems.length) throw new Error(`fixture ${name} : ${j.problems.join(' ; ')}`);
       return j.stream;
     };
     return { kind: 'read', listStream: join(list), configs: configs.map((b) => ({ index: b.index, stream: join(b) })) };

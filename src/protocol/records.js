@@ -37,12 +37,19 @@
  * - `actionOf(record) → Uint8Array` : `[TYPE][LEN][données]` d'un enregistrement TLV.
  * - `decodeAction(action) → { type, behaviour, known, params, label }`.
  * - Encodeurs (renvoient une action) : `encodeKey({usage, page = 0x07, mods = 0})`,
- *   `encodeMo(layer)`, `encodeTrans()`, `encodeNone()`,
+ *   `encodeMo(layer)`, `encodeTrans()`, `encodeNone()`, `encodeMouse(p1, p2)`,
  *   `encodeHoldTap({layer, tap: {usage, page, mods}, termMs = 200, flavour = 0})`.
  * - `HOLD_TAP_FLAVOUR` (0), `HOLD_TAP_TERM_MS` (200) : seule forme de hold-tap inscriptible.
  * - `writableKeyActionProblems(action, { layer, layerIndices }) → string[]` :
  *   vide si l'action peut être écrite sur une touche (formes et valeurs
  *   observées en capture, ou connues par le décompilé ; jamais d'hypothèse).
+ * - `writableGestureActionProblems(action, { movement = false }) → string[]` :
+ *   vide si l'action peut être écrite dans un emplacement de geste de module :
+ *   aucune action (`07 00`), touche HID (mêmes contrôles que sur une touche),
+ *   bouton de souris M1-M4 (`0f 08 03 00 00 00 [1|2|4|8] 00 00 00`) et, si
+ *   `movement`, déplacement ou défilement d'un cran (`0f 08 [0|1|4|6] 00 00 00 [±1]`).
+ * - `MOUSE_BUTTON_MASKS` (M1-M4), `MOUSE_MOVEMENT` : sous-types de souris (p1) des déplacements et défilements
+ *   vus dans les configs de modules : X 0, Y 1, molette verticale 4, horizontale 6.
  *
  * Type `Record` : `{ index, kind, raw: Uint8Array, type?, len?, data?, value? }`.
  */
@@ -472,6 +479,17 @@ export function encodeTrans() {
   return new Uint8Array([BEHAVIOUR.TRANS, 0]);
 }
 
+/**
+ * Souris (TYPE 0x0F, LEN 8) : `0f 08 [p1 u32 LE] [p2 i32 LE]`. p1 = 3 : boutons
+ * (p2 = masque) ; p1 = 0, 1, 4, 6 : déplacement X, Y, molette verticale,
+ * horizontale (p2 = pas signé).
+ */
+export function encodeMouse(subtype, value) {
+  if (!Number.isInteger(subtype) || subtype < 0 || subtype > 8) throw new RangeError(`souris : sous-type ${subtype} invalide`);
+  if (!Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff) throw new RangeError(`souris : valeur ${value} invalide`);
+  return concatBytes(BEHAVIOUR.MOUSE, 8, u32le(subtype), u32le(value >>> 0));
+}
+
 /** Aucune action (TYPE 0x07) : `07 00`. */
 export function encodeNone() {
   return new Uint8Array([BEHAVIOUR.NONE, 0]);
@@ -509,6 +527,39 @@ export function encodeHoldTap({ layer, tap, termMs = HOLD_TAP_TERM_MS, flavour =
 // ---------------------------------------------------------------------------
 // Ce qui peut être écrit sur une touche
 // ---------------------------------------------------------------------------
+
+/** Sous-types de souris (p1) de déplacement et de défilement vus dans les configs de modules (C). */
+export const MOUSE_MOVEMENT = Object.freeze({ X: 0, Y: 1, SCROLL_V: 4, SCROLL_H: 6 });
+/** Masques des boutons de souris admis dans un geste : M1 à M4 (vus en capture). */
+export const MOUSE_BUTTON_MASKS = Object.freeze([1, 2, 4, 8]);
+
+/**
+ * Problèmes qui interdisent d'écrire `action` dans un emplacement de geste de
+ * module. Seules les formes vues en capture dans les configs de modules sont
+ * admises ; les déplacements et défilements (`movement`) seulement là où le
+ * modèle le permet (valeur combinée d'un axe).
+ */
+export function writableGestureActionProblems(action, { movement = false } = {}) {
+  const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
+  const d = decodeAction(bytes);
+  if (!d.known || d.behaviour === 'empty') return [`action non inscriptible dans un geste : ${d.label}`];
+  switch (d.type) {
+    case BEHAVIOUR.NONE:
+      return [];
+    case BEHAVIOUR.KEY_PRESS:
+      return keyPressProblems(d.params.usage, d.params.page, d.params.mods);
+    case BEHAVIOUR.MOUSE: {
+      const { subtype, value } = d.params;
+      if (subtype === 3) return MOUSE_BUTTON_MASKS.includes(value) ? [] : [`souris : masque de boutons ${value} non admis (M1 à M4)`];
+      if (!Object.values(MOUSE_MOVEMENT).includes(subtype)) return [`souris : sous-type ${subtype} non admis dans un geste`];
+      if (value !== 1 && value !== -1) return [`souris : pas de ${value} non admis (±1)`];
+      if (!movement) return ['déplacement ou défilement : seulement en valeur combinée sur un axe (deux moitiés)'];
+      return [];
+    }
+    default:
+      return [`action non inscriptible dans un geste : ${d.label} (seuls aucune action, touche et souris)`];
+  }
+}
 
 function keyPressProblems(usage, page, mods) {
   try {
