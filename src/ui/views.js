@@ -9,6 +9,7 @@
 import { toHex } from '../protocol/bytes.js';
 import { actionOf, decodeAction, SECOND_SET_FIRST } from '../protocol/records.js';
 import { h } from './dom.js';
+import { isGestureSlot, isSettingSlot } from '../model/module-settings.js';
 import {
   CATEGORY_NAMES,
   actionCategory,
@@ -192,9 +193,7 @@ export function modulesView({ profile, changed }) {
     h(
       'p',
       { class: 'hint' },
-      'Lecture seule. Le type (TOUCH, TRACK, TUNE) vient du 3e octet de l’entrée de liste, par rapprochement avec la base NayaFlow ',
-      hyp(),
-      '. Les noms d’index proviennent du journal NayaCore et ne couvrent qu’une partie des enregistrements.',
+      'Tous les enregistrements des configs, tels que lus (ou modifiés). Le type (TOUCH, TRACK, TUNE) vient du 3e octet de l’entrée de liste. Genre : réglage pour les emplacements 0x00-0x04 (Touch, Track) ou 0x00-0x07 (Tune), geste au-delà.',
     ),
     profile.moduleConfigs.map(({ index, records }) => {
       const entry = entries.find((e) => e.index === index);
@@ -203,7 +202,7 @@ export function modulesView({ profile, changed }) {
       return h(
         'section',
         { 'aria-label': `Config ${index}` },
-        h('h3', {}, `Config ${index} — ${entry ? moduleTypeName(typeByte) : 'absente de la liste'} `, entry ? hyp() : null),
+        h('h4', {}, `Config ${index} — ${entry ? moduleTypeName(typeByte) : 'absente de la liste'}`),
         entry
           ? h(
               'p',
@@ -212,15 +211,15 @@ export function modulesView({ profile, changed }) {
             )
           : null,
         table(
-          ['Index', 'Nom (journal)', 'Genre', 'Valeur / action', 'Octets'],
+          ['Index', 'Nom (NayaCore)', 'Genre', 'Valeur / action', 'Octets'],
           records.map((r) =>
             h(
               'tr',
               { class: set.has(r.index) ? 'modified' : null },
               h('td', { class: 'mono' }, hexIndex(r.index)),
               h('td', {}, moduleRecordName(typeByte, r.index) ?? '—'),
-              h('td', {}, r.kind === 'setting' ? 'réglage' : 'liaison'),
-              h('td', {}, r.kind === 'setting' ? String(r.value) : decodeAction(actionOf(r)).label),
+              h('td', {}, isSettingSlot(typeByte, r.index) ? 'réglage' : isGestureSlot(typeByte, r.index) ? 'geste' : r.kind === 'setting' ? 'réglage' : 'liaison'),
+              h('td', {}, r.kind === 'setting' ? String(r.value) : decodeAction(actionOf(r)).behaviour === 'empty' ? 'vide' : decodeAction(actionOf(r)).label),
               h('td', { class: 'mono' }, toHex(r.raw)),
             ),
           ),

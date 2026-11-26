@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 
 import { fromHex } from '../../src/protocol/bytes.js';
 import { CMD, TYPE, decodeFrame } from '../../src/protocol/frame.js';
-import { fwToString, profileFromReadBlocks } from '../../src/model/profile.js';
+import { joinPackets } from '../../src/protocol/records.js';
+import { Profile, fwToString, profileFromReadBlocks } from '../../src/model/profile.js';
 
 const R = CMD.REMAP;
 export const READ_CMDS = new Set([
@@ -100,4 +101,74 @@ export function readEpisodes(name) {
 /** Statistiques « propres » pour checkCleanRead à partir d'un épisode de fixture. */
 export function cleanStats(ep) {
   return { bytesDiscarded: 0, invalidFrames: 0, unexpectedFrames: 0, blocks: ep.blocks };
+}
+
+/**
+ * Épisodes de la fixture `modules` (trames des configs de modules seulement) :
+ * - `{ kind: 'read', listStream, configs: [{ index, stream }] }` : READ MODULE
+ *   CONFIG LIST puis les READ MODULE CONFIG DATA qui suivent. Chaque bloc
+ *   réunit les paquets K>H de la requête jusqu'au paquet d'ID 00 (ID annoncés
+ *   N-1 … 0), réassemblés par `joinPackets` ;
+ * - `{ kind: 'write', frames: [{ hex, frame, ack }] }` : WRITE MODULE CONFIG
+ *   DATA consécutives (un flash), chacune avec son accusé (hex).
+ */
+export function moduleEpisodes() {
+  const frames = loadFixture('modules');
+  const out = [];
+  let read = null;
+  let block = null;
+  let write = null;
+  let lastWrite = null;
+  for (const { dir, hex, frame: f } of frames) {
+    if (f.type !== TYPE.REMAP) throw new Error(`fixture modules : TYPE 0x${f.type.toString(16)} inattendu`);
+    if (dir === 'H>K' && f.cmd === R.READ_MODULE_CONFIG_LIST) {
+      write = null;
+      read = { kind: 'read', blocks: [] };
+      out.push(read);
+    }
+    if (dir === 'H>K' && (f.cmd === R.READ_MODULE_CONFIG_LIST || f.cmd === R.READ_MODULE_CONFIG_DATA)) {
+      if (f.status === 0x00) {
+        block = { cmd: f.cmd, index: f.data[0], packets: [], done: false };
+        read.blocks.push(block);
+      }
+      continue;
+    }
+    if (dir === 'K>H' && block && f.cmd === block.cmd && !block.done) {
+      block.packets.push({ id: f.id, status: f.status, data: f.data });
+      if (f.id === 0) block.done = true;
+      continue;
+    }
+    if (dir === 'H>K' && f.cmd === R.WRITE_MODULE_CONFIG_DATA) {
+      read = null;
+      block = null;
+      if (!write) {
+        write = { kind: 'write', frames: [] };
+        out.push(write);
+      }
+      lastWrite = { hex, frame: f, ack: null };
+      write.frames.push(lastWrite);
+      continue;
+    }
+    if (dir === 'K>H' && f.cmd === R.WRITE_MODULE_CONFIG_DATA && lastWrite && !lastWrite.ack) {
+      lastWrite.ack = hex;
+      continue;
+    }
+    throw new Error(`fixture modules : trame inattendue ${dir} ${hex}`);
+  }
+  return out.map((ep) => {
+    if (ep.kind !== 'read') return ep;
+    const [list, ...configs] = ep.blocks;
+    if (list.cmd !== R.READ_MODULE_CONFIG_LIST) throw new Error('fixture modules : lecture sans liste en tête');
+    const join = (b) => {
+      const j = joinPackets(b.packets, b.index);
+      if (j.problems.length) throw new Error(`fixture modules : ${j.problems.join(' ; ')}`);
+      return j.stream;
+    };
+    return { kind: 'read', listStream: join(list), configs: configs.map((b) => ({ index: b.index, stream: join(b) })) };
+  });
+}
+
+/** Profil `base` dont la liste et les configs de modules sont remplacées par celles d'une lecture de `moduleEpisodes()`. */
+export function withModuleRead(base, read) {
+  return Profile.fromStreams({ ...base.streams(), moduleConfigList: read.listStream, moduleConfigs: read.configs });
 }

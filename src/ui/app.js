@@ -2,7 +2,8 @@
  * @module ui/app
  *
  * Contrôleur de la page : connexion (Web Serial ou mode démo), lecture,
- * édition de la keymap, sauvegarde, plan et flash, journal.
+ * édition de la keymap et des réglages des modules, sauvegarde, plan et flash,
+ * journal.
  *
  * Règles :
  * - la référence est toujours `session.profile` (dernière lecture du
@@ -18,6 +19,7 @@ import { toHex } from '../protocol/bytes.js';
 import { actionOf, decodeAction } from '../protocol/records.js';
 import { PAGE } from '../protocol/hid.js';
 import { PlanError, compareProfiles, diffToWritePlan, fromBackup, setKey, toBackup } from '../model/profile.js';
+import { moduleConfigTypes, TICK_ANGLE_INDEX } from '../model/module-settings.js';
 import { Session, planToFrames } from '../device/session.js';
 import { FakeKeyboard } from '../device/fake-keyboard.js';
 import {
@@ -54,6 +56,8 @@ import {
 import { BOARD, KEY_LAYOUT, MODULE_ROWS, MODULE_SLOTS, SIDE_NAMES, describePosition, neighborKey } from './layout.js';
 import { findKeyPositions, findMessage, shouldInterceptFindKey, usageForCode, usagesForCode } from './keycodes.js';
 import { deviceInfoView, flashReportView, keyFactsView, keymapExtraView, ledView, modulesView, planView, simulationView } from './views.js';
+import { applySetting, defaultModuleConfig, moduleConfigEntries, resetSetting } from './module-editor-model.js';
+import { moduleScreenView } from './module-view.js';
 
 const LOG_MAX_LINES = 5000;
 const USAGE_OPTIONS = usageOptions();
@@ -75,6 +79,11 @@ const state = {
   simulation: null,
   findMode: false,
   found: null, // { code, usage, positions } : dernier résultat du mode Trouver
+  moduleConfig: null, // config de module affichée (index de la liste)
+  moduleTab: 'settings', // 'settings' | 'gestures'
+  moduleTicks: new Map(), // config → nombre de crans choisi (affiché tant qu'il donne l'angle de la cible)
+  moduleError: null,
+  moduleRawOpen: false,
 };
 
 const logLines = [];
@@ -107,7 +116,7 @@ function planInfo() {
   if (!ref || !state.target) return { plan: [], frames: [], errors: [] };
   try {
     const plan = diffToWritePlan(ref, state.target);
-    return { plan, frames: planToFrames(plan).map((f) => toHex(f)), errors: [] };
+    return { plan, frames: planToFrames(plan, { moduleConfigTypes: moduleConfigTypes(ref) }).map((f) => toHex(f)), errors: [] };
   } catch (e) {
     return { plan: [], frames: [], errors: e instanceof PlanError ? e.errors : [e.message] };
   }
@@ -198,6 +207,9 @@ async function detectAndRead() {
   await state.session.readProfile();
   state.target = state.session.profile.clone();
   state.layer = state.target.layerIndices[0] ?? 0;
+  state.moduleConfig = defaultModuleConfig(state.target);
+  state.moduleTicks = new Map();
+  state.moduleError = null;
   state.selectedKey = null;
   state.report = null;
   state.simulation = null;
@@ -230,6 +242,9 @@ async function teardown() {
     disconnected: false,
     report: null,
     simulation: null,
+    moduleConfig: null,
+    moduleTicks: new Map(),
+    moduleError: null,
   });
 }
 
@@ -322,6 +337,8 @@ async function onReread() {
   await run('Relecture du profil (lecture seule)…', async () => {
     await state.session.readProfile();
     if (!keepTarget || !state.target) state.target = state.session.profile.clone();
+    // Nouvelle lecture : l'octet lu fait foi pour l'affichage des crans.
+    state.moduleTicks = new Map();
     state.report = null;
     state.simulation = null;
     setStatus(keepTarget ? 'Profil relu ; vos modifications sont conservées et comparées à cette lecture.' : 'Profil relu.');
@@ -360,6 +377,7 @@ async function onImport(ev) {
   await run(`Import de ${file.name}…`, async () => {
     const profile = fromBackup(await file.text());
     state.target = profile;
+    state.moduleTicks = new Map();
     state.report = null;
     state.simulation = null;
     if (!state.target.layer(state.layer)) state.layer = state.target.layerIndices[0] ?? 0;
@@ -377,6 +395,8 @@ function onRevert() {
   state.report = null;
   state.simulation = null;
   state.editorError = null;
+  state.moduleTicks = new Map();
+  state.moduleError = null;
   syncEditorWithSelection();
   $('#backup-status').textContent = 'Modifications annulées : retour à la lecture du clavier.';
   renderAll();
@@ -459,6 +479,7 @@ async function runFlash(plan, target) {
     if (report.ok) {
       // La relecture (session.profile) devient la nouvelle référence.
       state.target = state.session.profile.clone();
+      state.moduleTicks = new Map();
       syncEditorWithSelection();
       setStatus('Écriture réussie et vérifiée.');
     } else if (!state.session.profile) {
@@ -718,8 +739,92 @@ function renderProfile() {
   renderDetails();
   renderKeymapExtra();
   const diffs = differences();
-  replace($('#view-modules'), modulesView({ profile: state.target, changed: changedRecordsByArea(diffs, 'moduleConfig') }));
+  renderModules();
   replace($('#view-led'), ledView({ profile: state.target, changed: changedRecordsByArea(diffs, 'ledMap') }));
+}
+
+// ---------------------------------------------------------------------------
+// Modules : réglages (édition) et gestes (lecture seule)
+// ---------------------------------------------------------------------------
+
+const MODULE_HANDLERS = {
+  onSelectConfig(index) {
+    state.moduleConfig = index;
+    state.moduleError = null;
+    renderModules();
+    document.querySelector('.module-list-item.selected')?.focus();
+  },
+  onTab(tab) {
+    state.moduleTab = tab;
+    state.moduleError = null;
+    renderModules();
+    $(`#module-tab-${tab}`)?.focus();
+  },
+  onSetValue(config, index, value) {
+    if (!canEdit()) return;
+    try {
+      const next = applySetting(reference(), state.target, config, index, value);
+      if (index === TICK_ANGLE_INDEX) state.moduleTicks.set(config, value);
+      state.target = next;
+      state.moduleError = null;
+      state.report = null;
+      state.simulation = null;
+      renderAll();
+    } catch (e) {
+      state.moduleError = e.message;
+      renderModules();
+    }
+  },
+  onReset(config, index) {
+    const ref = reference();
+    if (!ref || !state.target || actionsLocked()) return;
+    state.target = resetSetting(ref, state.target, config, index);
+    if (index === TICK_ANGLE_INDEX) state.moduleTicks.delete(config);
+    state.moduleError = null;
+    state.report = null;
+    state.simulation = null;
+    renderAll();
+    // Le bouton Reset est désactivé une fois la valeur lue rétablie : le focus va au réglage.
+    document.getElementById(`ms-${config}-${index}`)?.focus();
+  },
+  onRawToggle(open) {
+    state.moduleRawOpen = open;
+  },
+};
+
+/**
+ * Onglet Modules, reconstruit à chaque rendu : le focus est rendu à l'élément
+ * de même identifiant (curseur, case, bouton) pour ne pas perdre la place.
+ */
+function renderModules() {
+  const container = $('#view-modules');
+  const ref = reference();
+  if (!ref || !state.target) return;
+  const usable = moduleConfigEntries(ref).some((e) => e.index === state.moduleConfig && e.info);
+  if (!usable) state.moduleConfig = defaultModuleConfig(ref);
+  const active = document.activeElement;
+  const focusedId = active && container.contains(active) ? active.id : null;
+  const changed = changedRecordsByArea(differences(), 'moduleConfig');
+  replace(
+    container,
+    moduleScreenView({
+      reference: ref,
+      target: state.target,
+      configIndex: state.moduleConfig,
+      tab: state.moduleTab,
+      editable: canEdit(),
+      busy: state.busy,
+      chosenTicks: state.moduleTicks.get(state.moduleConfig) ?? null,
+      error: state.moduleError,
+      changed,
+      rawView: modulesView({ profile: state.target, changed }),
+      rawOpen: state.moduleRawOpen,
+      handlers: MODULE_HANDLERS,
+    }),
+  );
+  const tabs = $('#module-tabs');
+  if (tabs) setupTabsKeyboard(tabs);
+  if (focusedId) document.getElementById(focusedId)?.focus();
 }
 
 function renderLayerTabs() {

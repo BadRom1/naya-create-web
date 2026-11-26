@@ -55,7 +55,9 @@
  *   appels renvoient la même promesse.
  * - Lecture seule : `busy`, `fw`, `profile`, `activityTimeouts`, `stats`,
  *   `readProblems`, `writeLocked`, `unreliable`.
- * - `planToFrames(plan) → Uint8Array[]` : trames d'un plan (mêmes fonctions que le flash).
+ * - `planToFrames(plan, { moduleConfigTypes }?) → Uint8Array[]` : trames d'un plan
+ *   (mêmes fonctions que le flash). `moduleConfigTypes` (`Map<config, type>`, voir
+ *   `model/module-settings`) est requis dès que le plan écrit une config de module.
  * - `activityTimeoutsFrame(timeouts) → Uint8Array` : trame SET ACTIVITY TIMEOUTS
  *   (liste blanche comprise).
  * - Constantes : `DEFAULT_TIMING`, `WRITABLE_FW` ('0.3.41.0'), `NAYA_CREATE_VID` (0x37D1),
@@ -75,6 +77,7 @@ import { ADDR, CMD, FrameParser, STATUS, TYPE, commandName, decodeFrame, encodeF
 import { assertAllowed } from '../protocol/whitelist.js';
 import { joinPackets, parseList } from '../protocol/records.js';
 import { checkCleanRead, compareProfiles, diffToWritePlan, fwToString, profileFromReadBlocks } from '../model/profile.js';
+import { moduleConfigTypes } from '../model/module-settings.js';
 
 export const DEFAULT_TIMING = Object.freeze({
   preWriteMs: 15,
@@ -121,11 +124,11 @@ function writeFrameObject(command) {
 }
 
 /** Trames exactes d'un plan d'écriture (liste blanche comprise). */
-export function planToFrames(plan) {
+export function planToFrames(plan, { moduleConfigTypes: types = null } = {}) {
   if (!Array.isArray(plan)) throw new SessionError('bad-plan', 'plan : tableau attendu');
   return plan.map((c) => {
     const f = writeFrameObject(c);
-    assertAllowed(f, { writeEnabled: true });
+    assertAllowed(f, { writeEnabled: true, moduleConfigTypes: types });
     return encodeFrame(f);
   });
 }
@@ -304,7 +307,12 @@ export class Session {
    */
   async _send(frameObj, pending = null) {
     if (this._closed) throw new SessionError('closed', 'session fermée');
-    const ctx = { writeEnabled: this._writeEnabled, activityTimeouts: this._activityTimeouts };
+    const ctx = {
+      writeEnabled: this._writeEnabled,
+      activityTimeouts: this._activityTimeouts,
+      // Types des configs d'après la dernière lecture (contenu des écritures de configs).
+      moduleConfigTypes: this._profile ? moduleConfigTypes(this._profile) : null,
+    };
     const frame = { id: 0, status: 0, ...frameObj, data: frameObj.data instanceof Uint8Array ? frameObj.data : Uint8Array.from(frameObj.data ?? []) };
     assertAllowed(frame, ctx);
     const raw = encodeFrame(frame);
@@ -549,7 +557,7 @@ export class Session {
       return Promise.resolve().then(() => ({
         ok: true,
         simulated: true,
-        frames: planToFrames(plan).map((f) => toHex(f)),
+        frames: planToFrames(plan, this._planContext()).map((f) => toHex(f)),
         followUp: this._simulatedFollowUp(plan),
         written: [],
         failure: null,
@@ -560,6 +568,11 @@ export class Session {
       }));
     }
     return this._exclusive(() => this._flash(plan, target));
+  }
+
+  /** Contexte de liste blanche d'un plan : types des configs de la dernière lecture. */
+  _planContext() {
+    return { moduleConfigTypes: this._profile ? moduleConfigTypes(this._profile) : null };
   }
 
   /** Trame envoyée après une relecture identique (aucune pour un plan vide). */
@@ -581,7 +594,7 @@ export class Session {
     const blockers = this.writeBlockers();
     if (blockers.length) throw new SessionError('write-not-allowed', `écriture interdite : ${blockers.join(' ; ')}`);
     if (!target) throw new SessionError('bad-plan', 'flash réel : profil cible (target) obligatoire');
-    planToFrames(plan); // forme et liste blanche, avant tout envoi
+    planToFrames(plan, this._planContext()); // forme et liste blanche, avant tout envoi
     if (!samePlan(plan, diffToWritePlan(this._profile, target))) {
       throw new SessionError('bad-plan', 'le plan ne correspond pas à la dernière lecture du clavier : recalculez-le');
     }

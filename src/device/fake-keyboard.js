@@ -10,7 +10,9 @@
  *   241 octets de flux), ID décroissant, STATUS 01 puis 00 ;
  * - écritures WRITE LAYER / MODULE CONFIG / LED MAP DATA : chaque
  *   enregistrement remplace celui de même index (sa longueur peut changer) ou
- *   s'insère à sa place, puis accusé `[index]` ;
+ *   s'insère à sa place, puis accusé `[index]` ; une écriture de config de
+ *   module est refusée (INVALID FORMAT) si un index dépasse 0x27 (comme
+ *   NayaCore) ; les réglages écrits sont relus tels quels ;
  * - réponses livrées en morceaux de taille aléatoire (PRNG à graine) pour
  *   exercer le réassemblage.
  *
@@ -34,6 +36,7 @@ import { concatBytes } from '../protocol/bytes.js';
 import { ADDR, CMD, FrameParser, STATUS, TYPE, encodeFrame, MAX_DATA } from '../protocol/frame.js';
 import { parseLayerStream, parseLedStream, parseModuleConfigStream, serializeRecords } from '../protocol/records.js';
 import { Profile } from '../model/profile.js';
+import { CONFIG_RECORD_COUNT } from '../model/module-settings.js';
 
 const R = CMD.REMAP;
 const S = CMD.SYSTEM;
@@ -227,7 +230,7 @@ export class FakeKeyboard {
       case R.WRITE_LAYER_DATA:
         return this._write(f, reply, this.state.layer(index), parseLayerStream);
       case R.WRITE_MODULE_CONFIG_DATA:
-        return this._write(f, reply, this.state.moduleConfig(index), parseModuleConfigStream);
+        return this._write(f, reply, this.state.moduleConfig(index), parseModuleConfigStream, (r) => r.index < CONFIG_RECORD_COUNT);
       case R.WRITE_LED_MAP_DATA:
         return this._write(f, reply, this.state.ledMap(index), parseLedStream);
       default:
@@ -273,7 +276,7 @@ export class FakeKeyboard {
     return reply({ id: remaining, status: remaining ? STATUS.CONTINUE : STATUS.OK, data: concatBytes(index, chunk) });
   }
 
-  _write(f, reply, target, parse) {
+  _write(f, reply, target, parse, accept = () => true) {
     const index = f.data[0];
     if (!target) return reply({ status: STATUS.INVALID_ID, data: [index] });
     let incoming;
@@ -282,6 +285,7 @@ export class FakeKeyboard {
     } catch {
       return reply({ status: STATUS.INVALID_FORMAT, data: [index] });
     }
+    if (!incoming.every(accept)) return reply({ status: STATUS.INVALID_FORMAT, data: [index] });
     target.records = upsert(target.records, incoming);
     return reply({ data: [index] });
   }

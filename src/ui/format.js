@@ -2,14 +2,14 @@
  * @module ui/format
  *
  * Mise en forme pour l'interface, sans DOM : libellés courts des touches,
- * catégories d'actions, regroupement des cartes LED, noms (hypothétiques) des
- * modules, nom du fichier de sauvegarde, copie locale des sauvegardes.
+ * catégories d'actions, regroupement des cartes LED, noms des modules, nom du fichier de sauvegarde, copie locale des sauvegardes.
  * Tout est pur (ou prend le stockage en paramètre) : testé sous Node.
  */
 
 import { hex2, readU32le } from '../protocol/bytes.js';
 import { PAGE } from '../protocol/hid.js';
 import { BEHAVIOUR } from '../protocol/records.js';
+import { MODULE_TYPE, moduleRecordName as moduleRecordNameFromTable, moduleTypeInfo } from '../model/module-settings.js';
 
 export { hex2 };
 export const hexIndex = (n) => `0x${hex2(n)}`;
@@ -271,9 +271,10 @@ export function ledGroups(records) {
 // Modules (§9.2, §9.4, §9.5)
 // ---------------------------------------------------------------------------
 
-/** Type d'une config d'après le 3e octet de l'entrée de liste (hypothèse H). */
+/** Type d'une config d'après le 3e octet de l'entrée de liste (confirmé par la capture des réglages). */
 export function moduleTypeName(typeByte) {
-  return { 0x00: 'TOUCH', 0x01: 'TRACK', 0x02: 'TUNE', 0x80: 'vide' }[typeByte] ?? `type 0x${hex2(typeByte)}`;
+  if (typeByte === MODULE_TYPE.EMPTY) return 'vide';
+  return moduleTypeInfo(typeByte)?.name.toUpperCase() ?? `type 0x${hex2(typeByte)}`;
 }
 
 const MODULE_SLOT_NAMES = {
@@ -298,39 +299,12 @@ export function moduleSlotValue(value) {
   return `config ${value}`;
 }
 
-const range = (first, names) => Object.fromEntries(names.map((n, i) => [first + i, n]));
-
-/** Noms d'index de config relevés dans le journal NayaCore (J), par type. */
-const MODULE_RECORD_NAMES = {
-  0x00: {
-    0x00: 'POINTER_SPEED',
-    0x01: 'SCROLL_SPEED',
-    0x02: 'POINTER_ACCELERATION',
-    ...range(0x0d, ['UP_2', 'DOWN_2', 'LEFT_2', 'RIGHT_2']),
-    0x13: 'TAP_3',
-    ...range(0x15, ['UP_3', 'DOWN_3', 'LEFT_3', 'RIGHT_3']),
-    0x19: 'TAP_4',
-    ...range(0x1b, ['UP_4', 'DOWN_4', 'LEFT_4', 'RIGHT_4']),
-  },
-  0x01: {
-    ...range(0x05, ['UP', 'DOWN', 'LEFT', 'RIGHT', 'ROTATE_CW', 'ROTATE_CCW', 'BUTTON_1', 'BUTTON_2', 'BUTTON_3', 'BUTTON_4']),
-  },
-  0x02: {
-    0x01: 'SCROLL_SPEED',
-    0x05: 'TICK_ANGLE',
-    0x06: 'TICK_CURRENT',
-    0x08: 'TAP_1',
-    ...range(0x0a, ['UP_1', 'DOWN_1', 'LEFT_1', 'RIGHT_1', 'TAP_2']),
-    ...range(0x10, ['UP_2', 'DOWN_2', 'LEFT_2', 'RIGHT_2']),
-    0x16: 'TAP_3',
-    ...range(0x18, ['UP_3', 'DOWN_3', 'LEFT_3', 'RIGHT_3']),
-    0x22: 'CLOCKWISE_ROTATE',
-    0x23: 'COUNTER_CLOCKWISE_ROTATE',
-  },
-};
-
+/**
+ * Nom NayaCore d'un enregistrement de config (réglage ou geste), d'après la
+ * table de `model/module-settings`.
+ */
 export function moduleRecordName(typeByte, index) {
-  return MODULE_RECORD_NAMES[typeByte]?.[index] ?? null;
+  return moduleRecordNameFromTable(typeByte, index);
 }
 
 // ---------------------------------------------------------------------------

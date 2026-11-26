@@ -9,7 +9,9 @@ import { WhitelistError, assertAllowed } from '../src/protocol/whitelist.js';
 import { loadFixture } from './helpers/fixtures.js';
 
 const TIMEOUTS = fromHex('90 5f 01 00 e0 93 04 00 30 75 00 00');
-const CTX = { writeEnabled: true, activityTimeouts: TIMEOUTS };
+// Types des configs lus dans la liste des captures : 1 TOUCH, 2 TRACK, 3 TUNE, 0 vide.
+const TYPES = new Map([[0, 0x80], [1, 0x00], [2, 0x01], [3, 0x02]]);
+const CTX = { writeEnabled: true, activityTimeouts: TIMEOUTS, moduleConfigTypes: TYPES };
 
 const frame = (type, cmd, data = [], extra = {}) => ({
   src: 0x00,

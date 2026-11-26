@@ -6,11 +6,13 @@ import assert from 'node:assert/strict';
 import { concatBytes, toHex } from '../src/protocol/bytes.js';
 import { encodeHoldTap, encodeKey, encodeMo, encodeNone, encodeTrans } from '../src/protocol/records.js';
 import { PlanError, Profile, diffToWritePlan, setKey, setModuleSetting } from '../src/model/profile.js';
+import { moduleConfigTypes } from '../src/model/module-settings.js';
 import { planToFrames } from '../src/device/session.js';
 import { episodes, readEpisodes } from './helpers/fixtures.js';
 
-const frames = (plan) => planToFrames(plan).map((f) => toHex(f));
 const original = readEpisodes('lecture')[0].profile;
+// Types des configs lus dans la liste (identiques dans toutes les captures : 1 TOUCH, 2 TRACK, 3 TUNE).
+const frames = (plan, device = original) => planToFrames(plan, { moduleConfigTypes: moduleConfigTypes(device) }).map((f) => toHex(f));
 
 test('3. restauration : début de strace-retour → profil de strace-lecture', () => {
   const [start] = readEpisodes('retour');
@@ -131,7 +133,7 @@ test('refus : emplacement de module ou second jeu modifié (0x4A-0x9B)', () => {
 
 test('refus : geste de module modifié (pas un réglage TYPE 01 LEN 1)', () => {
   const t = replaceRaw(original, 'moduleConfigs', 1, 0x0d, concatBytes(0x0d, encodeNone()));
-  refuses(original, t, /seuls les réglages/);
+  refuses(original, t, /config 1, enregistrement 0x0d : emplacement de geste d'un module Touch, en lecture seule/);
   // Un réglage, lui, passe.
   const ok = setModuleSetting(original, 1, 0x01, 35);
   assert.deepEqual(frames(diffToWritePlan(original, ok)), ['aa 00 50 00 30 08 10 0c 00 01 01 01 01 23 3f 04']);
@@ -172,16 +174,18 @@ test('setKey refuse un index hors des touches', () => {
 
 // --- I1 : réglages de modules et couleurs LED -----------------------------
 
-test('I1 : seul le réglage Touch 0x01 (SCROLL_SPEED) est inscriptible', () => {
-  // Config 1 = type 0 (TOUCH) dans la liste des configs.
+test('I1 : réglages inscriptibles selon le type lu dans la liste (Touch 0x00-0x03, Tune 0x00-0x03 et 0x05-0x07)', () => {
+  // Config 1 = type 0 (TOUCH), config 3 = type 2 (TUNE) dans la liste des configs.
   assert.equal(original.moduleConfigList.entries.find((e) => e.index === 1).b2, 0x00);
-  assert.equal(diffToWritePlan(original, setModuleSetting(original, 1, 0x01, 40)).length, 1);
-  // Autre réglage de la config Touch : refusé.
-  refuses(original, setModuleSetting(original, 1, 0x00, 2), /seul le réglage 0x01 \(SCROLL_SPEED\) d'une config de type TOUCH/);
-  refuses(original, setModuleSetting(original, 1, 0x02, 21), /config 1, enregistrement 0x02 : seul le réglage 0x01/);
-  // Même index dans la config Tune (type 2) : refusé.
   assert.equal(original.moduleConfigList.entries.find((e) => e.index === 3).b2, 0x02);
-  refuses(original, setModuleSetting(original, 3, 0x01, 2), /config 3, enregistrement 0x01 : seul le réglage 0x01/);
+  for (const [cfg, idx, v] of [[1, 0x00, 2], [1, 0x01, 40], [1, 0x02, 21], [1, 0x03, 0], [2, 0x00, 99], [3, 0x01, 2], [3, 0x05, 3], [3, 0x06, 0], [3, 0x07, 0]]) {
+    assert.equal(diffToWritePlan(original, setModuleSetting(original, cfg, idx, v)).length, 1, `config ${cfg}, 0x${idx.toString(16)}`);
+  }
+  // MODE (0x04) et emplacements de gestes : refusés, à l'édition comme au plan.
+  assert.throws(() => setModuleSetting(original, 1, 0x04, 1), /MODE \(0x04\) n'est jamais écrit/);
+  refuses(original, replaceRaw(original, 'moduleConfigs', 1, 0x04, Uint8Array.from([0x04, 1, 1, 1])), /MODE \(0x04\)/);
+  refuses(original, replaceRaw(original, 'moduleConfigs', 1, 0x05, Uint8Array.from([0x05, 1, 1, 1])), /0x05 : emplacement de geste d'un module Touch/);
+  refuses(original, replaceRaw(original, 'moduleConfigs', 3, 0x08, Uint8Array.from([0x08, 1, 1, 1])), /0x08 : emplacement de geste d'un module Tune/);
 });
 
 function withLed(profile, layer, led, value) {

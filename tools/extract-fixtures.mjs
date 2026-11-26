@@ -21,13 +21,21 @@
  * ne sort de la capture. Une vérification finale interrompt l'extraction si un
  * UUID d'origine, une catégorie ou une adresse inattendue subsiste.
  *
+ * Capture `modules` (strace-modules.txt, 26/11/2026 : réglages des modules
+ * Touch, Track et Tune modifiés dans NayaFlow) : seules les trames des configs
+ * de modules sont gardées, dans les deux sens : READ MODULE CONFIG LIST
+ * (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C)
+ * et leurs réponses. Les trames sont découpées par le parseur de trames, donc
+ * par la longueur annoncée (LEN), jamais par ligne de capture.
+ *
  * Relancer (depuis n'importe quel dossier) :
  *
  *   node /chemin/vers/naya-create-web/tools/extract-fixtures.mjs \
- *     "/chemin/vers/Naya flow/analysis"
+ *     "/chemin/vers/Naya flow/analysis" [lecture ecriture retour modules]
  *
- * Le dossier doit contenir strace-lecture.txt, strace-ecriture.txt et
- * strace-retour.txt. Les JSON produits (quelques dizaines de Ko) sont les
+ * Sans nom, toutes les captures sont traitées : le dossier doit contenir
+ * strace-lecture.txt, strace-ecriture.txt, strace-retour.txt et
+ * strace-modules.txt. Les JSON produits (quelques dizaines de Ko) sont les
  * seuls fichiers dérivés des captures à entrer dans le dépôt.
  */
 
@@ -40,11 +48,26 @@ import path from 'node:path';
 import { FrameParser, encodeFrame, decodeFrame } from '../src/protocol/frame.js';
 import { toHex } from '../src/protocol/bytes.js';
 
+const MODULE_CONFIG_CMDS = new Set([0x1009, 0x100b, 0x100c]);
+const isModuleConfigFrame = (frame) => frame.type === 0x30 && MODULE_CONFIG_CMDS.has(frame.cmd);
+
 const CAPTURES = [
   ['lecture', 'strace-lecture.txt'],
   ['ecriture', 'strace-ecriture.txt'],
   ['retour', 'strace-retour.txt'],
+  [
+    'modules',
+    'strace-modules.txt',
+    {
+      keep: isModuleConfigFrame,
+      description:
+        'Trames complètes du port du Left limitées aux configs de modules : READ MODULE CONFIG LIST (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C) et leurs réponses, dans l’ordre chronologique. UUID de la liste remplacés par des valeurs fictives (CHK recalculé).',
+    },
+  ],
 ];
+
+const DEFAULT_DESCRIPTION =
+  'Trames complètes du port du Left, catégories REMAP (0x30) et SYSTEM (0xFE), dans l’ordre chronologique. UUID des listes remplacés par des valeurs fictives (CHK recalculé).';
 
 const LEFT = 0x50;
 const HOST = 0x00;
@@ -140,7 +163,7 @@ class Stream {
   }
 }
 
-async function extract(file) {
+async function extract(file, keep = () => true) {
   const clock = makeClock();
   const pending = new Map(); // pid -> {sc, fd, key, first}
   const streams = new Map(); // "fd/dir" -> Stream
@@ -227,7 +250,7 @@ async function extract(file) {
       foreignOnLeft++;
       continue;
     }
-    if (!KEPT_TYPES.has(frame.type)) continue;
+    if (!KEPT_TYPES.has(frame.type) || !keep(frame)) continue;
     kept.push({ dir, frame });
   }
   return { kept, leftFds: [...leftFds], discarded, foreignOnLeft };
@@ -292,23 +315,28 @@ function postCheck(name, frames, seenUuids) {
 }
 
 async function main() {
-  const dir = process.argv[2];
+  const [dir, ...names] = process.argv.slice(2);
   if (!dir) {
-    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace>');
+    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace> [lecture|ecriture|retour|modules …]');
     process.exit(2);
   }
+  const unknown = names.filter((n) => !CAPTURES.some(([name]) => name === n));
+  if (unknown.length) {
+    console.error(`capture inconnue : ${unknown.join(', ')}`);
+    process.exit(2);
+  }
+  const selected = names.length ? CAPTURES.filter(([name]) => names.includes(name)) : CAPTURES;
   const outDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'test', 'fixtures');
   await mkdir(outDir, { recursive: true });
-  for (const [name, file] of CAPTURES) {
+  for (const [name, file, options = {}] of selected) {
     const t0 = Date.now();
-    const { kept, leftFds, discarded, foreignOnLeft } = await extract(path.join(dir, file));
+    const { kept, leftFds, discarded, foreignOnLeft } = await extract(path.join(dir, file), options.keep);
     const seen = new Set();
     const frames = anonymize(kept, seen);
     postCheck(name, frames, seen);
     const json = {
       capture: file,
-      description:
-        'Trames complètes du port du Left, catégories REMAP (0x30) et SYSTEM (0xFE), dans l’ordre chronologique. UUID des listes remplacés par des valeurs fictives (CHK recalculé).',
+      description: options.description ?? DEFAULT_DESCRIPTION,
       generatedBy: 'tools/extract-fixtures.mjs',
       frames: frames.map((f) => ({ dir: f.dir, hex: toHex(f.raw) })),
     };

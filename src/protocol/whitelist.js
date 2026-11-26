@@ -15,7 +15,14 @@
  * - REMAP (0x30) lectures 0x1001, 0x1003, 0x1009, 0x100B, 0x100D : ID 00,
  *   STATUS 00 ou 01, DATA = 1 octet (index ; 00 pour les deux listes) ;
  * - REMAP écritures 0x1004, 0x100C, 0x100E : ID 00, STATUS 00,
- *   1 ≤ len(DATA) ≤ 242, et seulement si `ctx.writeEnabled` est vrai.
+ *   1 ≤ len(DATA) ≤ 242, et seulement si `ctx.writeEnabled` est vrai ;
+ * - pour WRITE MODULE CONFIG DATA (0x100C), en plus, le contenu : DATA =
+ *   `[config]` + au moins un réglage `[i] 01 01 [v]`, index strictement
+ *   croissants, chaque réglage accepté par `settingWriteProblems` (table de
+ *   `model/module-settings`) d'après le type de la config lu dans la liste
+ *   (`ctx.moduleConfigTypes`, `Map<config, type>`, obligatoire). Refusés
+ *   notamment : config 0, type inconnu, MODE (0x04), emplacement de geste,
+ *   valeur hors bornes.
  *
  * Refusé notamment : WRITE LAYER LIST, WRITE MODULE CONFIG LIST, CLEAR ALL DATA,
  * les macros, les catégories BLE / MODULES / LED / POWER / SPIFLASH / FIRMWARE,
@@ -24,12 +31,13 @@
  * API publique :
  * - `class WhitelistError extends Error`.
  * - `assertAllowed(frame, ctx = {})` : `frame = { src, dst, id, type, cmd, status, data }`,
- *   `ctx = { writeEnabled?: boolean, activityTimeouts?: Uint8Array }`. Lève
+ *   `ctx = { writeEnabled?: boolean, activityTimeouts?: Uint8Array, moduleConfigTypes?: Map<number, number> }`. Lève
  *   `WhitelistError` si la trame n'est pas autorisée.
  */
 
 import { bytesEqual } from './bytes.js';
 import { ADDR, CMD, MAX_DATA, TYPE, commandName, typeName } from './frame.js';
+import { settingWriteProblems } from '../model/module-settings.js';
 
 export class WhitelistError extends Error {
   constructor(message) {
@@ -106,10 +114,43 @@ export function assertAllowed(frame, ctx = {}) {
       if (!ctx.writeEnabled) deny(`${what} : écriture non activée`);
       if (status !== 0) deny(`${what} : STATUS doit valoir 00`);
       if (data.length < 1 || data.length > MAX_DATA) deny(`${what} : DATA de ${data.length} octets (1 à ${MAX_DATA})`);
+      if (cmd === R.WRITE_MODULE_CONFIG_DATA) {
+        const why = moduleConfigWriteProblem(data, ctx.moduleConfigTypes);
+        if (why) deny(`${what} : ${why}`);
+      }
       return;
     }
     deny(`${what} non autorisée`);
   }
 
   deny(`catégorie ${typeName(type)} non autorisée`);
+}
+
+/**
+ * Contenu d'une écriture de config de module : `[config]` puis des
+ * enregistrements `[index][TYPE][LEN][données]`, qui doivent tous être des
+ * réglages `[i] 01 01 [v]` autorisés, par index strictement croissant.
+ * Renvoie la raison d'un refus, ou null.
+ */
+function moduleConfigWriteProblem(data, types) {
+  if (!(types instanceof Map)) return 'types des configs non lus (liste des configs requise)';
+  const config = data[0];
+  const typeByte = types.get(config);
+  if (data.length < 2) return 'DATA sans enregistrement : [config] + au moins un réglage attendu';
+  let last = -1;
+  for (let o = 1; o < data.length; ) {
+    if (o + 3 > data.length) return 'enregistrement tronqué en fin de DATA';
+    const [index, type, len] = data.subarray(o, o + 3);
+    if (o + 3 + len > data.length) return `enregistrement 0x${index.toString(16)} tronqué (LEN ${len})`;
+    // Emplacement d'abord (config, type, MODE, geste), puis forme, puis valeur.
+    const place = settingWriteProblems({ configIndex: config, typeByte, index });
+    if (place.length) return place.join(' ; ');
+    if (type !== 0x01 || len !== 0x01) return `enregistrement 0x${index.toString(16)} : réglage [index] 01 01 [valeur] attendu`;
+    if (index <= last) return 'index des réglages non strictement croissants';
+    last = index;
+    const problems = settingWriteProblems({ configIndex: config, typeByte, index, value: data[o + 3] });
+    if (problems.length) return problems.join(' ; ');
+    o += 3 + len;
+  }
+  return null;
 }

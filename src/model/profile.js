@@ -29,10 +29,11 @@
  *   `blocks = [{ cmd, index, packets: [{ id, status, data }] }]` (une entrée par
  *   lecture REMAP).
  * - `setKey(profile, layer, keyIndex, action) → Profile` (action = `[TYPE][LEN][données]`).
- * - `setModuleSetting(profile, configIndex, settingIndex, value) → Profile`.
+ * - `setModuleSetting(profile, configIndex, settingIndex, value) → Profile` :
+ *   `value` est l'octet stocké (voir `model/module-settings` pour l'encodage) ;
+ *   lève `RangeError` si `settingWriteProblems` le refuse.
  * - `compareProfiles(expected, actual) → Difference[]` : écarts sur les données
  *   REMAP (listes, couches, configs, cartes LED), enregistrement par enregistrement.
- * - `MODULE_TYPE_TOUCH`, `WRITABLE_TOUCH_SETTING`.
  * - `diffToWritePlan(deviceProfile, targetProfile) → WriteCommand[]` ; lève
  *   `PlanError` (champ `errors`) au lieu de produire un plan partiel.
  *   `WriteCommand = { type: 0x30, cmd, index, data: Uint8Array, description }`.
@@ -42,6 +43,7 @@
 
 import { bytesEqual, concatBytes, fromHex, hex2, readU32le, toHex } from '../protocol/bytes.js';
 import { CMD, MAX_DATA } from '../protocol/frame.js';
+import { settingRecordShapeProblems, settingWriteProblems } from './module-settings.js';
 import {
   KEY_COUNT,
   KEY_FIRST,
@@ -278,13 +280,24 @@ export function setKey(profile, layer, keyIndex, action) {
   return next;
 }
 
-/** Modifie un réglage de module (enregistrement TYPE 01 LEN 1). Renvoie un nouveau profil. */
+/**
+ * Modifie un réglage de module : l'enregistrement devient `[i] 01 01 [value]`.
+ * `value` est l'octet stocké (pour les crans, l'angle : voir `encodeSetting`).
+ * Le type de module vient de l'entrée de la config dans la liste, jamais de
+ * l'index. Refuse (RangeError) : config 0 ou absente de la liste, type sans
+ * réglage, MODE (0x04), emplacement de geste, valeur hors bornes ou non entière,
+ * enregistrement existant qui n'est pas `01 01`. Renvoie un nouveau profil.
+ */
 export function setModuleSetting(profile, configIndex, settingIndex, value) {
-  if (!Number.isInteger(value) || value < 0 || value > 255) throw new RangeError(`réglage : valeur ${value} hors 0-255`);
   const cfg = profile.moduleConfig(configIndex);
   if (!cfg) throw new RangeError(`config ${configIndex} inexistante`);
+  const entry = profile.moduleConfigList.entries.find((e) => e.index === configIndex);
+  const problems = settingWriteProblems({ configIndex, typeByte: entry?.b2, index: settingIndex, value });
+  if (problems.length) throw new RangeError(`réglage refusé : ${problems.join(' ; ')}`);
   const rec = cfg.records.find((r) => r.index === settingIndex);
-  if (!rec || rec.kind !== 'setting') throw new RangeError(`config ${configIndex} : 0x${hex2(settingIndex)} n'est pas un réglage`);
+  if (!rec) throw new RangeError(`config ${configIndex} : enregistrement 0x${hex2(settingIndex)} absent`);
+  const shape = settingRecordShapeProblems(rec.raw);
+  if (shape.length) throw new RangeError(`config ${configIndex} : ${shape.join(' ; ')}`);
   const next = profile.clone();
   const c = next.moduleConfig(configIndex);
   c.records = replaceRecord(c.records, settingIndex, new Uint8Array([settingIndex, 0x01, 0x01, value]), parseModuleConfigStream);
@@ -390,13 +403,6 @@ function changedRecords(what, before, after, errors) {
   return aKeys.filter((k) => !bytesEqual(b.get(k).raw, a.get(k).raw)).map((k) => ({ before: b.get(k), after: a.get(k) }));
 }
 
-/** Type de module TOUCH dans la liste des configs (§9.4, 3e octet de l'entrée). */
-export const MODULE_TYPE_TOUCH = 0x00;
-/** Seul réglage de module inscriptible : Touch 0x01 = SCROLL_SPEED (C+B+J, §9.5, §10.5). */
-export const WRITABLE_TOUCH_SETTING = 0x01;
-/** Seule config dont ce réglage a été écrit en capture : config 1 (Touch, §10.5). */
-export const WRITABLE_TOUCH_CONFIG = 1;
-
 /** Valeurs de LED (3 octets, hex) présentes dans les cartes LED d'un profil. */
 function observedLedValues(profile) {
   const out = new Set();
@@ -426,8 +432,9 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
  *
  * Restrictions v1 (rien d'écrit ne repose sur une hypothèse) :
  * - touches 0x00-0x49 seulement, actions admises par `writableKeyActionProblems` ;
- * - configs de modules : seul le réglage 0x01 (SCROLL_SPEED, TYPE 01 LEN 1)
- *   d'une config de type TOUCH (§9.4) ;
+ * - configs de modules : réglages seulement (`[i] 01 01 [v]` avant comme après),
+ *   validés par `settingWriteProblems` d'après le type lu dans la liste des
+ *   configs (bornes de l'interface NayaFlow, MODE et gestes jamais écrits) ;
  * - cartes LED : une nouvelle valeur doit déjà figurer dans une carte LED lue
  *   sur l'appareil (n'importe quelle couche) ;
  * - mêmes index et même ordre d'enregistrements que sur l'appareil.
@@ -472,18 +479,21 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
   const configCmds = [];
   for (const { index } of byIndex(dev.moduleConfigs)) {
     const changes = changedRecords(`config ${index}`, dev.moduleConfig(index).records, tgt.moduleConfig(index).records, errors);
-    const entry = dev.moduleConfigList.entries.find((e) => e.index === index);
-    // Seul cas établi (C+B+J) : config 1, de type TOUCH. « type 0 = TOUCH » seul reste (H) (§9.4).
-    const isTouch = index === WRITABLE_TOUCH_CONFIG && entry?.b2 === MODULE_TYPE_TOUCH;
+    // Le type vient de l'entrée de liste lue sur l'appareil, jamais de l'index.
+    const typeByte = dev.moduleConfigList.entries.find((e) => e.index === index)?.b2;
     for (const { before, after } of changes) {
       const where = `config ${index}, enregistrement 0x${hex2(after.index)}`;
-      if (before.kind !== 'setting' || after.kind !== 'setting') {
-        errors.push(`${where} : seuls les réglages (TYPE 01 LEN 1) sont inscriptibles en v1`);
-      } else if (!isTouch || after.index !== WRITABLE_TOUCH_SETTING) {
-        errors.push(
-          `${where} : seul le réglage 0x01 (SCROLL_SPEED) d'une config de type TOUCH est inscriptible en v1 (sens des autres réglages non établi)`,
-        );
+      const place = settingWriteProblems({ configIndex: index, typeByte, index: after.index });
+      if (place.length) {
+        errors.push(...place);
+        continue;
       }
+      const shape = [...new Set([...settingRecordShapeProblems(before.raw), ...settingRecordShapeProblems(after.raw)])];
+      if (shape.length) {
+        errors.push(`${where} : seuls les réglages ([index] 01 01 [valeur]) sont inscriptibles ; ${shape.join(' ; ')}`);
+        continue;
+      }
+      errors.push(...settingWriteProblems({ configIndex: index, typeByte, index: after.index, value: after.value }));
     }
     pushCommand(configCmds, errors, CMD.REMAP.WRITE_MODULE_CONFIG_DATA, index, changes, `WRITE MODULE CONFIG DATA config ${index}`);
   }

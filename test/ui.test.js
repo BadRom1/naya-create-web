@@ -98,7 +98,7 @@ test('plages et regroupement LED (teinte supposée u16 LE)', () => {
   for (const m of original.ledMaps) assert.equal(ledGroups(m.records).reduce((n, x) => n + x.count, 0), m.records.length);
 });
 
-test('modules : types (hypothèse) et noms relevés au journal', () => {
+test('modules : types lus dans la liste des configs et noms NayaCore des enregistrements', () => {
   assert.equal(moduleTypeName(0), 'TOUCH');
   assert.equal(moduleTypeName(2), 'TUNE');
   assert.equal(moduleTypeName(0x80), 'vide');

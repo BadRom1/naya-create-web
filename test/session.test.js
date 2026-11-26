@@ -135,7 +135,9 @@ test('I3/I4 : la simulation annonce SET ACTIVITY TIMEOUTS ; le flash l’envoie 
 
 test('I3 : simulation sans délais lus → trame annoncée mais indisponible', async () => {
   const session = new Session(new FakeKeyboard({ profile: original }), { timing: FAST_TIMING });
-  const plan = diffToWritePlan(original, twoCommandTarget(original));
+  // Plan sans config de module : sans lecture, la liste blanche ne connaît pas
+  // le type des configs et refuserait leur écriture.
+  const plan = diffToWritePlan(original, setKey(original, 2, 16, encodeKey({ usage: 0x0e, mods: 0x03 })));
   const sim = await session.flash(plan, { simulate: true });
   assert.equal(sim.followUp.frame, null);
   assert.match(sim.followUp.description, /non lus/);
