@@ -16,16 +16,17 @@
  * onReset(config, index), onRawToggle(open), onGestureGroup(clé),
  * onGestureEdit(config, slot), onGestureClose(), onGestureApply(),
  * onGestureEditorUpdate(patch), onGestureEditorPatch(patch), onGestureEditorQuery(texte),
- * onGestureClear(config, slot), onCombined(config, gestureKey) }`.
+ * onGestureClear(config, slot), onCombined(config, gestureKey, valeur) }`.
  * Les gestes reprennent l'onglet « bindings » de NayaFlow : sous-onglets par
- * nombre de doigts (ou axes et boutons), une ligne par emplacement, valeur
- * combinée sur un axe, et le sélecteur d'action de l'éditeur de touche.
+ * nombre de doigts (ou axes et boutons), une ligne par emplacement, sélecteur
+ * « Valeur combinée » (catalogue de NayaFlow) sur un axe combinable, et le
+ * sélecteur d'action de l'éditeur de touche.
  */
 
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { hexIndex } from './format.js';
-import { gestureModel, moduleConfigEntries, settingRows } from './module-editor-model.js';
+import { combinedOptions, gestureModel, moduleConfigEntries, settingRows } from './module-editor-model.js';
 import { GESTURE_KINDS } from './editor-model.js';
 import { actionEditorView } from './action-editor.js';
 import { TICK_ANGLE_INDEX, angleToTicks, moduleTypeInfo, ticksToAngle } from '../model/module-settings.js';
@@ -249,21 +250,24 @@ function settingsPanel({ rows, cfg, info, disabled, handlers }) {
 }
 
 function combinedControls({ g, cfg, slotKey, disabled, handlers }) {
-  const active = g.combined && !g.combined.inverted && g.combined.key === g.combinedValue.key;
+  const id = `ges-${cfg}-${slotKey}-combined`;
   return h(
     'div',
     { class: 'toolbar gesture-combined' },
-    h('span', {}, `Valeur combinée admise : ${g.combinedValue.label}`),
+    h('label', { for: id }, 'Valeur combinée'),
     h(
-      'button',
+      'select',
       {
-        type: 'button',
-        id: `ges-${cfg}-${slotKey}-apply`,
-        disabled: disabled || active,
-        title: active ? 'Déjà en place' : 'Écrit les deux moitiés (seule valeur vue en capture sur cet axe, dans ce sens)',
-        onclick: () => handlers.onCombined(cfg, g.key),
+        id,
+        disabled,
+        'aria-label': `Valeur combinée — ${g.label}`,
+        'data-slots': g.halves.map((x) => x.slot).join(' '),
+        onchange: (e) => {
+          if (e.target.value) handlers.onCombined(cfg, g.key, e.target.value);
+        },
       },
-      'Appliquer aux deux moitiés',
+      h('option', { value: '', disabled: true, selected: g.combinedSelected === null }, '— moitiés séparées —'),
+      combinedOptions().map((o) => h('option', { value: o.key, selected: o.key === g.combinedSelected }, o.label)),
     ),
   );
 }
@@ -291,7 +295,7 @@ function gestureBlock({ g, cfg, edit, disabled, handlers }) {
       ? h('p', { class: 'ms-note' }, `Lecture seule : ${g.readonly}.${g.nayaflow ? ` NayaFlow affiche : ${g.nayaflow}.` : ''}`)
       : null,
     g.combinable ? combinedControls({ g, cfg, slotKey, disabled, handlers }) : null,
-    g.problems.length ? h('p', { class: 'ms-note warn', role: 'alert' }, `Non inscriptible : ${g.problems.join(' ; ')}. Appliquez une valeur combinée, ou modifiez les deux moitiés.`) : null,
+    g.problems.length ? h('p', { class: 'ms-note warn', role: 'alert' }, `Non inscriptible : ${g.problems.join(' ; ')}. Choisissez une valeur combinée, ou modifiez les deux moitiés.`) : null,
     g.halves.length
       ? h(
           'div',
@@ -315,6 +319,7 @@ function gestureBlock({ g, cfg, edit, disabled, handlers }) {
                     x.action,
                     x.modified ? h('div', { class: 'ms-note' }, `Lu sur le clavier : ${x.readAction}`) : null,
                     x.readonly && !g.readonly ? h('div', { class: 'ms-note' }, `Lecture seule : ${x.readonly}.`) : null,
+                    x.combinedOnly ? h('div', { class: 'ms-note' }, 'Modifiable seulement par la valeur combinée (comme NayaFlow).') : null,
                   ),
                   h(
                     'td',
@@ -378,14 +383,14 @@ function gestureBlock({ g, cfg, edit, disabled, handlers }) {
           error: editing.error,
           notice: editing.notice,
           formId: `ged-${cfg}-${editing.slot}-form`,
-          unsupportedText: `Action actuelle (${g.halves.find((x) => x.slot === editing.slot)?.action}) non représentable dans l’éditeur : choisissez un type pour la remplacer${g.combinedValue ? ', ou utilisez la valeur combinée' : ''}.`,
+          unsupportedText: `Action actuelle (${g.halves.find((x) => x.slot === editing.slot)?.action}) non représentable dans l’éditeur : choisissez un type pour la remplacer${g.combinable ? ', ou choisissez une valeur combinée' : ''}.`,
           idPrefix: `ged-${cfg}-${editing.slot}`,
           title: `${g.label}${g.halves.find((x) => x.slot === editing.slot)?.label ? `, ${g.halves.find((x) => x.slot === editing.slot).label}` : ''} (${hexIndex(editing.slot)})`,
           ariaLabel: `Éditeur du geste ${g.label}`,
           submitLabel: 'Appliquer',
           footnote:
             g.kind === 'axis'
-              ? `Une moitié prend une touche, une combinaison ou un bouton de souris${g.combinedValue ? ' ; un déplacement ou un défilement s’écrit en valeur combinée sur les deux moitiés' : ''}.`
+              ? `Une moitié prend une touche, une combinaison ou un bouton de souris${g.combinable ? ' ; un déplacement, un défilement ou une action LED s’écrit en valeur combinée sur les deux moitiés' : ''}.`
               : null,
           onUpdate: handlers.onGestureEditorUpdate,
           onPatch: handlers.onGestureEditorPatch,

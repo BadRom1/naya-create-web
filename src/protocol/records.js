@@ -38,6 +38,7 @@
  * - `decodeAction(action) → { type, behaviour, known, params, label }`.
  * - Encodeurs (renvoient une action) : `encodeKey({usage, page = 0x07, mods = 0})`,
  *   `encodeMo(layer)`, `encodeTrans()`, `encodeNone()`, `encodeMouse(p1, p2)`,
+ *   `encodeRgb(opération, argument = 0)` (LED rgb_ug, `09 08 [p1 u32 LE][p2 u32 LE]`),
  *   `encodeHoldTap({layer, tap: {usage, page, mods}, termMs = 200, flavour = 0})`.
  * - `HOLD_TAP_FLAVOUR` (0), `HOLD_TAP_TERM_MS` (200) : seule forme de hold-tap inscriptible.
  * - `writableKeyActionProblems(action, { layer, layerIndices }) → string[]` :
@@ -47,7 +48,12 @@
  *   vide si l'action peut être écrite dans un emplacement de geste de module :
  *   aucune action (`07 00`), touche HID (mêmes contrôles que sur une touche),
  *   bouton de souris M1-M4 (`0f 08 03 00 00 00 [1|2|4|8] 00 00 00`) et, si
- *   `movement`, déplacement ou défilement d'un cran (`0f 08 [0|1|4|6] 00 00 00 [±1]`).
+ *   `movement` (axe combinable : seulement en valeur combinée, contrôlée par le
+ *   modèle), déplacement ou défilement d'un cran (`0f 08 [0|1|4|6] 00 00 00 [±1]`)
+ *   et LED rgb_ug LED_BRIGHTNESS_UP/DOWN, LED_SPEED_UP/DOWN (`09 08 [07-0a] 00 00 00 00 00 00 00`).
+ * - `GESTURE_LED_OPERATIONS` : opérations rgb_ug admises dans un geste (valeurs combinées LED ;
+ *   un test vérifie que les LED du catalogue `COMBINED_VALUES` en font partie).
+ * - `isNoneAction(action)` : vrai pour « aucune action » (`07 00`).
  * - `MOUSE_BUTTON_MASKS` (M1-M4), `MOUSE_MOVEMENT` : sous-types de souris (p1) des déplacements et défilements
  *   vus dans les configs de modules : X 0, Y 1, molette verticale 4, horizontale 6.
  *
@@ -490,6 +496,18 @@ export function encodeMouse(subtype, value) {
   return concatBytes(BEHAVIOUR.MOUSE, 8, u32le(subtype), u32le(value >>> 0));
 }
 
+/** LED (TYPE 0x09, LEN 8) : `09 08 [opération u32 LE] [argument u32 LE]`. */
+export function encodeRgb(operation, argument = 0) {
+  if (!Number.isInteger(operation) || operation < 0 || operation > 0xff) throw new RangeError(`LED : opération ${operation} invalide`);
+  if (!Number.isInteger(argument) || argument < 0 || argument > 0xffffffff) throw new RangeError(`LED : argument ${argument} invalide`);
+  return concatBytes(BEHAVIOUR.RGB_UG, 8, u32le(operation), u32le(argument));
+}
+
+/** Vrai si `action` (`[TYPE][LEN][données]`) est « aucune action » (`07 00`). */
+export function isNoneAction(action) {
+  return action.length === 2 && action[0] === BEHAVIOUR.NONE && action[1] === 0x00;
+}
+
 /** Aucune action (TYPE 0x07) : `07 00`. */
 export function encodeNone() {
   return new Uint8Array([BEHAVIOUR.NONE, 0]);
@@ -530,6 +548,12 @@ export function encodeHoldTap({ layer, tap, termMs = HOLD_TAP_TERM_MS, flavour =
 
 /** Sous-types de souris (p1) de déplacement et de défilement vus dans les configs de modules (C). */
 export const MOUSE_MOVEMENT = Object.freeze({ X: 0, Y: 1, SCROLL_V: 4, SCROLL_H: 6 });
+/**
+ * Opérations LED (rgb_ug, argument 0) vues dans un geste de module, seulement en
+ * valeur combinée (capture strace-led.txt) : LED_BRIGHTNESS_UP 7, _DOWN 8,
+ * LED_SPEED_UP 9, _DOWN 10.
+ */
+export const GESTURE_LED_OPERATIONS = Object.freeze([0x07, 0x08, 0x09, 0x0a]);
 /** Masques des boutons de souris admis dans un geste : M1 à M4 (vus en capture). */
 export const MOUSE_BUTTON_MASKS = Object.freeze([1, 2, 4, 8]);
 
@@ -554,6 +578,14 @@ export function writableGestureActionProblems(action, { movement = false } = {})
       if (!Object.values(MOUSE_MOVEMENT).includes(subtype)) return [`souris : sous-type ${subtype} non admis dans un geste`];
       if (value !== 1 && value !== -1) return [`souris : pas de ${value} non admis (±1)`];
       if (!movement) return ['déplacement ou défilement : seulement en valeur combinée sur un axe (deux moitiés)'];
+      return [];
+    }
+    case BEHAVIOUR.RGB_UG: {
+      const { operation, argument } = d.params;
+      if (!GESTURE_LED_OPERATIONS.includes(operation) || argument !== 0) {
+        return [`action non inscriptible dans un geste : ${d.label} (seules les LED d'une valeur combinée)`];
+      }
+      if (!movement) return ['LED : seulement en valeur combinée sur un axe (deux moitiés)'];
       return [];
     }
     default:

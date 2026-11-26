@@ -795,7 +795,13 @@ const MODULE_HANDLERS = {
     state.simulation = null;
     renderAll();
     // Le bouton Reset disparaît ou se désactive une fois la valeur lue rétablie : le focus va au contrôle.
-    (document.getElementById(`ms-${config}-${index}`) ?? document.getElementById(`ges-${config}-${index}-edit`))?.focus();
+    // Moitié modifiable seulement par la valeur combinée (Tune 0x14) : pas de bouton Modifier, le focus va au sélecteur.
+    (
+      document.getElementById(`ms-${config}-${index}`) ??
+      document.getElementById(`ges-${config}-${index}-edit`) ??
+      document.getElementById(`ges-${config}-${index}-reset`) ??
+      document.querySelector(`[id^="ges-${config}-"][id$="-combined"][data-slots~="${index}"]`)
+    )?.focus();
   },
   onGestureGroup(key) {
     state.moduleGestureGroup = key;
@@ -864,9 +870,9 @@ const MODULE_HANDLERS = {
     if (!canEdit()) return;
     MODULE_HANDLERS._change(() => clearGesture(reference(), state.target, config, slot));
   },
-  onCombined(config, gestureKey) {
+  onCombined(config, gestureKey, valueKey) {
     if (!canEdit()) return;
-    MODULE_HANDLERS._change(() => applyCombinedValue(reference(), state.target, config, gestureKey));
+    MODULE_HANDLERS._change(() => applyCombinedValue(reference(), state.target, config, gestureKey, valueKey));
   },
   /** Applique une modification de la cible ; une erreur s'affiche dans l'onglet. */
   _change(fn) {

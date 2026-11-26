@@ -484,19 +484,39 @@ Une liaison de module s'écrit exactement comme celle d'une touche (C+J) : affec
 | Tune | 0x08 (TAP_1) | appui, 1 doigt | `08 01 04 68 00 07 00` (F13) |
 | Tune | 0x10 (UP_2) et 0x11 (DOWN_2) | vertical, 2 doigts, combiné « SCROLL_UP − SCROLL_DOWN » | `10 0f 08 04 00 00 00 ff ff ff ff` (SCROLL_DOWN) et `11 0f 08 04 00 00 00 01 00 00 00` (SCROLL_UP) |
 | Tune | 0x15 (PINCH_OUT_2) | écarter, 2 doigts | `15 01 04 6c 00 07 00` (F17) |
+| Touch | 0x11 et 0x12 | pincer et écarter, 2 doigts, combiné V_VOLUME puis V_LED_BRIGHTNESS | `11 01 04 ea 00 0c 00` (C_VOL_DOWN), `12 01 04 e9 00 0c 00` (C_VOL_UP) ; `11 09 08 08 00 00 00 00 00 00 00` (LED_BRIGHTNESS_DOWN), `12 09 08 07 00 00 00 00 00 00 00` (LED_BRIGHTNESS_UP) |
+| Track | 0x09 (ROTATE_CW) et 0x0A (ROTATE_CCW) | rotation, combiné V_MOUSE_HORIZONTAL puis V_MOUSE_VERTICAL | `09 0f 08 00 00 00 00 ff ff ff ff` (MOUSE_LEFT), `0a 0f 08 00 00 00 00 01 00 00 00` (MOUSE_RIGHT) ; `09 0f 08 01 00 00 00 01 00 00 00` (MOUSE_DOWN), `0a 0f 08 01 00 00 00 ff ff ff ff` (MOUSE_UP) |
+| Tune | 0x14 (PINCH_IN_2) et 0x15 | pincer et écarter, 2 doigts, combiné V_VOLUME, puis aucune action, puis V_LED_SPEED | `14 01 04 ea 00 0c 00`, `15 01 04 e9 00 0c 00` ; `14 07 00`, `15 07 00` ; `14 09 08 09 00 00 00 00 00 00 00` (LED_SPEED_UP), `15 09 08 0a 00 00 00 00 00 00 00` (LED_SPEED_DOWN) |
+| Tune | 0x18 (UP_3) | vers le haut, 3 doigts : C_VOLUME_UP, puis LED_BRIGHTNESS_UP (action LED simple) | `18 01 04 e9 00 0c 00`, puis `18 01 04 00 00 00 00` (touche nulle) |
 
 - **Effacer un geste écrit none (`07 00`)** (C+J), et non `00 00` ni trans : c'est vrai aussi pour un emplacement qui valait déjà `07 00` à l'origine (Touch 0x11 et 0x12, Tune 0x15 au retour). Un emplacement à `07 00` accepte une nouvelle liaison.
 - **Gestes à deux sens.** Un geste combiné « A − B » occupe deux index : la 1re action va à l'index bas de la paire que NayaCore associe au geste, la 2e à l'index haut (G). L'écriture le confirme (C) : pour le vertical 2 doigts du Tune (paire 0x10/0x11), SCROLL_UP, 1re action, est écrit en 0x11 et SCROLL_DOWN en 0x10. Les noms du journal (UP_2 en 0x10) ne suivent donc pas le sens de l'action.
 - **Maintien d'un bouton Track : écrasement** (C+J+B). Affecter F15 au « hold » du bouton 1 écrit F15 en 0x0B, l'emplacement BUTTON_1, à la place de l'appui (M1, `0b 0f 08 03 00 00 00 01 00 00 00`), que le journal remplace aussi. Le flux ne représente pas les sous-emplacements des boutons (maintien, double appui, appui-maintien) : NayaCore réduit le geste à son emplacement. (H) Défaut de NayaCore ou de NayaFlow ; la cause n'est pas établie.
-- **Pincer à 2 doigts du Tune : jamais écrit** (C+J). Le pincer (F16) et l'écarter (F17) ont été affectés ensemble ; seul l'écarter est écrit, en 0x15, et le journal ne liste pas 0x14 (PINCH_IN_2). NayaCore associe au pincer seul la même valeur qu'au geste combiné « pincer et écarter » (paire 0x14/0x15), et non un emplacement simple comme pour l'écarter (G) ; en capture, cette valeur ne produit aucune écriture (C). Sur le Touch, le pincer a son propre emplacement et s'écrit bien en 0x11. L'index 0x14 n'a jamais été écrit.
+- **Valeurs combinées : catalogue de NayaFlow** (frontendType « value » de `flow-bg-server.exe` ; C pour les valeurs écrites en capture). L'actionCode est « 1re − 2e » ; la 1re action va à l'index bas du geste (règle ci-dessus) :
+
+  | actionId | 1re action | 2e action | Écrit en capture (C) |
+  |---|---|---|---|
+  | V_SCROLL_VERTICAL | SCROLL_UP `0f 08 04 00 00 00 01 00 00 00` | SCROLL_DOWN `0f 08 04 00 00 00 ff ff ff ff` | Tune vertical 2 doigts ; Track rotation (depuis naya-create-web, 15:07) |
+  | V_SCROLL_HORIZONTAL | SCROLL_LEFT `0f 08 06 … ff ff ff ff` | SCROLL_RIGHT `0f 08 06 … 01 00 00 00` | lu seulement |
+  | V_MOUSE_VERTICAL | MOUSE_DOWN `0f 08 01 … 01 00 00 00` | MOUSE_UP `0f 08 01 … ff ff ff ff` | Track rotation |
+  | V_MOUSE_HORIZONTAL | MOUSE_LEFT `0f 08 00 … ff ff ff ff` | MOUSE_RIGHT `0f 08 00 … 01 00 00 00` | Track rotation |
+  | V_VOLUME | C_VOL_DOWN `01 04 ea 00 0c 00` | C_VOL_UP `01 04 e9 00 0c 00` | Touch et Tune pincer/écarter |
+  | V_BRIGHTNESS | C_BRIGHTNESS_DEC `01 04 70 00 0c 00` | C_BRIGHTNESS_INC `01 04 6f 00 0c 00` | Tune vertical 2 doigts (retour G4) |
+  | V_VERTICAL | DOWN `01 04 51 00 07 00` | UP `01 04 52 00 07 00` | non |
+  | V_HORIZONTAL | LEFT `01 04 50 00 07 00` | RIGHT `01 04 4f 00 07 00` | non |
+  | V_LED_BRIGHTNESS | LED_BRIGHTNESS_DOWN `09 08 08 00 00 00 00 00 00 00` | LED_BRIGHTNESS_UP `09 08 07 00 00 00 00 00 00 00` | Touch pincer/écarter |
+  | V_LED_SPEED | LED_SPEED_UP `09 08 09 00 00 00 00 00 00 00` | LED_SPEED_DOWN `09 08 0a 00 00 00 00 00 00 00` | Tune pincer/écarter |
+
+  Une valeur combinée LED s'écrit en rgb_ug (TYPE 0x09), comme une touche LED dans une couche (C, `strace-led.txt`). Les pincer/écarter à 2 doigts du Touch (paire 0x11/0x12) et du Tune (paire 0x14/0x15) acceptent une valeur combinée (C, `strace-gestes2.txt`).
+- **Pincer à 2 doigts du Tune (0x14) : seulement en valeur combinée** (C+J+G). Affecté seul (F16), le pincer n'est écrit nulle part : seul l'écarter l'est, en 0x15 (capture des gestes). NayaCore associe au pincer seul la même valeur qu'au geste combiné « pincer et écarter » (`pinch&spread:tune:2_fingers` = 0x1514), et non un emplacement simple comme pour l'écarter (G) ; en capture, cette valeur seule ne produit aucune écriture. En valeur combinée, en revanche, 0x14 est écrit avec 0x15 dans la même commande : V_VOLUME (`14 01 04 ea 00 0c 00`, `15 01 04 e9 00 0c 00`), puis aucune action sur les deux (`14 07 00`, `15 07 00`), puis V_LED_SPEED (C, `strace-gestes2.txt` et `strace-led.txt`). Sur le Touch, le pincer a son propre emplacement et s'écrit aussi seul, en 0x11.
 - **Modificateur entre crochets non transmis** (C+J+B). Au retour, l'appui à 4 doigts du Touch est stocké en base et journalisé « [LALT] + TAB », mais écrit `2b 00 07 00` : TAB seul, sans modificateur. Le Touch portait à l'origine `2b 00 07 08` (LGUI + TAB). (H) Les crochets marquent un modificateur maintenu, géré hors du clavier ou ignoré par NayaCore.
-- **Action LED dans un module** (C+B+J). Les gestes Tune 0x18 et 0x19 (UP_3, DOWN_3) portent LED_BRIGHTNESS_UP et LED_BRIGHTNESS_DOWN en base et dans le journal, mais valent `01 04 00 00 00 00` au clavier, un key_press nul. Sur une touche, la même action s'écrit rgb_ug (TYPE 0x09). (H) NayaCore ne sait pas encoder une action LED dans une config de module.
+- **Action LED simple dans un module** (C+B+J). Les gestes Tune 0x18 et 0x19 (UP_3, DOWN_3) portent LED_BRIGHTNESS_UP et LED_BRIGHTNESS_DOWN en base et dans le journal, mais valent `01 04 00 00 00 00` au clavier, un key_press nul. L'écriture le confirme : remettre LED_BRIGHTNESS_UP sur 0x18 écrit `18 01 04 00 00 00 00` (C, `strace-gestes2.txt`, flash 3). Sur une touche, la même action s'écrit rgb_ug (TYPE 0x09), et dans une **valeur combinée** LED aussi (V_LED_BRIGHTNESS, V_LED_SPEED, voir ci-dessus). (H) NayaCore n'encode pas une action LED simple (action_type « LED ») dans une config de module. Le même emplacement 0x18 accepte une touche : C_VOLUME_UP y est écrit `18 01 04 e9 00 0c 00` (C).
 
 La signification de chaque index dépend du type de module. Le journal (J) en nomme une partie, ceux qui portent une liaison dans le profil (y compris ceux affectés pendant les captures du 26/11) :
 
 - Touch : 0x0D à 0x10 UP_2, DOWN_2, LEFT_2, RIGHT_2 ; 0x11 PINCH_2 ; 0x12 SPREAD_2 ; 0x13 TAP_3 ; 0x15 à 0x18 UP_3 à RIGHT_3 ; 0x19 TAP_4 ; 0x1B à 0x1E UP_4 à RIGHT_4 ;
 - Track : 0x05 à 0x08 UP, DOWN, LEFT, RIGHT ; 0x09 ROTATE_CW ; 0x0A ROTATE_CCW ; 0x0B à 0x0E BUTTON_1 à BUTTON_4 ;
-- Tune : 0x08 TAP_1 ; 0x0A à 0x0D UP_1 à RIGHT_1 ; 0x0E TAP_2 ; 0x10 à 0x13 UP_2 à RIGHT_2 ; 0x15 PINCH_OUT_2 ; 0x16 TAP_3 ; 0x18 à 0x1B UP_3 à RIGHT_3 ; 0x22 CLOCKWISE_ROTATE ; 0x23 COUNTER_CLOCKWISE_ROTATE.
+- Tune : 0x08 TAP_1 ; 0x0A à 0x0D UP_1 à RIGHT_1 ; 0x0E TAP_2 ; 0x10 à 0x13 UP_2 à RIGHT_2 ; 0x14 PINCH_IN_2 ; 0x15 PINCH_OUT_2 ; 0x16 TAP_3 ; 0x18 à 0x1B UP_3 à RIGHT_3 ; 0x22 CLOCKWISE_ROTATE ; 0x23 COUNTER_CLOCKWISE_ROTATE.
 
 Les autres index ne sont pas nommés par le journal. Sur Track, les index 0x10 à 0x13 portent des liaisons de défilement (C), mais aucun nom ni aucun geste de NayaFlow n'y mène (G).
 
@@ -565,6 +585,22 @@ Recoupements (C+J) :
 
 - La capture contient 5 lectures complètes du profil : une au démarrage, puis une relecture après chacun des 4 flashs. Chaque relecture redonne exactement l'état écrit ; couches, cartes LED et listes ne changent pas.
 - La lecture du démarrage est identique à la dernière relecture de `strace-modules.txt`, sauf Track 0x01 = 33 (réglé entre-temps). La dernière relecture ne diffère de la lecture du démarrage qu'en deux points : Touch 0x19 = `2b 00 07 00` (au lieu de `2b 00 07 08`, LGUI + TAB) et Track 0x01 = 10 (au lieu de 33).
+
+**Flashs des valeurs combinées (26/11, `strace-gestes2.txt`, 14:22-14:28).** 3 flashs, 8 WRITE MODULE CONFIG DATA, chacun en un seul paquet et accusé ; 4 lectures complètes (une au démarrage, une après chaque flash), chacune identique à l'état écrit. Avant la capture, naya-create-web avait écrit Touch 0x19 = LGUI + TAB et Track 0x01 = 33 (14:14).
+
+| Flash | Écritures capturées (C) | Modification dans NayaFlow |
+|---|---|---|
+| V1 | Config 1 : `19 01 04 2b 00 07 00` ; config 2 : `01 01 01 0a` ; config 3 : `14 01 04 ea 00 0c 00`, `15 01 04 e9 00 0c 00`, `18 01 04 e9 00 0c 00` | Tune pincer/écarter 2 doigts → V_VOLUME ; Tune 3 doigts vers le haut → C_VOLUME_UP. NayaCore réécrit aussi Touch 0x19 (TAB, sans le LGUI) et Track 0x01 = 10, valeurs de sa base |
+| V2 | Config 1 : `11 01 04 ea 00 0c 00`, `12 01 04 e9 00 0c 00` ; config 2 : `09 0f 08 00 00 00 00 ff ff ff ff`, `0a 0f 08 00 00 00 00 01 00 00 00` | Touch pincer/écarter → V_VOLUME ; Track rotation → V_MOUSE_HORIZONTAL |
+| V3 | Config 1 : `11 07 00`, `12 07 00` ; config 2 : `09 0f 08 01 00 00 00 01 00 00 00`, `0a 0f 08 01 00 00 00 ff ff ff ff` ; config 3 : `14 07 00`, `15 07 00`, `18 01 04 00 00 00 00` | Pincer/écarter Touch et Tune effacés ; Track rotation → V_MOUSE_VERTICAL ; Tune 3 doigts vers le haut → LED_BRIGHTNESS_UP, écrit en touche nulle |
+
+Puis, depuis naya-create-web (15:07, relecture identique) : config 1 `19 01 04 2b 00 07 08` (LGUI + TAB) ; config 2 `01 01 01 21`, `09 0f 08 04 00 00 00 01 00 00 00`, `0a 0f 08 04 00 00 00 ff ff ff ff` (Track rotation → V_SCROLL_VERTICAL).
+
+**Flash des valeurs combinées LED (26/11, `strace-led.txt`, 15:13:56 ; journal NayaCore du 26/11 15:12).** 1 flash, 3 écritures accusées, une lecture avant et une après, identique à l'état écrit :
+
+| Flash | Écritures capturées (C) | Modification dans NayaFlow |
+|---|---|---|
+| L1 | Config 1 : `11 09 08 08 00 00 00 00 00 00 00`, `12 09 08 07 00 00 00 00 00 00 00`, `19 01 04 2b 00 07 00` ; config 2 : `01 01 01 0a`, `09 0f 08 01 00 00 00 01 00 00 00`, `0a 0f 08 01 00 00 00 ff ff ff ff` ; config 3 : `14 09 08 09 00 00 00 00 00 00 00`, `15 09 08 0a 00 00 00 00 00 00 00` | Touch pincer/écarter → V_LED_BRIGHTNESS ; Tune pincer/écarter → V_LED_SPEED. NayaCore réécrit aussi, depuis sa base, Touch 0x19 (TAB), Track 0x01 = 10 et la rotation du Track (V_MOUSE_VERTICAL) que naya-create-web avait changés |
 
 ### 10.2 Séquence d'un flash (C, J)
 
@@ -648,6 +684,10 @@ Les modifications de touches et de couleurs portent toutes sur la couche 2, « S
 | Track, maintien du bouton 1 : F15, puis retour | WRITE MODULE CONFIG DATA, config 2 | `0b 01 04 6a 00 07 00`, puis `0b 0f 08 03 00 00 00 01 00 00 00` | F15 remplace l'appui M1 en 0x0B (BUTTON_1) ; le retour réécrit M1 |
 | Tune, vertical 2 doigts : « SCROLL_UP − SCROLL_DOWN », puis retour | WRITE MODULE CONFIG DATA, config 3 | `10 0f 08 04 00 00 00 ff ff ff ff`, `11 0f 08 04 00 00 00 01 00 00 00`, puis `10 01 04 6f 00 0c 00`, `11 01 04 70 00 0c 00` | 1re action (SCROLL_UP) en 0x11, 2e en 0x10 ; retour en page consumer (C_BRIGHTNESS_INC, C_BRIGHTNESS_DEC) |
 | Tune, pincer / écarter 2 doigts : F16 / F17, puis effacés | WRITE MODULE CONFIG DATA, config 3 | `15 01 04 6c 00 07 00`, puis `15 07 00` | Seul l'écarter est écrit, en 0x15 (PINCH_OUT_2) ; rien n'est écrit en 0x14 |
+| Tune, pincer et écarter 2 doigts : V_VOLUME, aucune action, V_LED_SPEED | WRITE MODULE CONFIG DATA, config 3 | `14 01 04 ea 00 0c 00`, `15 01 04 e9 00 0c 00` ; `14 07 00`, `15 07 00` ; `14 09 08 09 …`, `15 09 08 0a …` | En valeur combinée, 0x14 est écrit, toujours avec 0x15 ; 1re action en 0x14 |
+| Touch, pincer et écarter 2 doigts : V_VOLUME, V_LED_BRIGHTNESS | WRITE MODULE CONFIG DATA, config 1 | `11 01 04 ea 00 0c 00`, `12 01 04 e9 00 0c 00` ; `11 09 08 08 …`, `12 09 08 07 …` | 1re action en 0x11 ; une valeur combinée LED s'écrit rgb_ug |
+| Track, rotation : V_MOUSE_HORIZONTAL, V_MOUSE_VERTICAL | WRITE MODULE CONFIG DATA, config 2 | `09 0f 08 00 … ff ff ff ff`, `0a 0f 08 00 … 01 00 00 00` ; `09 0f 08 01 … 01 00 00 00`, `0a 0f 08 01 … ff ff ff ff` | 1re action en 0x09 (ROTATE_CW) |
+| Tune, 3 doigts vers le haut : C_VOLUME_UP, puis LED_BRIGHTNESS_UP | WRITE MODULE CONFIG DATA, config 3 | `18 01 04 e9 00 0c 00`, puis `18 01 04 00 00 00 00` | Une touche s'écrit normalement ; une action LED simple part en touche nulle |
 
 - **Supprimer une liaison n'équivaut pas à DISABLE.**
   - DISABLE est la behaviour none (`07 00`) : la touche ne fait rien.
@@ -657,7 +697,7 @@ Les modifications de touches et de couleurs portent toutes sur la couche 2, « S
 - **Un combo n'a pas de TYPE propre.** C'est une touche HID (TYPE 0x01) dont l'octet 3 porte le masque des modificateurs, exactement comme un raccourci (§9.3).
 - **La couleur d'une touche** est écrite dans la carte LED de sa couche, à l'index de LED égal à sa position, et non dans l'enregistrement de touche. Pour le format, voir §9.6.
 - **Un réglage de module** est écrit dans la config de module (WRITE MODULE CONFIG DATA), à l'index du réglage (§9.5). La config 1 est celle du module Touch (UUID fictif `00000000-0000-4000-8000-000000000004`, §9.4), la config 2 celle du Track, la config 3 celle du Tune. Seuls les enregistrements des réglages modifiés sont envoyés, et seulement pour les réglages qui ont une ligne dans `module_settings` (J+B). L'index 0x04 (MODE) n'est jamais écrit.
-- **Un geste de module** s'écrit comme une touche : `[index du geste][TYPE][LEN][données]`, dans la même commande que les réglages de la même config (C+J). Neuf index de gestes ont été écrits en capture, sur les trois modules (§9.5). Effacer un geste écrit none (`07 00`).
+- **Un geste de module** s'écrit comme une touche : `[index du geste][TYPE][LEN][données]`, dans la même commande que les réglages de la même config (C+J). Douze index de gestes ont été écrits en capture, sur les trois modules : Touch 0x11, 0x12, 0x19 ; Track 0x09, 0x0A, 0x0B ; Tune 0x08, 0x10, 0x11, 0x14, 0x15, 0x18 (§9.5). Effacer un geste écrit none (`07 00`).
 
 ### 10.6 Ce qui n'est pas transmis au clavier (C+J+B)
 
@@ -717,7 +757,7 @@ Ces points n'ont jamais été capturés.
 
 ## 12. Zones d'ombre et captures à faire
 
-Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse du clavier, écriture différentielle et format du flux écrit, correspondance de MS-2, nature de la couleur (pas du RGB (C+B) ; teinte (H)), SET ACTIVITY TIMEOUTS. Levées par la capture des modules du 26/11 : index, noms et encodage des 15 réglages de modules, conversion des crans par tour (troncature), encodage des interrupteurs, format d'un geste de module (§9.5). Levés par la capture des gestes du 26/11 : index de neuf gestes en écriture, effacement d'un geste (none), répartition d'un geste à deux sens (§9.5).
+Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse du clavier, écriture différentielle et format du flux écrit, correspondance de MS-2, nature de la couleur (pas du RGB (C+B) ; teinte (H)), SET ACTIVITY TIMEOUTS. Levées par la capture des modules du 26/11 : index, noms et encodage des 15 réglages de modules, conversion des crans par tour (troncature), encodage des interrupteurs, format d'un geste de module (§9.5). Levés par la capture des gestes du 26/11 : index de neuf gestes en écriture, effacement d'un geste (none), répartition d'un geste à deux sens (§9.5). Levés par les captures `strace-gestes2.txt` et `strace-led.txt` du 26/11 : catalogue des valeurs combinées (souris, touches, LED en rgb_ug), écriture du pincer Tune 0x14 (seulement en valeur combinée, avec 0x15), action LED simple écrite en touche nulle (§9.5).
 
 1. **Écriture en plusieurs paquets** : jamais observée, puisque toutes les écritures capturées tiennent en un paquet. Restent inconnus le STATUS des paquets non finaux, l'accusé intermédiaire (0x01 ?) et la façon dont un enregistrement coupé entre deux paquets est recollé. À faire : un flash qui modifie assez de touches d'une même couche pour dépasser 242 octets, par exemple une trentaine de hold-tap.
 2. **Écriture des listes** (WRITE LAYER LIST, WRITE MODULE CONFIG LIST) : jamais observée. À faire : ajouter ou supprimer une couche, ou une config de module, puis capturer.
@@ -727,10 +767,9 @@ Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse
 6. **Configs de modules.** Les réglages sont levés : les 15 réglages Touch, Track et Tune sont reliés à leur index (C+J) et à leur identifiant `MS-n` (G+U), conversion des crans comprise (§9.5). Pour Track 0x00 et 0x01, il restait à confirmer quel libellé a reçu 41 et lequel 19. La saisie n'a pas pu être confirmée, mais l'index 0x00 a été vérifié au toucher (pointeur) le 26/11/2026. Restent ouverts :
    - le rôle de l'index 0x04 (MODE), qu'aucun réglage de NayaFlow n'alimente et que NayaCore n'écrit jamais ;
    - les index Track 0x10 à 0x13, qui portent des liaisons de défilement au clavier mais qu'aucun geste de NayaFlow n'atteint ;
-   - l'index Tune 0x14 (PINCH_IN_2) : le pincer à 2 doigts du Tune n'y est jamais écrit (§9.5) ;
    - les sous-emplacements des boutons Track (maintien, double appui, appui-maintien) : le maintien écrase l'appui dans l'emplacement du bouton, et le format d'un vrai sous-emplacement reste inconnu ;
    - les emplacements des gestes masqués dans l'interface (double appui, pincer et écarter à 3 et 4 doigts du Touch, etc.) et les index que le journal ne nomme pas ;
-   - l'action LED dans un module, écrite sous forme de key_press nul, et le modificateur entre crochets (« [LALT] »), non transmis ;
+   - l'effet au clavier de l'action LED simple dans un module, écrite (confirmé) sous forme de key_press nul, et le modificateur entre crochets (« [LALT] »), non transmis ;
    - l'effet des colonnes `invert`, `direction`, `threshold` et `mode` de `module_bindings`, lues par NayaCore (G) mais toujours à leur valeur par défaut en base ;
    - les bornes du firmware : seules celles de l'interface sont connues (U).
 7. **Carte LED** : rôle exact des 3 octets. À faire : capturer une couleur de teinte > 255° avec S ≠ V, par exemple `#8040c0`, pour confirmer la teinte sur 16 bits et trancher entre saturation et luminosité pour l'octet 3.

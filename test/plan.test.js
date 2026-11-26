@@ -134,7 +134,7 @@ test('refus : emplacement de module ou second jeu modifié (0x4A-0x9B)', () => {
 test('refus : geste de module modifié hors des formes admises', () => {
   // Une moitié de valeur combinée effacée seule : le défilement doit rester en paire.
   const t = replaceRaw(original, 'moduleConfigs', 1, 0x0d, concatBytes(0x0d, encodeNone()));
-  refuses(original, t, /config 1, Vertical \(0x0e\/0x0d\) : un déplacement ou défilement ne s'écrit qu'en valeur combinée « Défilement vertical »/);
+  refuses(original, t, /config 1, Vertical \(0x0e\/0x0d\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée complète/);
   // Geste verrouillé dans NayaFlow (Touch, appui 1 doigt).
   refuses(original, replaceRaw(original, 'moduleConfigs', 1, 0x05, concatBytes(0x05, encodeTrans())), /0x05 \(TAP_1\) : en lecture seule/);
   // Un réglage, lui, passe.

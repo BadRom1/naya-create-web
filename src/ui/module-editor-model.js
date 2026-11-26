@@ -33,9 +33,13 @@
  * - `applyGestureEdit(reference, target, configIndex, slot, étatFormulaire, { initial }) → Profile` :
  *   rien ne change si le formulaire équivaut à l'action actuelle, ou à l'état
  *   du formulaire à son ouverture (`initial`, cas d'une action non représentable).
- * - `applyCombinedValue(reference, target, configIndex, gestureKey, valeur?) → Profile` :
- *   seule la valeur admise pour l'axe (vue en lecture ou en capture), dans le sens
- *   observé ; un sens inversé est reconnu à la lecture, jamais écrit.
+ * - `applyCombinedValue(reference, target, configIndex, gestureKey, valeur) → Profile` :
+ *   `valeur` = clé du catalogue `COMBINED_VALUES` (tout axe combinable les
+ *   propose toutes) ou `COMBINED_NONE` (« aucune action » sur les deux moitiés) ;
+ *   écrite dans le sens de NayaFlow ; un sens inversé est reconnu à la lecture,
+ *   jamais écrit (pas de case « Inverser »).
+ * - `COMBINED_NONE` (`'none'`), `combinedOptions() → [{ key, label }]` : choix du
+ *   sélecteur « Valeur combinée » (aucune action, puis le catalogue).
  * - `openGestureEditor(target, configIndex, slot) → { config, slot, ed, initial, query, error, notice }`
  *   et `applyGestureEditor(reference, target, edit) → { target, changed }` : chemin
  *   de l'interface (formulaire ouvert puis appliqué).
@@ -47,7 +51,7 @@
  */
 
 import { toHex } from '../protocol/bytes.js';
-import { actionOf, decodeAction, encodeNone } from '../protocol/records.js';
+import { actionOf, decodeAction, encodeNone, isNoneAction } from '../protocol/records.js';
 import { setModuleGesture, setModuleSetting } from '../model/profile.js';
 import { buildAction, editorStateFromAction, sameEditorState } from './editor-model.js';
 import {
@@ -57,6 +61,7 @@ import {
   COMBINED_VALUES,
   combinedActions,
   combinedPairProblems,
+  combinedPartnerSlots,
   combinedValueOf,
   decodeSetting,
   encodeSetting,
@@ -71,6 +76,17 @@ import {
 } from '../model/module-settings.js';
 
 const TYPE_ORDER = [MODULE_TYPE.TOUCH, MODULE_TYPE.TRACK, MODULE_TYPE.TUNE];
+
+/** Choix « Aucune action » du sélecteur de valeur combinée (`07 00` sur les deux moitiés). */
+export const COMBINED_NONE = 'none';
+
+/** Choix du sélecteur « Valeur combinée » : aucune action, puis le catalogue de NayaFlow. */
+export function combinedOptions() {
+  return [
+    { key: COMBINED_NONE, label: 'Aucune action' },
+    ...Object.entries(COMBINED_VALUES).map(([key, v]) => ({ key, label: v.label })),
+  ];
+}
 
 function typeOf(profile, configIndex) {
   return profile?.moduleConfigList.entries.find((e) => e.index === configIndex)?.b2;
@@ -166,10 +182,13 @@ function actionInfo(rec) {
 
 /**
  * Gestes d'une config, regroupés comme dans NayaFlow. Chaque moitié :
- * `{ slot, name, label, editable, readonly, action, hex, readAction, readHex, modified }`.
- * Un geste porte `combined` (valeur combinée reconnue dans la cible, sinon null)
- * et `combinable` (valeurs combinées proposées). `hidden` : index des
- * emplacements de gestes masqués par NayaFlow (non affichés).
+ * `{ slot, name, label, editable, readonly, combinedOnly, action, hex, readAction, readHex, modified }`.
+ * Un geste porte `combined` (valeur combinée reconnue dans la cible, éventuellement
+ * inversée, sinon null), `combinable` (le sélecteur propose `combinedOptions()`)
+ * et `combinedSelected` : choix à présélectionner (clé du catalogue si les deux
+ * moitiés forment une valeur dans le sens de NayaFlow, `COMBINED_NONE` si les
+ * deux sont sans action, sinon null = « moitiés séparées »). `hidden` : index
+ * des emplacements de gestes masqués par NayaFlow (non affichés).
  */
 export function gestureModel({ reference, target, configIndex }) {
   const typeByte = typeOf(reference, configIndex);
@@ -180,10 +199,15 @@ export function gestureModel({ reference, target, configIndex }) {
     cfgRecords.filter((r) => toHex(r.raw) !== toHex(recordOf(reference, configIndex, r.index)?.raw ?? new Uint8Array())).map((r) => r.index),
   );
   // Refus du plan propres à un geste : moitié de valeur combinée modifiée seule.
-  const problemsOf = (g) =>
-    g.combined && (changed.has(g.first) || changed.has(g.second))
-      ? combinedPairProblems(typeByte, cfgRecords, new Set([g.first, g.second]))
-      : [];
+  // Mêmes emplacements contrôlés que par le plan : moitiés modifiées, plus l'autre
+  // moitié quand la valeur doit partir entière (`combinedPartnerSlots`).
+  const problemsOf = (g) => {
+    if (!g.combinable) return [];
+    const set = new Set([g.first, g.second].filter((slot) => changed.has(slot)));
+    if (!set.size) return [];
+    for (const slot of combinedPartnerSlots(typeByte, cfgRecords, set)) set.add(slot);
+    return combinedPairProblems(typeByte, cfgRecords, set);
+  };
   const groups = gestureGroups(typeByte).map((group) => ({
     key: group.key,
     label: group.label,
@@ -198,8 +222,9 @@ export function gestureModel({ reference, target, configIndex }) {
           slot: half.slot,
           name: gestureSlotName(typeByte, half.slot),
           label: half.label,
-          editable: !half.readonly && Boolean(rec),
+          editable: !half.readonly && !half.combinedOnly && Boolean(rec),
           readonly: half.readonly,
+          combinedOnly: half.combinedOnly,
           action: now.action,
           hex: now.hex,
           readAction: read.action,
@@ -208,11 +233,14 @@ export function gestureModel({ reference, target, configIndex }) {
         };
       });
       let combined = null;
+      let bothNone = false;
       if (g.kind === 'axis') {
         const a = recordOf(target, configIndex, g.first);
         const b = recordOf(target, configIndex, g.second);
         combined = a && b ? combinedValueOf(actionOf(a), actionOf(b)) : null;
+        bothNone = Boolean(a && b) && isNoneAction(actionOf(a)) && isNoneAction(actionOf(b));
       }
+      const combinable = g.combinable && !g.readonly;
       return {
         key: g.key,
         label: g.label,
@@ -220,8 +248,8 @@ export function gestureModel({ reference, target, configIndex }) {
         readonly: g.readonly,
         nayaflow: g.nayaflow,
         combined,
-        combinable: Boolean(g.combined) && !g.readonly,
-        combinedValue: g.combined ? { key: g.combined, label: COMBINED_VALUES[g.combined].label } : null,
+        combinable,
+        combinedSelected: !combinable ? null : combined && !combined.inverted ? combined.key : bothNone ? COMBINED_NONE : null,
         problems: problemsOf(g),
         halves,
       };
@@ -251,27 +279,38 @@ export function applyGestureEdit(reference, target, configIndex, slot, state, { 
   const current = gestureEditorState(target, configIndex, slot);
   if (current?.supported && sameEditorState(current, state)) return target;
   if (initial && sameEditorState(initial, state)) return target;
-  if (!gestureOfSlot(typeOf(reference, configIndex), slot)) throw new RangeError(`emplacement 0x${slot.toString(16)} non modifiable`);
+  checkSeparatelyEditable(reference, configIndex, slot);
   return setModuleGesture(target, configIndex, slot, buildAction(state, { gesture: true }));
 }
 
+/** Refuse un emplacement non affiché, ou qui ne s'écrit qu'en valeur combinée (Tune 0x14). */
+function checkSeparatelyEditable(reference, configIndex, slot) {
+  const found = gestureOfSlot(typeOf(reference, configIndex), slot);
+  if (!found) throw new RangeError(`emplacement 0x${slot.toString(16)} non modifiable`);
+  if (found.half.combinedOnly) {
+    throw new RangeError(`${found.gesture.label}, ${found.half.label} (0x${slot.toString(16)}) : modifiable seulement par la valeur combinée`);
+  }
+}
+
 /**
- * Écrit une valeur combinée sur les deux emplacements d'un axe (octet bas du
- * code NayaCore = 1re action), dans le sens observé en capture : le sens
- * inversé (`module_bindings.invert` de NayaFlow) n'a jamais été vu écrit.
+ * Écrit une valeur combinée (clé du catalogue) ou `COMBINED_NONE` sur les deux
+ * emplacements d'un axe combinable (octet bas du code NayaCore = 1re action),
+ * dans le sens de NayaFlow : le sens inversé (`module_bindings.invert` de
+ * NayaFlow) n'a jamais été vu écrit. Une moitié déjà à la bonne valeur n'est
+ * pas réencodée (le plan l'ajoute si la valeur doit partir entière).
  */
-export function applyCombinedValue(reference, target, configIndex, gestureKey, valueKey = null) {
+export function applyCombinedValue(reference, target, configIndex, gestureKey, valueKey) {
   const typeByte = typeOf(reference, configIndex);
   const gesture = gestureGroups(typeByte)
     .flatMap((g) => g.gestures)
     .find((g) => g.key === gestureKey);
-  if (!gesture || !gesture.combined || gesture.readonly) {
+  if (!gesture || !gesture.combinable || gesture.readonly) {
     throw new RangeError(`valeur combinée non proposée pour « ${gestureKey} »`);
   }
-  if (valueKey !== null && valueKey !== gesture.combined) {
-    throw new RangeError(`${gesture.label} : seule la valeur combinée « ${COMBINED_VALUES[gesture.combined].label} » est admise (vue en capture)`);
+  if (valueKey !== COMBINED_NONE && !Object.hasOwn(COMBINED_VALUES, valueKey ?? '')) {
+    throw new RangeError(`${gesture.label} : valeur combinée « ${valueKey} » inconnue`);
   }
-  const { first, second } = combinedActions(gesture.combined, false);
+  const { first, second } = valueKey === COMBINED_NONE ? { first: encodeNone(), second: encodeNone() } : combinedActions(valueKey, false);
   const same = (slot, bytes) => toHex(actionOf(recordOf(target, configIndex, slot))) === toHex(bytes);
   let next = target;
   if (!same(gesture.first, first)) next = setModuleGesture(next, configIndex, gesture.first, first);
@@ -298,8 +337,8 @@ export function applyGestureEditor(reference, target, edit) {
 /** Efface un geste (`07 00`) ; rien ne change s'il est déjà sans action. */
 export function clearGesture(reference, target, configIndex, slot) {
   const rec = recordOf(target, configIndex, slot);
-  if (rec && toHex(actionOf(rec)) === '07 00') return target;
-  if (!gestureOfSlot(typeOf(reference, configIndex), slot)) throw new RangeError(`emplacement 0x${slot.toString(16)} non modifiable`);
+  if (rec && isNoneAction(actionOf(rec))) return target;
+  checkSeparatelyEditable(reference, configIndex, slot);
   return setModuleGesture(target, configIndex, slot, encodeNone());
 }
 

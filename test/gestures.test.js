@@ -44,6 +44,8 @@ const load = (name) => {
 };
 const G = load('gestes');
 const M = load('modules');
+const G2 = load('gestes2');
+const L = load('led');
 const frames = (plan, device) => planToFrames(plan, { moduleConfigTypes: moduleConfigTypes(device) }).map((f) => toHex(f));
 const key = (usage, page = 0x07) => ({ kind: 'key', page, usage, mods: [] });
 
@@ -107,7 +109,7 @@ test('flashs reproduits par l’interface : mêmes opérations que dans NayaFlow
   play(1, [(r, t) => applyGestureEdit(r, t, 2, 0x0b, key(0x6a))]);
   // 12:33 : Tune 2 doigts vertical = défilement vertical (valeur combinée), écarter ← F17.
   play(2, [
-    (r, t) => applyCombinedValue(r, t, 3, 'vertical:tune:2_fingers'),
+    (r, t) => applyCombinedValue(r, t, 3, 'vertical:tune:2_fingers', 'scroll_vertical'),
     (r, t) => applyGestureEdit(r, t, 3, 0x15, key(0x6c)),
   ]);
   // 12:36 : retour (configs 1, 2, 3 ; page consumer 0x0C pour la luminosité).
@@ -165,7 +167,7 @@ test('flash réel de geste depuis la page : trames écrites, accusés et relectu
 test('ouvrir les gestes sans rien changer, sur chaque lecture des deux captures → plan vide', () => {
   let slots = 0;
   let unsupported = 0;
-  for (const read of [...M.reads, ...G.reads]) {
+  for (const read of [...M.reads, ...G.reads, ...G2.reads, ...L.reads]) {
     const before = configBytes(read);
     for (const cfg of [1, 2, 3]) {
       const model = gestureModel({ reference: read, target: read, configIndex: cfg });
@@ -181,9 +183,9 @@ test('ouvrir les gestes sans rien changer, sur chaque lecture des deux captures 
         assert.equal(next, t, `config ${cfg}, 0x${half.slot.toString(16)} : aucune modification`);
         slots++;
       }
-      // Valeurs combinées reconnues : les réappliquer ne change rien non plus.
+      // Valeur présélectionnée dans le sélecteur (catalogue ou aucune action) : la réappliquer ne change rien non plus.
       for (const g of model.groups.flatMap((x) => x.gestures)) {
-        if (g.combinable && g.combined && !g.combined.inverted && g.combined.key === g.combinedValue.key) t = applyCombinedValue(read, t, cfg, g.key);
+        if (g.combinable && g.combinedSelected) t = applyCombinedValue(read, t, cfg, g.key, g.combinedSelected);
       }
       assert.equal(t, read);
       assert.deepEqual(diffToWritePlan(read, t), []);
@@ -205,7 +207,8 @@ test('les valeurs combinées lues sont reconnues (règle octet bas = 1re action,
     );
   assert.deepEqual(combined(1), { 'vertical:touch:2_fingers': 'scroll_vertical', 'horizontal:touch:2_fingers': 'scroll_horizontal' });
   assert.deepEqual(combined(2), { 'vertical:track': 'pointer_vertical', 'horizontal:track': 'pointer_horizontal', 'rotate:track': 'scroll_vertical' });
-  assert.deepEqual(combined(3), { 'vertical:tune:1_finger': 'scroll_vertical', 'horizontal:tune:1_finger': 'scroll_horizontal' });
+  // Tune 2 doigts vertical lu = C_BRIGHTNESS_DEC (0x11) / C_BRIGHTNESS_INC (0x10) : valeur « Luminosité de l’écran » du catalogue.
+  assert.deepEqual(combined(3), { 'vertical:tune:1_finger': 'scroll_vertical', 'horizontal:tune:1_finger': 'scroll_horizontal', 'vertical:tune:2_fingers': 'brightness' });
   // Octets exacts des lectures : Touch 0x0f = SCROLL_LEFT (6, −1), 0x10 = SCROLL_RIGHT (6, +1).
   const { first, second } = combinedActions('scroll_horizontal');
   assert.equal(toHex(first), '0f 08 06 00 00 00 ff ff ff ff');
@@ -216,15 +219,20 @@ test('les valeurs combinées lues sont reconnues (règle octet bas = 1re action,
   const g = gestureModel({ reference: inv, target: inv, configIndex: 1 }).groups[1].gestures[1];
   assert.deepEqual([g.combined.key, g.combined.inverted, g.problems], ['scroll_horizontal', true, []]);
   assert.deepEqual(diffToWritePlan(inv, inv.clone()), []); // non touchée : rien n'est réécrit
-  refuses(r, inv, /Horizontal \(0x0f\/0x10\) : un déplacement ou défilement ne s'écrit qu'en valeur combinée « Défilement horizontal »/);
+  refuses(r, inv, /Horizontal \(0x0f\/0x10\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée complète/);
   // Le remettre dans le sens observé : les deux moitiés.
-  assert.equal(toHex(diffToWritePlan(inv, applyCombinedValue(inv, inv, 1, 'horizontal:touch:2_fingers'))[0].data), '01 0f 0f 08 06 00 00 00 ff ff ff ff 10 0f 08 06 00 00 00 01 00 00 00');
-  // Seule la valeur vue en capture est admise sur un axe ; ailleurs, aucune.
-  assert.throws(() => applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers', 'pointer_vertical'), /seule la valeur combinée « Défilement vertical »/);
-  for (const k of ['rotate:tune:dial', 'horizontal:tune:2_fingers', 'horizontal:tune:3_fingers', 'vertical:touch:3_fingers', 'pinch&spread:touch:2_fingers']) {
-    assert.throws(() => applyCombinedValue(r, r, k.includes('touch') ? 1 : 3, k), /valeur combinée non proposée/, k);
+  assert.equal(toHex(diffToWritePlan(inv, applyCombinedValue(inv, inv, 1, 'horizontal:touch:2_fingers', 'scroll_horizontal'))[0].data), '01 0f 0f 08 06 00 00 00 ff ff ff ff 10 0f 08 06 00 00 00 01 00 00 00');
+  // Tout le catalogue sur tout axe combinable ; aucun ailleurs (axes jamais combinés, lockedToSplit de NayaFlow).
+  assert.equal(toHex(diffToWritePlan(r, applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers', 'pointer_vertical'))[0].data), '01 0d 0f 08 01 00 00 00 ff ff ff ff 0e 0f 08 01 00 00 00 01 00 00 00');
+  assert.throws(() => applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers'), /valeur combinée « undefined » inconnue/);
+  assert.throws(() => applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers', 'toString'), /inconnue/);
+  for (const k of ['rotate:tune:dial', 'horizontal:tune:2_fingers', 'horizontal:tune:3_fingers', 'vertical:tune:3_fingers', 'vertical:touch:3_fingers', 'horizontal:touch:4_fingers', 'vertical:touch:1_finger']) {
+    assert.throws(() => applyCombinedValue(r, r, k.includes('touch') ? 1 : 3, k, 'volume'), /valeur combinée non proposée/, k);
   }
-  refuses(r, withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, -1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, 1))), /valeur combinée « Défilement vertical »/);
+  // Paire souris écrite à la main dans le sens de NayaFlow : c'est une valeur du catalogue, admise.
+  const manual = withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, -1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, 1)));
+  assert.equal(diffToWritePlan(r, manual).length, 1);
+  refuses(r, withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, 1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, -1))), /valeur combinée complète/);
 });
 
 test('Reset d’un geste : octets lus, même si la longueur a changé', () => {
@@ -244,8 +252,6 @@ test('refus : gestes verrouillés, non confirmés ou en lecture seule (NayaFlow)
     [1, 0x07, 'UP_1'],
     [1, 0x0a, 'RIGHT_1'],
     [1, 0x0b, 'TAP_2'],
-    [3, 0x14, 'PINCH_IN_2'],
-    [3, 0x18, 'UP_3'],
     [3, 0x19, 'DOWN_3'],
   ]) {
     assert.throws(() => setModuleGesture(r, cfg, slot, F13), new RegExp(`0x${slot.toString(16).padStart(2, '0')} \\(${name}\\) : en lecture seule`));
@@ -254,9 +260,16 @@ test('refus : gestes verrouillés, non confirmés ou en lecture seule (NayaFlow)
   const hold = gestureGroups(MODULE_TYPE.TRACK)[1].gestures.find((g) => g.key === 'hold:track:button_1');
   assert.deepEqual(hold.halves, []);
   assert.match(hold.readonly, /non représentable/);
-  // Tune 3 doigts vertical : la touche nulle lue n'est jamais « réparée ».
+  // Tune 3 doigts vertical : la touche nulle lue (action LED simple) n'est jamais « réparée » ;
+  // 0x18 accepte une touche (NayaFlow, gestes2), 0x19 reste en lecture seule (jamais vu écrit autrement).
   assert.equal(toHex(r.moduleConfig(3).records[0x18].raw), '18 01 04 00 00 00 00');
-  assert.equal(gestureOfSlot(MODULE_TYPE.TUNE, 0x18).half.readonly !== null, true);
+  assert.equal(gestureOfSlot(MODULE_TYPE.TUNE, 0x18).half.readonly, null);
+  assert.equal(gestureOfSlot(MODULE_TYPE.TUNE, 0x19).half.readonly !== null, true);
+  // Touche nulle : non représentable, l'éditeur s'ouvre sans type ; appliquer tel quel n'écrit rien.
+  const led = openGestureEditor(r, 3, 0x18);
+  assert.deepEqual([led.ed.kind, led.ed.supported], [null, false]);
+  assert.deepEqual(applyGestureEditor(r, r, led), { target: r, changed: false });
+  assert.throws(() => setModuleGesture(r, 3, 0x18, Uint8Array.of(0x01, 4, 0, 0, 0, 0)), /page HID 0x00/); // jamais écrite
 });
 
 test('refus : emplacements masqués dans NayaFlow', () => {
@@ -299,7 +312,7 @@ test('refus : formes d’action non admises dans un geste', () => {
   assert.throws(() => setModuleGesture(r, 3, 0x12, encodeMouse(6, -1)), /seulement en valeur combinée/);
   // … et sur un axe combinable, seulement en paire complète (contrôlé par le plan).
   const half = setModuleGesture(r, 3, 0x10, encodeMouse(4, -1));
-  refuses(r, half, /Vertical \(0x11\/0x10\) : un déplacement ou défilement ne s'écrit qu'en valeur combinée/);
+  refuses(r, half, /Vertical \(0x11\/0x10\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée/);
   const twice = setModuleGesture(half, 3, 0x11, encodeMouse(4, -1)); // même sens deux fois : pas une valeur combinée
   refuses(r, twice, /valeur combinée/);
   // Sur une touche, la souris reste limitée aux boutons (comportement existant).
@@ -334,11 +347,12 @@ test('liste blanche : contenu des gestes dans WRITE MODULE CONFIG DATA', () => {
   ok([3, 0x10, ...encodeMouse(4, -1), 0x11, ...encodeMouse(4, 1)]);
   ok([2, 0x05, ...encodeMouse(1, -1), 0x06, ...encodeMouse(1, 1)]);
   // Valeur combinée : paire complète, dans le sens observé, valeur admise pour l'axe, dans la même trame.
-  deny([3, 0x10, ...encodeMouse(4, -1)], /Vertical \(0x11\/0x10\) : un déplacement ou défilement ne s'écrit qu'en valeur combinée/); // demi-paire
+  deny([3, 0x10, ...encodeMouse(4, -1)], /Vertical \(0x11\/0x10\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée/); // demi-paire
   deny([3, 0x11, ...encodeMouse(4, 1)], /valeur combinée/); // autre demi-paire
   deny([3, 0x10, ...encodeMouse(4, -1), 0x11, ...encodeMouse(4, -1)], /valeur combinée/); // même sens deux fois
   deny([3, 0x10, ...encodeMouse(4, 1), 0x11, ...encodeMouse(4, -1)], /valeur combinée/); // paire inversée
-  deny([3, 0x10, ...encodeMouse(1, -1), 0x11, ...encodeMouse(1, 1)], /« Défilement vertical »/); // valeur non permise pour l'axe
+  ok([3, 0x10, ...encodeMouse(1, -1), 0x11, ...encodeMouse(1, 1)]); // autre valeur du catalogue sur le même axe
+  deny([3, 0x10, ...encodeMouse(1, -1), 0x11, ...encodeMouse(4, 1)], /valeur combinée complète/); // deux moitiés de valeurs différentes
   deny([3, 0x10, ...encodeMouse(4, -1), 0x11, ...encodeKey({ usage: 0x04 })], /valeur combinée/);
   deny([3, 0x22, ...encodeMouse(4, -1), 0x23, ...encodeMouse(4, 1)], /seulement en valeur combinée/); // molette Tune : pas de valeur combinée
   ok([1, 0x01, 1, 1, 30, 0x13, 0x07, 0x00]); // réglage puis geste dans la même commande
@@ -346,7 +360,7 @@ test('liste blanche : contenu des gestes dans WRITE MODULE CONFIG DATA', () => {
   deny([1, 0x13, ...encodeTrans()], /Transparente/);
   deny([1, 0x0b, ...encodeNone()], /0x0b \(TAP_2\) : en lecture seule/);
   deny([2, 0x10, ...encodeNone()], /masqué/);
-  deny([3, 0x14, ...encodeKey({ usage: 0x6b })], /PINCH_IN_2\) : en lecture seule/);
+  deny([3, 0x14, ...encodeKey({ usage: 0x6b })], /0x14 \(PINCH_IN_2\) ne s'écrit qu'en valeur combinée/);
   deny([1, 0x13, 0x01, 0x04, 0x04, 0x00], /tronqué/);
 });
 
@@ -361,7 +375,7 @@ test('faux clavier : gestes modifiés (longueurs différentes), flash, relecture
   let t = applyGestureEdit(ref, ref, 1, 0x11, key(0x68));
   t = clearGesture(ref, t, 1, 0x19);
   t = applyGestureEdit(ref, t, 2, 0x0e, { kind: 'mouse', button: 2 });
-  t = applyCombinedValue(ref, t, 3, 'vertical:tune:2_fingers');
+  t = applyCombinedValue(ref, t, 3, 'vertical:tune:2_fingers', 'scroll_vertical');
   t = applyGestureEdit(ref, t, 3, 0x16, { kind: 'combo', page: 0x07, usage: 0x2b, mods: ['LCTRL', 'LSHIFT'] });
   const plan = diffToWritePlan(ref, t);
   assert.deepEqual(plan.map((c) => toHex(c.data)), [
@@ -393,7 +407,7 @@ test('éditeur d’action pour les gestes : touche, combinaison, bouton de souri
 
 test('ouvrir l’éditeur d’une moitié non représentable et appliquer sans rien changer : rien n’est écrit', () => {
   let n = 0;
-  for (const read of [...M.reads, ...G.reads]) {
+  for (const read of [...M.reads, ...G.reads, ...G2.reads, ...L.reads]) {
     for (const cfg of [1, 2, 3]) {
       for (const half of gestureModel({ reference: read, target: read, configIndex: cfg }).groups.flatMap((g) => g.gestures.flatMap((x) => x.halves))) {
         if (!half.editable) continue;
@@ -413,7 +427,7 @@ test('ouvrir l’éditeur d’une moitié non représentable et appliquer sans r
   const t = applyGestureEdit(r, r, 1, 0x0d, { ...opened, kind: 'none' }, { initial: { ...opened, mods: [] } });
   assert.notEqual(t, r);
   const g = gestureModel({ reference: r, target: t, configIndex: 1 }).groups[1].gestures[0];
-  assert.match(g.problems.join(), /valeur combinée « Défilement vertical », sur les deux emplacements/);
+  assert.match(g.problems.join(), /valeur combinée complète \(.*\), sur les deux emplacements/);
   refuses(r, t, /valeur combinée/);
 });
 
@@ -422,7 +436,7 @@ test('une valeur combinée part entière : l’autre moitié est écrite même i
   // Touch 2 doigts vertical : moitié 0x0e mise sur une touche, puis valeur combinée remise.
   const keyed = withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeKey({ usage: 0x04 }))), 1, 0x0e, concatBytes(0x0e, encodeMouse(4, 1)));
   // Appareil : 0x0d = A, 0x0e = SCROLL_UP (moitié isolée lue telle quelle) ; cible : défilement complet.
-  const target = applyCombinedValue(keyed, keyed, 1, 'vertical:touch:2_fingers');
+  const target = applyCombinedValue(keyed, keyed, 1, 'vertical:touch:2_fingers', 'scroll_vertical');
   const plan = diffToWritePlan(keyed, target);
   assert.equal(toHex(plan[0].data), '01 0d 0f 08 04 00 00 00 ff ff ff ff 0e 0f 08 04 00 00 00 01 00 00 00');
   assertAllowed({ src: 0, dst: 0x50, id: 0, type: 0x30, cmd: 0x100c, status: 0, data: plan[0].data }, { writeEnabled: true, moduleConfigTypes: moduleConfigTypes(r) });

@@ -58,29 +58,41 @@
  *   l'effacer, c'est écrire `07 00`.
  *   - `gestureGroups(typeByte) → GestureGroup[]` : onglets et gestes visibles dans
  *     NayaFlow, dans son ordre. `GestureGroup = { key, label, gestures: Gesture[] }`,
- *     `Gesture = { key, label, kind: 'axis'|'single', first, second, combined,
- *     halves: [{ slot, label, editable, readonly }], readonly, nayaflow }` ; pour un
+ *     `Gesture = { key, label, kind: 'axis'|'single', first, second, combinable,
+ *     halves: [{ slot, label, readonly, combinedOnly }], readonly, nayaflow }` ; pour un
  *     axe, `first` est l'emplacement qui reçoit la 1re action d'une valeur
- *     combinée (octet bas du code NayaCore), `second` la 2e ; `combined` : clé de
- *     la seule valeur combinée admise sur cet axe (celle vue en lecture ou en
- *     capture, dans le sens observé), null sinon ; `readonly` :
+ *     combinée (octet bas du code NayaCore), `second` la 2e ; `combinable` : l'axe
+ *     propose tout le catalogue `COMBINED_VALUES` ; `combinedOnly` : moitié qui ne
+ *     s'écrit qu'avec l'autre, en valeur combinée (Tune 0x14) ; `readonly` :
  *     raison de la lecture seule, `nayaflow` : ce que NayaFlow affiche.
  *   - `gestureOfSlot(typeByte, index) → { group, gesture, half } | null`.
- *   - `COMBINED_VALUES` : valeurs combinées (paires souris ±1) ;
+ *   - `COMBINED_VALUES` : catalogue des valeurs combinées de NayaFlow, valeurs LED
+ *     comprises : `{ [clé]: { label, nayaflow, first, second } }`, où `first` et
+ *     `second` sont des descripteurs d'action `{ mouse: [p1, p2] }`,
+ *     `{ key: [usage, page] }` ou `{ led: opération }` ;
  *     `combinedActions(key, inverted) → { first, second }` (actions),
- *     `combinedValueOf(firstAction, secondAction) → { key, inverted } | null`.
+ *     `combinedValueOf(firstAction, secondAction) → { key, inverted, label } | null`.
  *   - `gestureWriteProblems({ configIndex, typeByte, index, action }) → string[]` :
  *     validation d'une action à écrire dans un geste (emplacement modifiable,
  *     forme admise), commune au modèle, au plan et à la liste blanche.
  *   - `combinedPairProblems(typeByte, records, indexes) → string[]` : un
- *     déplacement ou défilement n'est admis qu'en paire complète, dans le sens
- *     observé, avec la valeur admise pour l'axe ; `records` = enregistrements
- *     écrits (plan : config cible ; liste blanche : ceux de la trame).
+ *     déplacement, défilement ou LED n'est admis qu'en paire complète formant une
+ *     valeur du catalogue, dans le sens de NayaFlow ; une moitié `combinedOnly`
+ *     seulement avec l'autre, en valeur du catalogue ou « aucune action » des
+ *     deux côtés ; `records` = enregistrements écrits (plan : config cible ;
+ *     liste blanche : ceux de la trame).
  *   - `combinedPartnerSlots(typeByte, records, changedIndexes) → number[]` :
  *     emplacements à écrire en plus pour qu'une valeur combinée parte entière.
+ *
+ * Capture `strace-gestes2.txt` (26/11/2026, 14:22-14:28, 3 flashs, 8 écritures
+ * accusées) : valeurs combinées Volume sur les pincer/écarter Touch et Tune,
+ * déplacement du pointeur sur la rotation du Track ; NayaFlow n'écrit le pincer
+ * Tune (0x14) qu'avec l'écarter (0x15) ; une action LED simple part comme une
+ * touche nulle `01 04 00 00 00 00` (jamais écrite ici). Capture `strace-led.txt`
+ * (15:13, 1 flash, 3 écritures) : une valeur combinée LED s'écrit en rgb_ug.
  */
 
-import { decodeAction, encodeMouse, writableGestureActionProblems } from '../protocol/records.js';
+import { decodeAction, encodeKey, encodeMouse, encodeRgb, isNoneAction, writableGestureActionProblems } from '../protocol/records.js';
 
 export const MODULE_TYPE = Object.freeze({ TOUCH: 0x00, TRACK: 0x01, TUNE: 0x02, EMPTY: 0x80 });
 /** Nombre d'enregistrements d'une config (index 0x00-0x27) ; NayaCore rejette un index ≥ 0x28. */
@@ -391,15 +403,25 @@ export function moduleRecordName(typeByte, index) {
 
 const LOCKED = 'verrouillé dans NayaFlow, géré par le firmware (le clavier contient 07 00)';
 
-/** Moitiés d'un axe : `[emplacement, libellé]`, dans l'ordre d'affichage. */
+/**
+ * Moitiés d'un axe : `[emplacement, libellé, lectureSeule?]`, dans l'ordre
+ * d'affichage. `opts.combinable` : l'axe propose le catalogue des valeurs
+ * combinées ; `opts.combinedOnly` : emplacements qui ne s'écrivent qu'en valeur
+ * combinée (avec l'autre moitié).
+ */
 const axis = (key, label, first, second, halves, opts = {}) => ({
   key,
   label,
   kind: 'axis',
   first,
   second,
-  combined: opts.combined ?? null,
-  halves: halves.map(([slot, l, ro = null]) => ({ slot, label: l, readonly: ro ?? opts.readonly ?? null })),
+  combinable: Boolean(opts.combinable),
+  halves: halves.map(([slot, l, ro = null]) => ({
+    slot,
+    label: l,
+    readonly: ro ?? opts.readonly ?? null,
+    combinedOnly: (opts.combinedOnly ?? []).includes(slot),
+  })),
   readonly: opts.readonly ?? null,
   nayaflow: opts.nayaflow ?? null,
 });
@@ -409,8 +431,8 @@ const single = (key, label, slot, opts = {}) => ({
   kind: 'single',
   first: slot,
   second: null,
-  combined: null,
-  halves: slot === null ? [] : [{ slot, label: '', readonly: opts.readonly ?? null }],
+  combinable: false,
+  halves: slot === null ? [] : [{ slot, label: '', readonly: opts.readonly ?? null, combinedOnly: false }],
   readonly: opts.readonly ?? null,
   nayaflow: opts.nayaflow ?? null,
 });
@@ -422,11 +444,12 @@ const RIGHT = 'vers la droite';
 
 /**
  * Gestes affichés par NayaFlow (rapport UI §2, table des emplacements (c)).
- * Valeur combinée (`combined`) : seulement sur les axes où une lecture ou une
- * capture la montre, avec cette valeur-là et dans ce sens (orientation
- * `first`/`second` vérifiée sur le clavier). Ailleurs (molette Tune, Tune 2 et
- * 3 doigts horizontal, axes toujours scindés, pincer/écarter), les moitiés se
- * modifient séparément.
+ * Axes combinables (`combinable`, tout le catalogue `COMBINED_VALUES`) : ceux
+ * où une lecture ou une capture montre une valeur combinée (orientation
+ * `first`/`second` vérifiée sur le clavier), plus les pincer/écarter 2 doigts
+ * Touch et Tune (capture `strace-gestes2.txt`). Ailleurs (molette Tune, Tune 2
+ * et 3 doigts horizontal, axes `lockedToSplit` de NayaFlow : Touch 3 et 4
+ * doigts), les moitiés se modifient séparément.
  * Masqués comme dans NayaFlow : doubles appuis, RELEASE_n, pincer 3/4 doigts du
  * Touch, Tune 4 doigts, Track 0x0f-0x13, emplacements `00 00`.
  */
@@ -451,9 +474,9 @@ const GESTURE_GROUPS = {
       key: '2_fingers',
       label: '2 doigts',
       gestures: [
-        axis('vertical:touch:2_fingers', 'Vertical', 0x0e, 0x0d, [[0x0d, UP], [0x0e, DOWN]], { combined: 'scroll_vertical' }),
-        axis('horizontal:touch:2_fingers', 'Horizontal', 0x0f, 0x10, [[0x0f, LEFT], [0x10, RIGHT]], { combined: 'scroll_horizontal' }),
-        axis('pinch&spread:touch:2_fingers', 'Pincer et écarter', 0x11, 0x12, [[0x11, 'pincer'], [0x12, 'écarter']]),
+        axis('vertical:touch:2_fingers', 'Vertical', 0x0e, 0x0d, [[0x0d, UP], [0x0e, DOWN]], { combinable: true }),
+        axis('horizontal:touch:2_fingers', 'Horizontal', 0x0f, 0x10, [[0x0f, LEFT], [0x10, RIGHT]], { combinable: true }),
+        axis('pinch&spread:touch:2_fingers', 'Pincer et écarter', 0x11, 0x12, [[0x11, 'pincer'], [0x12, 'écarter']], { combinable: true }),
         single('tap:touch:2_fingers', 'Appui', 0x0b, { readonly: LOCKED, nayaflow: 'M2' }),
       ],
     },
@@ -481,9 +504,9 @@ const GESTURE_GROUPS = {
       key: 'axes',
       label: 'Axes',
       gestures: [
-        axis('vertical:track', 'Vertical', 0x06, 0x05, [[0x05, UP], [0x06, DOWN]], { combined: 'pointer_vertical' }),
-        axis('horizontal:track', 'Horizontal', 0x07, 0x08, [[0x07, LEFT], [0x08, RIGHT]], { combined: 'pointer_horizontal' }),
-        axis('rotate:track', 'Rotation', 0x09, 0x0a, [[0x09, 'sens horaire'], [0x0a, 'sens antihoraire']], { combined: 'scroll_vertical' }),
+        axis('vertical:track', 'Vertical', 0x06, 0x05, [[0x05, UP], [0x06, DOWN]], { combinable: true }),
+        axis('horizontal:track', 'Horizontal', 0x07, 0x08, [[0x07, LEFT], [0x08, RIGHT]], { combinable: true }),
+        axis('rotate:track', 'Rotation', 0x09, 0x0a, [[0x09, 'sens horaire'], [0x0a, 'sens antihoraire']], { combinable: true }),
       ],
     },
     ...[1, 2, 3, 4].map((n) => ({
@@ -507,8 +530,8 @@ const GESTURE_GROUPS = {
       key: '1_finger',
       label: '1 doigt',
       gestures: [
-        axis('vertical:tune:1_finger', 'Vertical', 0x0b, 0x0a, [[0x0a, UP], [0x0b, DOWN]], { combined: 'scroll_vertical' }),
-        axis('horizontal:tune:1_finger', 'Horizontal', 0x0c, 0x0d, [[0x0c, LEFT], [0x0d, RIGHT]], { combined: 'scroll_horizontal' }),
+        axis('vertical:tune:1_finger', 'Vertical', 0x0b, 0x0a, [[0x0a, UP], [0x0b, DOWN]], { combinable: true }),
+        axis('horizontal:tune:1_finger', 'Horizontal', 0x0c, 0x0d, [[0x0c, LEFT], [0x0d, RIGHT]], { combinable: true }),
         single('tap:tune:1_finger', 'Appui', 0x08),
       ],
     },
@@ -516,14 +539,16 @@ const GESTURE_GROUPS = {
       key: '2_fingers',
       label: '2 doigts',
       gestures: [
-        axis('vertical:tune:2_fingers', 'Vertical', 0x11, 0x10, [[0x10, UP], [0x11, DOWN]], { combined: 'scroll_vertical' }),
+        axis('vertical:tune:2_fingers', 'Vertical', 0x11, 0x10, [[0x10, UP], [0x11, DOWN]], { combinable: true }),
         axis('horizontal:tune:2_fingers', 'Horizontal', 0x12, 0x13, [[0x12, LEFT], [0x13, RIGHT]]),
         axis(
           'pinch&spread:tune:2_fingers',
           'Pincer et écarter',
           0x14,
           0x15,
-          [[0x14, 'pincer', 'jamais écrit par NayaFlow en capture : emplacement non confirmé'], [0x15, 'écarter']],
+          [[0x14, 'pincer'], [0x15, 'écarter']],
+          // NayaFlow n'écrit 0x14 qu'avec 0x15, en valeur combinée (capture strace-gestes2.txt).
+          { combinable: true, combinedOnly: [0x14] },
         ),
         single('tap:tune:2_fingers', 'Appui', 0x0e),
       ],
@@ -532,10 +557,19 @@ const GESTURE_GROUPS = {
       key: '3_fingers',
       label: '3 doigts',
       gestures: [
-        axis('vertical:tune:3_fingers', 'Vertical', 0x19, 0x18, [[0x18, UP], [0x19, DOWN]], {
-          readonly: 'action LED dans NayaFlow, que le clavier reçoit comme une touche nulle (01 04 00 00 00 00) : laissé tel quel',
-          nayaflow: 'LED_BRIGHTNESS_UP / LED_BRIGHTNESS_DOWN',
-        }),
+        // 0x18 : NayaFlow y écrit une touche (C_VOLUME_UP, capture strace-gestes2.txt) ;
+        // 0x19 n'a jamais été écrit autrement qu'en action LED (touche nulle).
+        axis(
+          'vertical:tune:3_fingers',
+          'Vertical',
+          0x19,
+          0x18,
+          [
+            [0x18, UP],
+            [0x19, DOWN, 'action LED dans NayaFlow (touche nulle 01 04 00 00 00 00 sur le clavier), jamais vu écrit avec une autre action : laissé tel quel'],
+          ],
+          { nayaflow: 'LED_BRIGHTNESS_UP / LED_BRIGHTNESS_DOWN par défaut' },
+        ),
         axis('horizontal:tune:3_fingers', 'Horizontal', 0x1a, 0x1b, [[0x1a, LEFT], [0x1b, RIGHT]]),
         single('tap:tune:3_fingers', 'Appui', 0x16),
       ],
@@ -563,23 +597,54 @@ export function gestureOfSlot(typeByte, index) {
 }
 
 /**
- * Valeurs combinées d'un axe : `first` va à l'emplacement de l'octet bas du code
- * NayaCore, `second` à l'autre (règle vérifiée sur les lectures : Touch 0x0e/0x0d,
- * Track 0x06/0x05, Tune 0x11/0x10 écrit en capture). `[p1, p2]` de l'action souris.
+ * Catalogue des valeurs combinées de NayaFlow (`flow-bg-server.exe`, frontendType
+ * « value »), dans son ordre. Les valeurs LED (V_LED_BRIGHTNESS, V_LED_SPEED)
+ * s'écrivent en rgb_ug `09 08 [op] 00 00 00 00` (capture strace-led.txt) ; une
+ * action LED **simple** dans une moitié, elle, part comme une touche nulle
+ * `01 04 00 00 00 00` (confirmé deux fois) et n'est jamais proposée. L'actionCode NayaFlow
+ * est « 1re - 2e » : `first` va à l'emplacement de l'octet bas du code NayaCore,
+ * `second` à l'autre (règle vérifiée sur les lectures : Touch 0x0e/0x0d,
+ * Track 0x06/0x05 et 0x09/0x0a, Tune 0x11/0x10 et 0x14/0x15 écrits en capture).
+ * Action : `{ mouse: [p1, p2] }` (souris `0f 08`), `{ key: [usage, page] }`
+ * (touche `01 04`, sans modificateur) ou `{ led: opération }` (rgb_ug `09 08`).
  */
+const KEYBOARD = 0x07;
+const CONSUMER = 0x0c;
 export const COMBINED_VALUES = Object.freeze({
-  scroll_vertical: { label: 'Défilement vertical', first: [4, 1], second: [4, -1] }, // SCROLL_UP − SCROLL_DOWN
-  scroll_horizontal: { label: 'Défilement horizontal', first: [6, -1], second: [6, 1] }, // SCROLL_LEFT − SCROLL_RIGHT
-  pointer_vertical: { label: 'Déplacement vertical du pointeur', first: [1, 1], second: [1, -1] }, // MOUSE_DOWN − MOUSE_UP
-  pointer_horizontal: { label: 'Déplacement horizontal du pointeur', first: [0, -1], second: [0, 1] }, // MOUSE_LEFT − MOUSE_RIGHT
+  // SCROLL_UP − SCROLL_DOWN
+  scroll_vertical: { label: 'Défilement vertical', nayaflow: 'V_SCROLL_VERTICAL', first: { mouse: [4, 1] }, second: { mouse: [4, -1] } },
+  // SCROLL_LEFT − SCROLL_RIGHT
+  scroll_horizontal: { label: 'Défilement horizontal', nayaflow: 'V_SCROLL_HORIZONTAL', first: { mouse: [6, -1] }, second: { mouse: [6, 1] } },
+  // MOUSE_DOWN − MOUSE_UP
+  pointer_vertical: { label: 'Déplacement vertical du pointeur', nayaflow: 'V_MOUSE_VERTICAL', first: { mouse: [1, 1] }, second: { mouse: [1, -1] } },
+  // MOUSE_LEFT − MOUSE_RIGHT
+  pointer_horizontal: { label: 'Déplacement horizontal du pointeur', nayaflow: 'V_MOUSE_HORIZONTAL', first: { mouse: [0, -1] }, second: { mouse: [0, 1] } },
+  // C_VOL_DOWN − C_VOL_UP
+  volume: { label: 'Volume', nayaflow: 'V_VOLUME', first: { key: [0xea, CONSUMER] }, second: { key: [0xe9, CONSUMER] } },
+  // C_BRIGHTNESS_DEC − C_BRIGHTNESS_INC
+  brightness: { label: 'Luminosité de l’écran', nayaflow: 'V_BRIGHTNESS', first: { key: [0x70, CONSUMER] }, second: { key: [0x6f, CONSUMER] } },
+  // DOWN − UP
+  arrows_vertical: { label: 'Flèches haut/bas', nayaflow: 'V_VERTICAL', first: { key: [0x51, KEYBOARD] }, second: { key: [0x52, KEYBOARD] } },
+  // LEFT − RIGHT
+  arrows_horizontal: { label: 'Flèches gauche/droite', nayaflow: 'V_HORIZONTAL', first: { key: [0x50, KEYBOARD] }, second: { key: [0x4f, KEYBOARD] } },
+  // LED_BRIGHTNESS_DOWN − LED_BRIGHTNESS_UP
+  led_brightness: { label: 'Luminosité des LED', nayaflow: 'V_LED_BRIGHTNESS', first: { led: 0x08 }, second: { led: 0x07 } },
+  // LED_SPEED_UP − LED_SPEED_DOWN
+  led_speed: { label: 'Vitesse d’animation des LED', nayaflow: 'V_LED_SPEED', first: { led: 0x09 }, second: { led: 0x0a } },
 });
+
+function encodeCombinedAction(a) {
+  if (a.mouse) return encodeMouse(a.mouse[0], a.mouse[1]);
+  if (a.led !== undefined) return encodeRgb(a.led, 0);
+  return encodeKey({ usage: a.key[0], page: a.key[1], mods: 0 });
+}
 
 /** Actions des deux emplacements d'une valeur combinée (`inverted` : sens inversé). */
 export function combinedActions(key, inverted = false) {
-  const v = COMBINED_VALUES[key];
+  const v = Object.hasOwn(COMBINED_VALUES, key) ? COMBINED_VALUES[key] : null;
   if (!v) throw new RangeError(`valeur combinée « ${key} » inconnue`);
   const [a, b] = inverted ? [v.second, v.first] : [v.first, v.second];
-  return { first: encodeMouse(a[0], a[1]), second: encodeMouse(b[0], b[1]) };
+  return { first: encodeCombinedAction(a), second: encodeCombinedAction(b) };
 }
 
 const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -596,9 +661,13 @@ export function combinedValueOf(firstAction, secondAction) {
   return null;
 }
 
-function isMovement(action) {
+/** Valeur du catalogue faite de déplacements, défilements ou LED (jamais écrits en moitié isolée). */
+const isPairOnlyValue = (v) => Boolean(v.first.mouse) || v.first.led !== undefined;
+
+/** Déplacement, défilement ou LED : ne s'écrit qu'en valeur combinée complète. */
+function isPairOnlyAction(action) {
   const d = decodeAction(action);
-  return d.behaviour === 'mouse' && d.params.subtype !== 3;
+  return (d.behaviour === 'mouse' && d.params.subtype !== 3) || d.behaviour === 'rgb_ug';
 }
 
 /**
@@ -621,21 +690,26 @@ export function gestureWriteProblems({ configIndex, typeByte, index, action }) {
   const name = gestureSlotName(typeByte, index) ?? 'sans nom';
   if (!found) return [`${where} (${name}) : emplacement masqué dans NayaFlow, non modifiable`];
   if (found.half.readonly) return [`${where} (${name}) : en lecture seule (${found.half.readonly})`];
-  const movement = Boolean(found.gesture.combined);
+  const movement = found.gesture.combinable;
   return writableGestureActionProblems(action, { movement }).map((p) => `${where} (${name}) : ${p}`);
 }
 
 function combinableAxes(typeByte) {
-  return gestureGroups(typeByte).flatMap((group) => group.gestures.filter((g) => g.combined));
+  return gestureGroups(typeByte).flatMap((group) => group.gestures.filter((g) => g.combinable && !g.readonly));
 }
 
+const combinedOnlySlots = (g) => g.halves.filter((h) => h.combinedOnly).map((h) => h.slot);
+
 /**
- * Sur un axe, un déplacement ou un défilement n'est admis qu'en valeur combinée
- * complète : les deux emplacements présents dans `records`, la valeur admise
- * pour cet axe, dans le sens observé (une paire inversée, ou deux fois le même
- * sens, est refusée). Seuls les axes dont un emplacement figure dans `indexes`
- * sont contrôlés. Plan : `records` = config cible ; liste blanche : les
- * enregistrements de la trame (une moitié isolée y est donc refusée).
+ * Sur un axe combinable, un déplacement, un défilement ou une LED n'est admis qu'en
+ * valeur combinée complète : les deux emplacements présents dans `records`,
+ * formant une valeur du catalogue, dans le sens de NayaFlow (une paire
+ * inversée, ou deux fois le même sens, est refusée). Une moitié `combinedOnly`
+ * (Tune 0x14) ne s'écrit qu'avec l'autre, en valeur du catalogue ou « aucune
+ * action » des deux côtés (seules formes vues en capture). Seuls les axes dont
+ * un emplacement figure dans `indexes` sont contrôlés. Plan : `records` =
+ * config cible ; liste blanche : les enregistrements de la trame (une moitié
+ * isolée y est donc refusée).
  */
 export function combinedPairProblems(typeByte, records, indexes) {
   const byIndex = new Map(records.map((r) => [r.index, r]));
@@ -644,11 +718,24 @@ export function combinedPairProblems(typeByte, records, indexes) {
     if (!indexes.has(g.first) && !indexes.has(g.second)) continue;
     const a = byIndex.get(g.first)?.raw.subarray(1);
     const b = byIndex.get(g.second)?.raw.subarray(1);
-    if (!(a && isMovement(a)) && !(b && isMovement(b))) continue;
+    const where = `${g.label} (${hx(g.first)}/${hx(g.second)})`;
     const v = a && b ? combinedValueOf(a, b) : null;
-    if (!v || v.inverted || v.key !== g.combined) {
+    const complete = Boolean(v && !v.inverted);
+    if ((a && isPairOnlyAction(a)) || (b && isPairOnlyAction(b))) {
+      if (!complete) {
+        out.push(
+          `${where} : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée complète (${Object.values(COMBINED_VALUES)
+            .filter(isPairOnlyValue)
+            .map((x) => `« ${x.label} »`)
+            .join(', ')}), sur les deux emplacements, dans le sens de NayaFlow`,
+        );
+      }
+      continue;
+    }
+    const only = combinedOnlySlots(g).filter((slot) => indexes.has(slot));
+    if (only.length && !complete && !(a && b && isNoneAction(a) && isNoneAction(b))) {
       out.push(
-        `${g.label} (${hx(g.first)}/${hx(g.second)}) : un déplacement ou défilement ne s'écrit qu'en valeur combinée « ${COMBINED_VALUES[g.combined].label} », sur les deux emplacements, dans le sens vu en capture`,
+        `${where} : ${only.map((slot) => `${hx(slot)} (${gestureSlotName(typeByte, slot)})`).join(', ')} ne s'écrit qu'en valeur combinée (ou « aucune action » sur les deux moitiés), avec l'autre moitié dans la même commande, comme NayaFlow`,
       );
     }
   }
@@ -658,7 +745,9 @@ export function combinedPairProblems(typeByte, records, indexes) {
 /**
  * Emplacements à écrire en plus des `changedIndexes` pour qu'une valeur
  * combinée parte entière dans la même commande (l'autre moitié peut être
- * inchangée sur l'appareil).
+ * inchangée sur l'appareil) : axe portant un déplacement, un défilement ou une LED, ou
+ * moitié `combinedOnly` modifiée (dans ce sens seulement : l'autre moitié
+ * modifiée seule n'entraîne pas la moitié `combinedOnly`).
  */
 export function combinedPartnerSlots(typeByte, records, changedIndexes) {
   const byIndex = new Map(records.map((r) => [r.index, r]));
@@ -669,8 +758,8 @@ export function combinedPartnerSlots(typeByte, records, changedIndexes) {
     if (hasFirst === hasSecond) continue;
     const a = byIndex.get(g.first)?.raw.subarray(1);
     const b = byIndex.get(g.second)?.raw.subarray(1);
-    if ((a && isMovement(a)) || (b && isMovement(b))) out.push(hasFirst ? g.second : g.first);
+    const onlyChanged = combinedOnlySlots(g).some((slot) => changedIndexes.has(slot));
+    if ((a && isPairOnlyAction(a)) || (b && isPairOnlyAction(b)) || onlyChanged) out.push(hasFirst ? g.second : g.first);
   }
   return out;
 }
-

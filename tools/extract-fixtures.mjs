@@ -23,7 +23,9 @@
  *
  * Captures `modules` (strace-modules.txt, 26/11/2026 : réglages des modules
  * Touch, Track et Tune modifiés dans NayaFlow) et `gestes` (strace-gestes.txt,
- * même jour : gestes des modules modifiés) : seules les trames des configs
+ * même jour : gestes des modules modifiés) et `gestes2` (strace-gestes2.txt,
+ * même jour, 14:22-14:28 : valeurs combinées choisies dans NayaFlow) et `led`
+ * (strace-led.txt, même jour, 15:13 : valeurs combinées LED) : seules les trames des configs
  * de modules sont gardées, dans les deux sens : READ MODULE CONFIG LIST
  * (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C)
  * et leurs réponses. Les trames sont découpées par le parseur de trames, donc
@@ -32,11 +34,11 @@
  * Relancer (depuis n'importe quel dossier) :
  *
  *   node /chemin/vers/naya-create-web/tools/extract-fixtures.mjs \
- *     "/chemin/vers/Naya flow/analysis" [lecture ecriture retour modules gestes]
+ *     "/chemin/vers/Naya flow/analysis" [lecture ecriture retour modules gestes gestes2 led]
  *
  * Sans nom, toutes les captures sont traitées : le dossier doit contenir
  * strace-lecture.txt, strace-ecriture.txt, strace-retour.txt,
- * strace-modules.txt et strace-gestes.txt. Les JSON produits (quelques
+ * strace-modules.txt, strace-gestes.txt, strace-gestes2.txt et strace-led.txt. Les JSON produits (quelques
  * dizaines de Ko) sont les seuls fichiers dérivés des captures à entrer dans le dépôt.
  */
 
@@ -65,6 +67,8 @@ const CAPTURES = [
     { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION },
   ],
   ['gestes', 'strace-gestes.txt', { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION }],
+  ['gestes2', 'strace-gestes2.txt', { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION }],
+  ['led', 'strace-led.txt', { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION }],
 ];
 
 const DEFAULT_DESCRIPTION =
@@ -318,7 +322,7 @@ function postCheck(name, frames, seenUuids) {
 async function main() {
   const [dir, ...names] = process.argv.slice(2);
   if (!dir) {
-    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace> [lecture|ecriture|retour|modules|gestes …]');
+    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace> [lecture|ecriture|retour|modules|gestes|gestes2|led …]');
     process.exit(2);
   }
   const unknown = names.filter((n) => !CAPTURES.some(([name]) => name === n));

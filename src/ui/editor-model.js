@@ -129,7 +129,8 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
         page,
         usage,
         mods: modsToList(mods),
-        supported: onlyLeft,
+        // Page hors clavier/consumer (ex. touche nulle 01 04 00 00 00 00 d'une action LED simple) : non représentable.
+        supported: onlyLeft && (page === PAGE.KEYBOARD || page === PAGE.CONSUMER),
       };
     }
     case BEHAVIOUR.MO:
