@@ -7,7 +7,7 @@ import { concatBytes, fromHex, toHex } from '../src/protocol/bytes.js';
 import { FrameParser, checksum, decodeFrame, encodeFrame } from '../src/protocol/frame.js';
 import { loadFixture } from './helpers/fixtures.js';
 
-const ALL = ['lecture', 'ecriture', 'retour'].flatMap((n) => loadFixture(n));
+const ALL = ['lecture', 'ecriture', 'retour', 'couleurs'].flatMap((n) => loadFixture(n));
 
 test('§2 : MEDIA ID REQUEST vers le Right', () => {
   const raw = encodeFrame({ src: 0x00, dst: 0x51, id: 0, type: 0xfe, cmd: 0x1001, status: 0 });

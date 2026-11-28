@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { toHex } from '../src/protocol/bytes.js';
 import { encodeHoldTap, encodeKey, encodeTrans } from '../src/protocol/records.js';
-import { PlanError, diffToWritePlan, setKey, setModuleSetting } from '../src/model/profile.js';
+import { diffToWritePlan, setKey, setModuleSetting } from '../src/model/profile.js';
 import { Session } from '../src/device/session.js';
 import { FakeKeyboard } from '../src/device/fake-keyboard.js';
 import { loadFixture, readEpisodes } from './helpers/fixtures.js';
@@ -171,27 +171,16 @@ for (const name of ['ecriture', 'retour']) {
     await session.readProfile();
     const reads = readEpisodes(name);
     const targets = name === 'retour' ? [original] : reads.slice(1).map((r) => r.profile);
-    let refused = 0;
-    for (const [i, target] of targets.entries()) {
-      if (name === 'ecriture' && i === 2) {
-        // Flash 3 : couleur 00 00 64 jamais lue sur le clavier à ce moment-là,
-        // donc non inscriptible en v1 (I1). Le rejeu s'arrête ici.
-        assert.throws(() => diffToWritePlan(session.profile, target), (e) => e instanceof PlanError && /00 00 64 non observée/.test(e.message));
-        refused++;
-        break;
-      }
+    // Flash 3 de strace-ecriture : couleur 00 00 64 jamais lue avant, écrite
+    // depuis que l'encodage des couleurs est établi : la capture est rejouée en entier.
+    for (const target of targets) {
       const plan = diffToWritePlan(session.profile, target);
       const report = await session.flash(plan, { target });
       assert.equal(report.ok, true, JSON.stringify(report));
     }
     const rest = frames.slice(transport.cursor).filter((f) => f.dir === 'H>K' && !(f.frame.type === 0xfe && f.frame.cmd === 0x1006));
-    if (name === 'retour') {
-      // Il ne reste dans la capture que des requêtes de batterie (non émises par la session).
-      assert.equal(rest.length, 0);
-    } else {
-      assert.equal(refused, 1);
-      assert.equal(rest[0].frame.cmd, 0x100e, 'la capture continue par l’écriture LED du flash 3');
-    }
+    // Il ne reste dans la capture que des requêtes de batterie (non émises par la session).
+    assert.equal(rest.length, 0);
     assert.equal(session.canWrite(), true);
   });
 }

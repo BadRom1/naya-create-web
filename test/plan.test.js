@@ -45,9 +45,8 @@ test('4. flash 4 : touche 16 = K + LCTRL + LSHIFT, touche 30 = trans (couche 2)'
   assert.equal(toHex(afterFlash3.layer(2).records.find((r) => r.index === 16).raw), '10 07 00');
 });
 
-test('chaque écriture capturée est reproduite par diffToWritePlan (lecture avant → relecture après), sauf la couleur jamais lue', () => {
+test('chaque écriture capturée est reproduite par diffToWritePlan (lecture avant → relecture après), couleur LED comprise', () => {
   let checked = 0;
-  let refused = 0;
   for (const name of ['ecriture', 'retour']) {
     const eps = episodes(name);
     for (let i = 1; i < eps.length - 1; i++) {
@@ -56,13 +55,9 @@ test('chaque écriture capturée est reproduite par diffToWritePlan (lecture ava
       const after = eps[i + 1];
       assert.equal(before.kind, 'read');
       assert.equal(after.kind, 'read');
-      if (name === 'ecriture' && i === 5) {
-        // Flash 3 : première apparition de la couleur 00 00 64 (rouge), absente de
-        // la lecture qui précède : non inscriptible en v1 (I1).
-        refuses(before.profile, after.profile, /LED 0x1e : couleur 00 00 64 non observée sur ce clavier/);
-        refused += eps[i].frames.length;
-        continue;
-      }
+      // Flash 3 de strace-ecriture : première apparition de la couleur 00 00 64
+      // (rouge), absente de la lecture qui précède : écrite depuis que l'encodage
+      // des couleurs est établi (model/led-colors).
       const plan = diffToWritePlan(before.profile, after.profile);
       assert.deepEqual(
         frames(plan),
@@ -72,8 +67,7 @@ test('chaque écriture capturée est reproduite par diffToWritePlan (lecture ava
       checked += eps[i].frames.length;
     }
   }
-  assert.equal(checked, 5 + 3 - 1);
-  assert.equal(refused, 1);
+  assert.equal(checked, 5 + 3);
 });
 
 test('aucune différence → plan vide', () => {
@@ -195,12 +189,20 @@ function withLed(profile, layer, led, value) {
   return replaceRaw(profile, 'ledMaps', layer, led, concatBytes(led, value));
 }
 
-test('I1 : une couleur LED n’est inscriptible que si elle a déjà été lue sur l’appareil', () => {
+test('I1 : une couleur LED n’est inscriptible que si l’encodage établi la produit (teinte 0..359, saturation 0..100)', () => {
   const ledValues = new Set(original.ledMaps.flatMap((m) => m.records.map((r) => toHex(r.value))));
   assert.deepEqual([...ledValues], ['26 00 64']);
-  // Couleur jamais lue : refusée, quelle que soit la couche.
-  refuses(original, withLed(original, 2, 0x10, [0x00, 0x00, 0x64]), /LED 0x10 : couleur 00 00 64 non observée sur ce clavier, non inscriptible en v1/);
-  refuses(original, withLed(original, 0, 0x05, [0xff, 0xff, 0xff]), /carte LED 0, LED 0x05 : couleur ff ff ff non observée/);
+  // Valeurs que l'encodage ne produit jamais : refusées, quelle que soit la couche.
+  refuses(original, withLed(original, 0, 0x05, [0xff, 0xff, 0xff]), /carte LED 0, LED 0x05 : couleur ff ff ff non inscriptible \(teinte 65535° hors 0\.\.359\)/);
+  refuses(original, withLed(original, 1, 0x05, [0x68, 0x01, 0x64]), /LED 0x05 : couleur 68 01 64 non inscriptible \(teinte 360° hors 0\.\.359\)/);
+  refuses(original, withLed(original, 1, 0x06, [0x00, 0x00, 0x65]), /LED 0x06 : couleur 00 00 65 non inscriptible \(saturation 101 hors 0\.\.100\)/);
+  // Couleur jamais lue sur ce clavier mais produite par l'encodage : écrite.
+  const red = diffToWritePlan(original, withLed(original, 2, 0x10, [0x00, 0x00, 0x64]));
+  assert.deepEqual(frames(red).length, 1);
+  assert.equal(toHex(red[0].data), '02 10 00 00 64');
+  // Bornes incluses : 359°, saturation 100 ; gris 00 00 00.
+  assert.equal(toHex(diffToWritePlan(original, withLed(original, 0, 0x05, [0x67, 0x01, 0x64]))[0].data), '00 05 67 01 64');
+  assert.equal(toHex(diffToWritePlan(original, withLed(original, 0, 0x05, [0x00, 0x00, 0x00]))[0].data), '00 05 00 00 00');
   // Couleur lue sur une autre couche ou une autre LED : rejouée telle quelle.
   const [start] = readEpisodes('retour'); // porte 00 00 64 sur les LED 0x10 et 0x1e de la couche 2
   const t = withLed(start.profile, 0, 0x05, [0x00, 0x00, 0x64]);

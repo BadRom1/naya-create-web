@@ -28,17 +28,21 @@
  * (strace-led.txt, même jour, 15:13 : valeurs combinées LED) : seules les trames des configs
  * de modules sont gardées, dans les deux sens : READ MODULE CONFIG LIST
  * (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C)
- * et leurs réponses. Les trames sont découpées par le parseur de trames, donc
- * par la longueur annoncée (LEN), jamais par ligne de capture.
+ * et leurs réponses. Capture `couleurs` (strace-couleurs.txt, même jour, 18:19 :
+ * couleurs de 3 LED de la carte 2 modifiées dans NayaFlow, qui a aussi réécrit
+ * les configs 2 et 3 depuis sa base) : mêmes trames, plus READ LED MAP DATA
+ * (0x100D) et WRITE LED MAP DATA (0x100E) et leurs réponses. Les trames sont
+ * découpées par le parseur de trames, donc par la longueur annoncée (LEN),
+ * jamais par ligne de capture.
  *
  * Relancer (depuis n'importe quel dossier) :
  *
  *   node /chemin/vers/naya-create-web/tools/extract-fixtures.mjs \
- *     "/chemin/vers/Naya flow/analysis" [lecture ecriture retour modules gestes gestes2 led]
+ *     "/chemin/vers/Naya flow/analysis" [lecture ecriture retour modules gestes gestes2 led couleurs]
  *
  * Sans nom, toutes les captures sont traitées : le dossier doit contenir
  * strace-lecture.txt, strace-ecriture.txt, strace-retour.txt,
- * strace-modules.txt, strace-gestes.txt, strace-gestes2.txt et strace-led.txt. Les JSON produits (quelques
+ * strace-modules.txt, strace-gestes.txt, strace-gestes2.txt, strace-led.txt et strace-couleurs.txt. Les JSON produits (quelques
  * dizaines de Ko) sont les seuls fichiers dérivés des captures à entrer dans le dépôt.
  */
 
@@ -53,6 +57,12 @@ import { toHex } from '../src/protocol/bytes.js';
 
 const MODULE_CONFIG_CMDS = new Set([0x1009, 0x100b, 0x100c]);
 const isModuleConfigFrame = (frame) => frame.type === 0x30 && MODULE_CONFIG_CMDS.has(frame.cmd);
+
+const COLOR_CMDS = new Set([0x1009, 0x100b, 0x100c, 0x100d, 0x100e]);
+const isColorFrame = (frame) => frame.type === 0x30 && COLOR_CMDS.has(frame.cmd);
+
+const COLORS_DESCRIPTION =
+  'Trames complètes du port du Left limitées aux configs de modules et aux cartes LED : READ MODULE CONFIG LIST (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C), READ LED MAP DATA (0x100D), WRITE LED MAP DATA (0x100E) et leurs réponses, dans l’ordre chronologique. UUID de la liste remplacés par des valeurs fictives (CHK recalculé).';
 
 const MODULES_DESCRIPTION =
   'Trames complètes du port du Left limitées aux configs de modules : READ MODULE CONFIG LIST (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C) et leurs réponses, dans l’ordre chronologique. UUID de la liste remplacés par des valeurs fictives (CHK recalculé).';
@@ -69,6 +79,7 @@ const CAPTURES = [
   ['gestes', 'strace-gestes.txt', { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION }],
   ['gestes2', 'strace-gestes2.txt', { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION }],
   ['led', 'strace-led.txt', { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION }],
+  ['couleurs', 'strace-couleurs.txt', { keep: isColorFrame, description: COLORS_DESCRIPTION }],
 ];
 
 const DEFAULT_DESCRIPTION =
@@ -322,7 +333,7 @@ function postCheck(name, frames, seenUuids) {
 async function main() {
   const [dir, ...names] = process.argv.slice(2);
   if (!dir) {
-    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace> [lecture|ecriture|retour|modules|gestes|gestes2|led …]');
+    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace> [lecture|ecriture|retour|modules|gestes|gestes2|led|couleurs …]');
     process.exit(2);
   }
   const unknown = names.filter((n) => !CAPTURES.some(([name]) => name === n));

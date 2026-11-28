@@ -23,7 +23,11 @@
  *   d'après le type de la config lu dans la liste (`ctx.moduleConfigTypes`,
  *   `Map<config, type>`, obligatoire). Refusés notamment : config 0, type
  *   inconnu, MODE (0x04), geste masqué ou en lecture seule, forme d'action non
- *   admise, moitié isolée ou paire inversée d'une valeur combinée, valeur hors bornes.
+ *   admise, moitié isolée ou paire inversée d'une valeur combinée, valeur hors bornes ;
+ * - pour WRITE LED MAP DATA (0x100E), en plus, le contenu : DATA = `[carte]`
+ *   + k ≥ 1 enregistrements de 4 octets `[LED][H lo][H hi][S]`, n° de LED
+ *   ≤ 0x87 strictement croissants, teinte ≤ 359 et saturation ≤ 100
+ *   (`ledValueProblems` de `model/led-colors`).
  *
  * Refusé notamment : WRITE LAYER LIST, WRITE MODULE CONFIG LIST, CLEAR ALL DATA,
  * les macros, les catégories BLE / MODULES / LED / POWER / SPIFLASH / FIRMWARE,
@@ -39,6 +43,7 @@
 import { bytesEqual } from './bytes.js';
 import { ADDR, CMD, MAX_DATA, TYPE, commandName, typeName } from './frame.js';
 import { combinedPairProblems, gestureWriteProblems, isGestureSlot, settingWriteProblems } from '../model/module-settings.js';
+import { LED_LAST, ledValueProblems } from '../model/led-colors.js';
 
 export class WhitelistError extends Error {
   constructor(message) {
@@ -119,12 +124,37 @@ export function assertAllowed(frame, ctx = {}) {
         const why = moduleConfigWriteProblem(data, ctx.moduleConfigTypes);
         if (why) deny(`${what} : ${why}`);
       }
+      if (cmd === R.WRITE_LED_MAP_DATA) {
+        const why = ledMapWriteProblem(data);
+        if (why) deny(`${what} : ${why}`);
+      }
       return;
     }
     deny(`${what} non autorisée`);
   }
 
   deny(`catégorie ${typeName(type)} non autorisée`);
+}
+
+/**
+ * Contenu d'une écriture de carte LED : `[carte]` puis des enregistrements
+ * `[LED][H lo][H hi][S]`, n° de LED ≤ 0x87 strictement croissants, valeurs
+ * dans les bornes de `ledValueProblems`. Renvoie la raison d'un refus, ou null.
+ */
+function ledMapWriteProblem(data) {
+  if (data.length < 5 || (data.length - 1) % 4 !== 0) {
+    return `DATA de ${data.length} octets : [carte] + enregistrements de 4 octets attendus`;
+  }
+  let last = -1;
+  for (let i = 1; i < data.length; i += 4) {
+    const led = data[i];
+    if (led > LED_LAST) return `LED 0x${led.toString(16)} hors 0x00-0x${LED_LAST.toString(16)}`;
+    if (led <= last) return `LED 0x${led.toString(16)} : n° de LED non strictement croissants`;
+    last = led;
+    const problems = ledValueProblems(data.subarray(i + 1, i + 4));
+    if (problems.length) return `LED 0x${led.toString(16)} : ${problems.join(' ; ')}`;
+  }
+  return null;
 }
 
 /**

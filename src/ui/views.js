@@ -240,9 +240,7 @@ export function ledView({ profile, changed }) {
     h(
       'p',
       { class: 'hint' },
-      'Lecture seule. Chaque LED porte 3 octets ; d’après deux couleurs observées, les deux premiers seraient la teinte en degrés (u16 little-endian) et le troisième vaudrait 100 ',
-      hyp(),
-      '. La pastille n’est qu’une indication tirée de cette hypothèse, pas la couleur réelle. Index de LED = position_id pour les touches.',
+      'Octets lus, regroupés par valeur : teinte en degrés (u16 little-endian), puis saturation (0-100). La luminosité n’est pas transmise : la pastille montre la couleur à pleine luminosité.',
     ),
     profile.ledMaps.map(({ index, records }) => {
       const set = changed.get(index) ?? new Set();
@@ -251,7 +249,7 @@ export function ledView({ profile, changed }) {
         { 'aria-label': `LED couche ${index}` },
         h('h3', {}, `Couche ${index} — ${records.length} LED`),
         table(
-          ['Octets', 'Teinte supposée', 'Octet 3', 'Nombre', 'LED'],
+          ['Octets', 'Couleur (teinte)', 'Saturation', 'Nombre', 'LED'],
           ledGroups(records).map((g) =>
             h(
               'tr',
@@ -260,11 +258,10 @@ export function ledView({ profile, changed }) {
               h(
                 'td',
                 {},
-                h('span', { class: 'swatch', style: { background: `hsl(${g.hue % 360} 85% 50%)` }, 'aria-hidden': 'true' }),
-                `${g.hue}° `,
-                hyp('indicatif'),
+                h('span', { class: 'swatch', style: { background: g.hex }, 'aria-hidden': 'true' }),
+                `${g.hex} (${g.hue}°)`,
               ),
-              h('td', {}, String(g.byte3)),
+              h('td', {}, `${g.saturation} %`),
               h('td', {}, String(g.count)),
               h('td', { class: 'mono' }, g.ranges),
             ),

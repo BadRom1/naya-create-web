@@ -104,14 +104,17 @@ export function cleanStats(ep) {
 }
 
 /**
- * Épisodes d'une fixture de configs de modules (`modules` ou `gestes` : trames
- * des configs de modules seulement) :
- * - `{ kind: 'read', listStream, configs: [{ index, stream }] }` : READ MODULE
- *   CONFIG LIST puis les READ MODULE CONFIG DATA qui suivent. Chaque bloc
- *   réunit les paquets K>H de la requête jusqu'au paquet d'ID 00 (ID annoncés
- *   N-1 … 0), réassemblés par `joinPackets` ;
+ * Épisodes d'une fixture de configs de modules (`modules`, `gestes`… : trames
+ * des configs de modules seulement ; `couleurs` : plus les cartes LED) :
+ * - `{ kind: 'read', listStream, configs: [{ index, stream }], ledMaps: [{ index, stream }] }` :
+ *   READ MODULE CONFIG LIST puis les READ MODULE CONFIG DATA et READ LED MAP
+ *   DATA qui suivent (`ledMaps` vide sans cartes LED). Chaque bloc réunit les
+ *   paquets K>H de la requête jusqu'au paquet d'ID 00 (ID annoncés N-1 … 0),
+ *   réassemblés par `joinPackets` ; les requêtes de suite (STATUS 01) ne
+ *   commencent pas de bloc ;
  * - `{ kind: 'write', frames: [{ hex, frame, ack }] }` : WRITE MODULE CONFIG
- *   DATA consécutives (un flash), chacune avec son accusé (hex).
+ *   DATA et WRITE LED MAP DATA consécutives (un flash), chacune avec son
+ *   accusé (hex).
  */
 export function moduleEpisodes(name = 'modules') {
   const frames = loadFixture(name);
@@ -127,7 +130,8 @@ export function moduleEpisodes(name = 'modules') {
       read = { kind: 'read', blocks: [] };
       out.push(read);
     }
-    if (dir === 'H>K' && (f.cmd === R.READ_MODULE_CONFIG_LIST || f.cmd === R.READ_MODULE_CONFIG_DATA)) {
+    if (dir === 'H>K' && (f.cmd === R.READ_MODULE_CONFIG_LIST || f.cmd === R.READ_MODULE_CONFIG_DATA || f.cmd === R.READ_LED_MAP_DATA)) {
+      if (!read) throw new Error(`fixture ${name} : lecture hors épisode ${hex}`);
       if (f.status === 0x00) {
         block = { cmd: f.cmd, index: f.data[0], packets: [], done: false };
         read.blocks.push(block);
@@ -139,7 +143,7 @@ export function moduleEpisodes(name = 'modules') {
       if (f.id === 0) block.done = true;
       continue;
     }
-    if (dir === 'H>K' && f.cmd === R.WRITE_MODULE_CONFIG_DATA) {
+    if (dir === 'H>K' && (f.cmd === R.WRITE_MODULE_CONFIG_DATA || f.cmd === R.WRITE_LED_MAP_DATA)) {
       read = null;
       block = null;
       if (!write) {
@@ -150,7 +154,7 @@ export function moduleEpisodes(name = 'modules') {
       write.frames.push(lastWrite);
       continue;
     }
-    if (dir === 'K>H' && f.cmd === R.WRITE_MODULE_CONFIG_DATA && lastWrite && !lastWrite.ack) {
+    if (dir === 'K>H' && lastWrite && f.cmd === lastWrite.frame.cmd && !lastWrite.ack) {
       lastWrite.ack = hex;
       continue;
     }
@@ -158,18 +162,29 @@ export function moduleEpisodes(name = 'modules') {
   }
   return out.map((ep) => {
     if (ep.kind !== 'read') return ep;
-    const [list, ...configs] = ep.blocks;
+    const [list, ...rest] = ep.blocks;
     if (list.cmd !== R.READ_MODULE_CONFIG_LIST) throw new Error(`fixture ${name} : lecture sans liste en tête`);
+    const configs = rest.filter((b) => b.cmd === R.READ_MODULE_CONFIG_DATA);
+    const ledMaps = rest.filter((b) => b.cmd === R.READ_LED_MAP_DATA);
     const join = (b) => {
       const j = joinPackets(b.packets, b.index);
       if (j.problems.length) throw new Error(`fixture ${name} : ${j.problems.join(' ; ')}`);
       return j.stream;
     };
-    return { kind: 'read', listStream: join(list), configs: configs.map((b) => ({ index: b.index, stream: join(b) })) };
+    return {
+      kind: 'read',
+      listStream: join(list),
+      configs: configs.map((b) => ({ index: b.index, stream: join(b) })),
+      ledMaps: ledMaps.map((b) => ({ index: b.index, stream: join(b) })),
+    };
   });
 }
 
-/** Profil `base` dont la liste et les configs de modules sont remplacées par celles d'une lecture de `moduleEpisodes()`. */
+/**
+ * Profil `base` dont la liste et les configs de modules (et les cartes LED si
+ * la lecture en porte) sont remplacées par celles d'une lecture de `moduleEpisodes()`.
+ */
 export function withModuleRead(base, read) {
-  return Profile.fromStreams({ ...base.streams(), moduleConfigList: read.listStream, moduleConfigs: read.configs });
+  const leds = read.ledMaps?.length ? { ledMaps: read.ledMaps } : {};
+  return Profile.fromStreams({ ...base.streams(), moduleConfigList: read.listStream, moduleConfigs: read.configs, ...leds });
 }

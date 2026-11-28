@@ -1141,3 +1141,76 @@ dialog::backdrop {
   margin-top: 0;
   font-size: 1rem;
 }
+
+/* Onglet LED : plateau coloré d'après la carte LED de la couche affichée. */
+.led-maps button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+.led-key {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  overflow: visible;
+  /* Boîtes englobantes qui se chevauchent : seul le contour reçoit le pointeur (comme .key). */
+  pointer-events: none;
+}
+.led-key .led-shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.led-key .led-body {
+  stroke: var(--border);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+}
+.led-key.modified .led-body {
+  stroke: var(--modified);
+  stroke-width: 3;
+  stroke-dasharray: 5 3;
+}
+.led-key[aria-pressed='true'] .led-body {
+  stroke: var(--focus);
+  stroke-width: 4;
+  stroke-dasharray: none;
+}
+.led-key-label {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  transform: translateY(-50%);
+  text-align: center;
+  font-size: max(8.5px, 0.9cqw);
+  font-weight: 600;
+  max-width: 92%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.led-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.led-edit-row input[type='color'] {
+  width: 3rem;
+  height: 2rem;
+  padding: 0;
+}
+/* Ligne « Tout le clavier » de l'onglet LED, séparée des barres lumineuses. */
+.led-all {
+  margin-top: 1rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}

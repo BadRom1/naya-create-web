@@ -35,11 +35,16 @@
  * - `setModuleSetting(profile, configIndex, settingIndex, value) → Profile` :
  *   `value` est l'octet stocké (voir `model/module-settings` pour l'encodage) ;
  *   lève `RangeError` si `settingWriteProblems` le refuse.
+ * - `setLedValues(profile, mapIndex, ledIndices, value) → Profile` : donne la
+ *   valeur `value` (3 octets `[H lo][H hi][S]`, voir `model/led-colors`) aux
+ *   LED `ledIndices` de la carte LED `mapIndex` ; lève `RangeError` si
+ *   `ledValueProblems` la refuse ou si une LED est absente de la carte.
  * - `compareProfiles(expected, actual) → Difference[]` : écarts sur les données
  *   REMAP (listes, couches, configs, cartes LED), enregistrement par enregistrement.
  * - `diffToWritePlan(deviceProfile, targetProfile) → WriteCommand[]` ; lève
  *   `PlanError` (champ `errors`) au lieu de produire un plan partiel.
  *   `WriteCommand = { type: 0x30, cmd, index, data: Uint8Array, description }`.
+ * - `LED_PER_COMMAND` (60) : LED par commande WRITE LED MAP DATA.
  * - `toBackup(profile, meta?) → object` / `fromBackup(json) → Profile` ; lève
  *   `BackupError`. `BACKUP_FORMAT`, `BACKUP_VERSION`.
  */
@@ -54,6 +59,7 @@ import {
   settingRecordShapeProblems,
   settingWriteProblems,
 } from './module-settings.js';
+import { ledValueProblems } from './led-colors.js';
 import {
   KEY_COUNT,
   KEY_FIRST,
@@ -291,6 +297,23 @@ export function setKey(profile, layer, keyIndex, action) {
 }
 
 /**
+ * Donne une couleur (3 octets `[H lo][H hi][S]`) à des LED d'une carte LED.
+ * Seuls les enregistrements nommés sont remplacés ; les autres gardent leurs
+ * octets lus. Refuse (RangeError) : carte absente, LED absente, valeur hors
+ * bornes (`ledValueProblems` : teinte 0..359 et saturation 0..100).
+ */
+export function setLedValues(profile, mapIndex, ledIndices, value) {
+  const bytes = value instanceof Uint8Array ? value : Uint8Array.from(value);
+  const problems = ledValueProblems(bytes);
+  if (problems.length) throw new RangeError(`couleur de LED refusée : ${problems.join(' ; ')}`);
+  if (!profile.ledMap(mapIndex)) throw new RangeError(`carte LED ${mapIndex} inexistante`);
+  const next = profile.clone();
+  const m = next.ledMap(mapIndex);
+  for (const i of ledIndices) m.records = replaceRecord(m.records, i, concatBytes(i, bytes), parseLedStream);
+  return next;
+}
+
+/**
  * Modifie un réglage de module : l'enregistrement devient `[i] 01 01 [value]`.
  * `value` est l'octet stocké (pour les crans, l'angle : voir `encodeSetting`).
  * Le type de module vient de l'entrée de la config dans la liste, jamais de
@@ -434,12 +457,8 @@ function changedRecords(what, before, after, errors) {
   return aKeys.filter((k) => !bytesEqual(b.get(k).raw, a.get(k).raw)).map((k) => ({ before: b.get(k), after: a.get(k) }));
 }
 
-/** Valeurs de LED (3 octets, hex) présentes dans les cartes LED d'un profil. */
-function observedLedValues(profile) {
-  const out = new Set();
-  for (const { records } of profile.ledMaps) for (const r of records) out.add(toHex(r.value));
-  return out;
-}
+/** LED par commande WRITE LED MAP DATA : `[carte]` + 60 × 4 octets = 241 ≤ MAX_DATA. */
+export const LED_PER_COMMAND = Math.floor((MAX_DATA - 1) / 4);
 
 function pushCommand(commands, errors, cmd, index, changes, label) {
   if (changes.length === 0) return;
@@ -471,8 +490,11 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
  *   (déplacement ou défilement seulement en valeur combinée complète, admise
  *   pour l'axe, dans le sens observé) ; les deux moitiés d'une valeur combinée
  *   partent toujours dans la même commande, même si l'une est inchangée ;
- * - cartes LED : une nouvelle valeur doit déjà figurer dans une carte LED lue
- *   sur l'appareil (n'importe quelle couche) ;
+ * - cartes LED : une nouvelle valeur doit avoir une teinte 0..359 et une
+ *   saturation 0..100 (contrôle de bornes, `ledValueProblems`) ; seules les
+ *   LED modifiées sont écrites, par commandes de 60 LED au plus
+ *   (`LED_PER_COMMAND`) : au-delà, plusieurs WRITE LED MAP DATA successives
+ *   pour la même carte, dans l'ordre croissant des LED ;
  * - mêmes index et même ordre d'enregistrements que sur l'appareil.
  */
 export function diffToWritePlan(deviceProfile, targetProfile) {
@@ -552,20 +574,23 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
     }
     pushCommand(configCmds, errors, CMD.REMAP.WRITE_MODULE_CONFIG_DATA, index, changes, `WRITE MODULE CONFIG DATA config ${index}`);
   }
-  // LED : on ne fait que rejouer des valeurs déjà lues sur cet appareil (encodage
-  // des couleurs en partie hypothétique, §9.6).
-  const observedLeds = observedLedValues(dev);
+  // LED : `[H lo][H hi][S]` (teinte et saturation tronquées, luminosité non
+  // transmise) ; seule une valeur dans les bornes (teinte 0..359, saturation
+  // 0..100) est écrite. Le firmware n'écrit que les LED listées : une grosse
+  // modification part en plusieurs commandes pour la même carte.
   const ledCmds = [];
   for (const { index } of byIndex(dev.ledMaps)) {
     const changes = changedRecords(`carte LED ${index}`, dev.ledMap(index).records, tgt.ledMap(index).records, errors);
     for (const { after } of changes) {
-      if (!observedLeds.has(toHex(after.value))) {
-        errors.push(
-          `carte LED ${index}, LED 0x${hex2(after.index)} : couleur ${toHex(after.value)} non observée sur ce clavier, non inscriptible en v1`,
-        );
+      for (const why of ledValueProblems(after.value)) {
+        errors.push(`carte LED ${index}, LED 0x${hex2(after.index)} : couleur ${toHex(after.value)} non inscriptible (${why})`);
       }
     }
-    pushCommand(ledCmds, errors, CMD.REMAP.WRITE_LED_MAP_DATA, index, changes, `WRITE LED MAP DATA couche ${index}`);
+    const parts = Math.ceil(changes.length / LED_PER_COMMAND);
+    for (let p = 0; p < parts; p++) {
+      const label = `WRITE LED MAP DATA couche ${index}${parts > 1 ? ` (partie ${p + 1}/${parts})` : ''}`;
+      pushCommand(ledCmds, errors, CMD.REMAP.WRITE_LED_MAP_DATA, index, changes.slice(p * LED_PER_COMMAND, (p + 1) * LED_PER_COMMAND), label);
+    }
   }
   if (errors.length) throw new PlanError(errors);
   return [...layerCmds, ...configCmds, ...ledCmds];

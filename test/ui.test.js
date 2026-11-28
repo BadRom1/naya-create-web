@@ -87,14 +87,15 @@ test('catégories et libellés courts des actions', () => {
   }
 });
 
-test('plages et regroupement LED (teinte supposée u16 LE)', () => {
+test('plages et regroupement LED (teinte u16 LE, saturation, couleur affichée)', () => {
   assert.equal(formatRanges([3, 1, 2, 5, 7, 8]), '0x01-0x03, 0x05, 0x07-0x08');
   assert.equal(formatRanges([]), '');
   const recs = [0, 1, 2, 16].map((i) => ({ index: i, value: i === 16 ? new Uint8Array([0, 0, 0x64]) : new Uint8Array([0x26, 0, 0x64]) }));
   const g = ledGroups(recs);
   assert.equal(g.length, 2);
-  assert.deepEqual([g[0].value, g[0].hue, g[0].byte3, g[0].count, g[0].ranges], ['26 00 64', 38, 100, 3, '0x00-0x02']);
+  assert.deepEqual([g[0].value, g[0].hue, g[0].saturation, g[0].count, g[0].ranges], ['26 00 64', 38, 100, 3, '0x00-0x02']);
   assert.deepEqual([g[1].value, g[1].hue, g[1].ranges], ['00 00 64', 0, '0x10']);
+  assert.deepEqual([g[0].saturation, g[0].hex, g[1].saturation, g[1].hex], [100, '#ffa200', 100, '#ff0000']);
   for (const m of original.ledMaps) assert.equal(ledGroups(m.records).reduce((n, x) => n + x.count, 0), m.records.length);
 });
 

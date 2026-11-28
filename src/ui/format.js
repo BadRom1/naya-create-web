@@ -10,6 +10,7 @@ import { hex2, readU32le } from '../protocol/bytes.js';
 import { PAGE } from '../protocol/hid.js';
 import { BEHAVIOUR } from '../protocol/records.js';
 import { MODULE_TYPE, moduleRecordName as moduleRecordNameFromTable, moduleTypeInfo } from '../model/module-settings.js';
+import { ledValueToHex } from '../model/led-colors.js';
 
 export { hex2 };
 export const hexIndex = (n) => `0x${hex2(n)}`;
@@ -245,20 +246,27 @@ export function formatRanges(indices) {
 }
 
 // ---------------------------------------------------------------------------
-// LED (hypothèse H : [teinte u16 LE][octet 3])
+// LED : [teinte u16 LE][saturation] (model/led-colors)
 // ---------------------------------------------------------------------------
 
 /**
  * Regroupe les enregistrements d'une carte LED par valeur de 3 octets, du
- * groupe le plus grand au plus petit. Teinte supposée = octets 1-2 en u16 LE
- * (PROTOCOL.md §9.6, hypothèse).
+ * groupe le plus grand au plus petit. `hue` = octets 1-2 en u16 LE (degrés),
+ * `saturation` = octet 3 (0-100), `hex` = couleur affichée à
+ * pleine luminosité (la luminosité n'est pas transmise).
  */
 export function ledGroups(records) {
   const groups = new Map();
   for (const r of records) {
     const key = Array.from(r.value, hex2).join(' ');
     if (!groups.has(key)) {
-      groups.set(key, { value: key, hue: r.value[0] | (r.value[1] << 8), byte3: r.value[2], indices: [] });
+      groups.set(key, {
+        value: key,
+        hue: r.value[0] | (r.value[1] << 8),
+        saturation: r.value[2],
+        hex: ledValueToHex(r.value),
+        indices: [],
+      });
     }
     groups.get(key).indices.push(r.index);
   }

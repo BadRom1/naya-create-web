@@ -58,6 +58,8 @@ import {
   resetRecord,
 } from './module-editor-model.js';
 import { moduleScreenView } from './module-view.js';
+import { allLedIndices, applyLedColor, applyLedColorToAllMaps, resetLeds } from './led-editor-model.js';
+import { ledScreenView } from './led-view.js';
 
 const LOG_MAX_LINES = 5000;
 
@@ -85,6 +87,11 @@ const state = {
   moduleRawOpen: false,
   moduleGestureGroup: null, // onglet de gestes affiché (clé du groupe)
   gestureEdit: null, // { config, slot, ed, query, error } : éditeur de geste ouvert
+  ledMap: null, // carte LED affichée (index de couche)
+  ledSelected: null, // LED choisie dans l'onglet LED (index) ou null
+  ledError: null,
+  ledRawOpen: false,
+  ledAllColor: '#ff0000', // couleur choisie dans la ligne « Tout le clavier » de l'onglet LED
 };
 
 const logLines = [];
@@ -212,6 +219,9 @@ async function detectAndRead() {
   state.moduleTicks = new Map();
   state.gestureEdit = null;
   state.moduleError = null;
+  state.ledMap = state.target.ledMaps[0]?.index ?? null;
+  state.ledSelected = null;
+  state.ledError = null;
   state.selectedKey = null;
   state.report = null;
   state.simulation = null;
@@ -400,6 +410,7 @@ function onRevert() {
   state.report = null;
   state.simulation = null;
   state.editorError = null;
+  state.ledError = null;
   state.moduleTicks = new Map();
   state.gestureEdit = null;
   state.moduleError = null;
@@ -747,7 +758,131 @@ function renderProfile() {
   renderKeymapExtra();
   const diffs = differences();
   renderModules();
-  replace($('#view-led'), ledView({ profile: state.target, changed: changedRecordsByArea(diffs, 'ledMap') }));
+  renderLed(diffs);
+}
+
+// ---------------------------------------------------------------------------
+// LED : couleurs par carte (une par couche) et barres lumineuses
+// ---------------------------------------------------------------------------
+
+const LED_HANDLERS = {
+  onSelectMap(index) {
+    state.ledMap = index;
+    state.ledError = null;
+    renderLed();
+    $(`#led-map-${index}`)?.focus();
+  },
+  onSelectLed(index, { fromBoard = false } = {}) {
+    // Plateau : un second clic désélectionne ; liste : la valeur choisie (vide = aucune).
+    state.ledSelected = fromBoard && state.ledSelected === index ? null : index;
+    state.ledError = null;
+    renderLed();
+    // Après un clic sur le plateau, le focus va au sélecteur de couleur ; depuis la
+    // liste, il y reste (les flèches d'une liste fermée déclenchent `change`).
+    if (fromBoard && state.ledSelected !== null) $('#led-color-sel')?.focus();
+  },
+  onColor(leds, hex) {
+    if (!canEdit()) return;
+    LED_HANDLERS._change(() => applyLedColor(reference(), state.target, state.ledMap, leds, hex));
+  },
+  onAllColorInput(hex) {
+    // Seulement mémorisée (gardée au re-rendu) ; les boutons de la ligne l'appliquent.
+    state.ledAllColor = hex;
+  },
+  onColorWholeMap(hex) {
+    if (!canEdit()) return;
+    state.ledAllColor = hex;
+    LED_HANDLERS._change(() => applyLedColor(reference(), state.target, state.ledMap, allLedIndices(state.target, state.ledMap), hex));
+  },
+  onColorAllMaps(hex) {
+    if (!canEdit()) return;
+    state.ledAllColor = hex;
+    LED_HANDLERS._change(() => applyLedColorToAllMaps(reference(), state.target, hex));
+  },
+  onReset(leds) {
+    const ref = reference();
+    if (!ref || !state.target || actionsLocked()) return;
+    LED_HANDLERS._change(() => resetLeds(ref, state.target, state.ledMap, leds));
+  },
+  onRawToggle(open) {
+    state.ledRawOpen = open;
+  },
+  /** Applique une modification de la cible ; une erreur s'affiche dans l'onglet. */
+  _change(fn) {
+    try {
+      const next = fn();
+      state.ledError = null;
+      if (next === state.target) {
+        renderLed();
+        return;
+      }
+      state.target = next;
+      state.report = null;
+      state.simulation = null;
+      renderAll();
+    } catch (e) {
+      state.ledError = e.message;
+      renderLed();
+    }
+  },
+};
+
+/** Onglet LED, reconstruit à chaque rendu ; le focus est rendu à l'élément de même identifiant. */
+function renderLed(diffs = differences()) {
+  const container = $('#view-led');
+  const ref = reference();
+  if (!ref || !state.target) return;
+  if (!state.target.ledMap(state.ledMap) || !ref.ledMap(state.ledMap)) state.ledMap = state.target.ledMaps[0]?.index ?? null;
+  if (state.ledMap === null) {
+    replace(container, h('p', { class: 'hint' }, 'Aucune carte LED lue.'));
+    return;
+  }
+  if (state.ledSelected !== null && !state.target.ledMap(state.ledMap).records.some((r) => r.index === state.ledSelected)) {
+    state.ledSelected = null;
+  }
+  const active = document.activeElement;
+  const focusedId = active && container.contains(active) ? active.id : null;
+  const mapIndex = state.ledMap;
+  replace(
+    container,
+    ledScreenView({
+      reference: ref,
+      target: state.target,
+      mapIndex,
+      selected: state.ledSelected,
+      editable: canEdit(),
+      error: state.ledError,
+      allColor: state.ledAllColor,
+      keyLabel: (index) => {
+        const rec = layerRecord(state.target, mapIndex, index);
+        return {
+          main: rec ? shortActionLabel(decodeAction(actionOf(rec))).main : 'absente',
+          description: describePosition(index),
+        };
+      },
+      layerName: (index) => `Couche ${index}`,
+      rawView: ledView({ profile: state.target, changed: changedRecordsByArea(diffs, 'ledMap') }),
+      rawOpen: state.ledRawOpen,
+      handlers: LED_HANDLERS,
+    }),
+  );
+  if (focusedId) focusLedControl(focusedId);
+}
+
+/**
+ * Rend le focus à l'élément de même identifiant. Un bouton « Rétablir » devient
+ * désactivé une fois la valeur lue rétablie : le focus va alors au sélecteur de
+ * couleur de la même LED, barre ou ligne « Tout le clavier », sinon à la touche choisie.
+ */
+function focusLedControl(id) {
+  const usable = (el) => (el && !el.disabled ? el : null);
+  const explicit = { 'led-reset-sel': 'led-color-sel', 'led-all-reset': 'led-all-color' };
+  const fallback = explicit[id] ?? (id.endsWith('-reset') ? id.slice(0, -'-reset'.length) : null);
+  const el =
+    usable(document.getElementById(id)) ??
+    (fallback ? usable(document.getElementById(fallback)) : null) ??
+    (state.ledSelected !== null ? usable(document.getElementById(`led-key-${state.ledSelected}`)) : null);
+  el?.focus();
 }
 
 // ---------------------------------------------------------------------------

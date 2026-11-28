@@ -1,16 +1,19 @@
 // Valeurs combinées des gestes : catalogue de NayaFlow, sélection sur chaque axe
 // combinable, refus, rejeu des captures strace-gestes2.txt (fixture `gestes2`,
-// 3 flashs) et strace-led.txt (fixture `led`, 1 flash), flash réel depuis la
-// page web (15:07).
+// 3 flashs) et strace-led.txt (fixture `led`, 1 flash), flashs réels depuis la
+// page web (15:07, 18:02) et flash réel de couleurs LED depuis l'onglet LED
+// (26/11, 19:51 : trames du journal de la page).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { concatBytes, toHex } from '../src/protocol/bytes.js';
-import { encodeFrame } from '../src/protocol/frame.js';
+import { concatBytes, fromHex, toHex } from '../src/protocol/bytes.js';
+import { decodeFrame, encodeFrame } from '../src/protocol/frame.js';
 import { WhitelistError, assertAllowed } from '../src/protocol/whitelist.js';
-import { GESTURE_LED_OPERATIONS, encodeKey, encodeMouse, encodeNone, encodeRgb } from '../src/protocol/records.js';
+import { GESTURE_LED_OPERATIONS, encodeKey, encodeMouse, encodeNone, encodeRgb, joinPackets } from '../src/protocol/records.js';
 import { PlanError, Profile, diffToWritePlan, setModuleGesture } from '../src/model/profile.js';
 import { COMBINED_VALUES, MODULE_TYPE, combinedActions, combinedValueOf, gestureGroups, moduleConfigTypes } from '../src/model/module-settings.js';
+import { LED_BARS, ledValueToHex } from '../src/model/led-colors.js';
+import { applyLedColor } from '../src/ui/led-editor-model.js';
 import { planToFrames } from '../src/device/session.js';
 import {
   COMBINED_NONE,
@@ -34,6 +37,7 @@ const load = (name) => {
 const G = load('gestes');
 const G2 = load('gestes2');
 const L = load('led');
+const C = load('couleurs');
 const frames = (plan, device) => planToFrames(plan, { moduleConfigTypes: moduleConfigTypes(device) }).map((f) => toHex(f));
 const key = (usage, page = 0x07) => ({ kind: 'key', page, usage, mods: [] });
 const ackOf = (config) => toHex(encodeFrame({ src: 0x50, dst: 0x00, id: 0, type: 0x30, cmd: 0x100c, status: 0, data: Uint8Array.of(config) }));
@@ -385,4 +389,56 @@ test('flash réel depuis le sélecteur (18:02) : Track rotation → défilement 
   const model = (cfg) => gestureModel({ reference: t, target: t, configIndex: cfg }).groups.flatMap((g) => g.gestures);
   assert.equal(model(2).find((g) => g.key === 'rotate:track').combinedSelected, 'scroll_vertical');
   assert.equal(model(3).find((g) => g.key === 'pinch&spread:tune:2_fingers').combinedSelected, 'volume');
+});
+
+// --- Flash réel de couleurs depuis l'onglet LED (26/11, 19:51) -------------------------
+
+// Journal de la page (firmware Left 0.3.41.0) : READ LED MAP DATA (0x100D) de la carte 2
+// avant (19:49:06) et après (19:51:36) le flash, WRITE LED MAP DATA (0x100E) envoyée par
+// la page (couche 2 : LED 0x45 → #00FF00, Barre lumineuse 1 → #0000FF) et son accusé.
+const REAL_LED_FLASH = {
+  before: [
+    'aa 50 00 02 30 f5 10 0d 01 02 00 26 00 64 01 26 00 64 02 26 00 64 03 26 00 64 04 26 00 64 05 26 00 64 06 26 00 64 07 26 00 64 08 26 00 64 09 26 00 64 0a 26 00 64 0b 26 00 64 0c 26 00 64 0d 26 00 64 0e 26 00 64 0f 26 00 64 10 26 00 64 11 26 00 64 12 26 00 64 13 26 00 64 14 26 00 64 15 26 00 64 16 26 00 64 17 26 00 64 18 26 00 64 19 26 00 64 1a 26 00 64 1b 26 00 64 1c 26 00 64 1d 26 00 64 1e 26 00 64 1f 26 00 64 20 26 00 64 21 26 00 64 22 26 00 64 23 26 00 64 24 26 00 64 25 26 00 64 26 26 00 64 27 26 00 64 28 26 00 64 29 26 00 64 2a 26 00 64 2b 26 00 64 2c 26 00 64 2d 26 00 64 2e 26 00 64 2f 26 00 64 30 26 00 64 31 26 00 64 32 26 00 64 33 26 00 64 34 26 00 64 35 26 00 64 36 26 00 64 37 26 00 64 38 26 00 64 39 26 00 64 3a 26 00 64 3b 26 00 64 3c 22 04',
+    'aa 50 00 01 30 f5 10 0d 01 02 26 00 64 3d 26 00 64 3e 26 00 64 3f 26 00 64 40 26 00 64 41 26 00 64 42 26 00 64 43 26 00 64 44 26 00 64 45 0e 01 64 46 00 00 31 47 00 00 64 48 26 00 64 49 26 00 64 4a 26 00 64 4b 26 00 64 4c 26 00 64 4d 26 00 64 4e 26 00 64 4f 26 00 64 50 26 00 64 51 26 00 64 52 26 00 64 53 26 00 64 54 26 00 64 55 26 00 64 56 26 00 64 57 26 00 64 58 26 00 64 59 26 00 64 5a 26 00 64 5b 26 00 64 5c 26 00 64 5d 26 00 64 5e 26 00 64 5f 26 00 64 60 26 00 64 61 26 00 64 62 26 00 64 63 26 00 64 64 26 00 64 65 26 00 64 66 26 00 64 67 26 00 64 68 26 00 64 69 26 00 64 6a 26 00 64 6b 26 00 64 6c 26 00 64 6d 26 00 64 6e 26 00 64 6f 26 00 64 70 26 00 64 71 26 00 64 72 26 00 64 73 26 00 64 74 26 00 64 75 26 00 64 76 26 00 64 77 26 00 64 78 26 00 04',
+    'aa 50 00 00 30 42 10 0d 00 02 00 64 79 26 00 64 7a 26 00 64 7b 26 00 64 7c 26 00 64 7d 26 00 64 7e 26 00 64 7f 26 00 64 80 26 00 64 81 26 00 64 82 26 00 64 83 26 00 64 84 26 00 64 85 26 00 64 86 26 00 64 87 26 00 64 41 04',
+  ],
+  write: 'aa 00 50 00 30 68 10 0e 00 02 45 78 00 64 58 f0 00 64 59 f0 00 64 5a f0 00 64 5b f0 00 64 5c f0 00 64 5d f0 00 64 5e f0 00 64 5f f0 00 64 60 f0 00 64 61 f0 00 64 62 f0 00 64 63 f0 00 64 64 f0 00 64 65 f0 00 64 66 f0 00 64 67 f0 00 64 68 f0 00 64 69 f0 00 64 6a f0 00 64 6b f0 00 64 6c f0 00 64 6d f0 00 64 6e f0 00 64 6f f0 00 64 45 04',
+  ack: 'aa 50 00 00 30 04 10 0e 00 02 1c 04',
+  after: [
+    'aa 50 00 02 30 f5 10 0d 01 02 00 26 00 64 01 26 00 64 02 26 00 64 03 26 00 64 04 26 00 64 05 26 00 64 06 26 00 64 07 26 00 64 08 26 00 64 09 26 00 64 0a 26 00 64 0b 26 00 64 0c 26 00 64 0d 26 00 64 0e 26 00 64 0f 26 00 64 10 26 00 64 11 26 00 64 12 26 00 64 13 26 00 64 14 26 00 64 15 26 00 64 16 26 00 64 17 26 00 64 18 26 00 64 19 26 00 64 1a 26 00 64 1b 26 00 64 1c 26 00 64 1d 26 00 64 1e 26 00 64 1f 26 00 64 20 26 00 64 21 26 00 64 22 26 00 64 23 26 00 64 24 26 00 64 25 26 00 64 26 26 00 64 27 26 00 64 28 26 00 64 29 26 00 64 2a 26 00 64 2b 26 00 64 2c 26 00 64 2d 26 00 64 2e 26 00 64 2f 26 00 64 30 26 00 64 31 26 00 64 32 26 00 64 33 26 00 64 34 26 00 64 35 26 00 64 36 26 00 64 37 26 00 64 38 26 00 64 39 26 00 64 3a 26 00 64 3b 26 00 64 3c 22 04',
+    'aa 50 00 01 30 f5 10 0d 01 02 26 00 64 3d 26 00 64 3e 26 00 64 3f 26 00 64 40 26 00 64 41 26 00 64 42 26 00 64 43 26 00 64 44 26 00 64 45 78 00 64 46 00 00 31 47 00 00 64 48 26 00 64 49 26 00 64 4a 26 00 64 4b 26 00 64 4c 26 00 64 4d 26 00 64 4e 26 00 64 4f 26 00 64 50 26 00 64 51 26 00 64 52 26 00 64 53 26 00 64 54 26 00 64 55 26 00 64 56 26 00 64 57 26 00 64 58 f0 00 64 59 f0 00 64 5a f0 00 64 5b f0 00 64 5c f0 00 64 5d f0 00 64 5e f0 00 64 5f f0 00 64 60 f0 00 64 61 f0 00 64 62 f0 00 64 63 f0 00 64 64 f0 00 64 65 f0 00 64 66 f0 00 64 67 f0 00 64 68 f0 00 64 69 f0 00 64 6a f0 00 64 6b f0 00 64 6c f0 00 64 6d f0 00 64 6e f0 00 64 6f f0 00 64 70 26 00 64 71 26 00 64 72 26 00 64 73 26 00 64 74 26 00 64 75 26 00 64 76 26 00 64 77 26 00 64 78 26 77 04',
+    'aa 50 00 00 30 42 10 0d 00 02 00 64 79 26 00 64 7a 26 00 64 7b 26 00 64 7c 26 00 64 7d 26 00 64 7e 26 00 64 7f 26 00 64 80 26 00 64 81 26 00 64 82 26 00 64 83 26 00 64 84 26 00 64 85 26 00 64 86 26 00 64 87 26 00 64 41 04',
+  ],
+};
+
+/** Flux de la carte LED réassemblé à partir des paquets K>H d'une lecture 0x100D. */
+function ledMapStream(hexFrames, mapIndex) {
+  const packets = hexFrames.map((x) => decodeFrame(fromHex(x)));
+  for (const f of packets) assert.equal(f.cmd, 0x100d);
+  const j = joinPackets(packets.map((f) => ({ id: f.id, status: f.status, data: f.data })), mapIndex);
+  assert.deepEqual(j.problems, []);
+  return j.stream;
+}
+
+test('flash réel depuis l’onglet LED (19:51) : LED 0x45 → #00FF00, barre 1 → #0000FF, trame et relecture identiques', () => {
+  const ref = C.reads.at(-1);
+  const ledStream = (p, i) => toHex(p.streams().ledMaps.find((m) => m.index === i).stream);
+  // Le clavier est parti de l'état laissé par la capture des couleurs (fixture `couleurs`, lecture finale).
+  assert.equal(toHex(ledMapStream(REAL_LED_FLASH.before, 2)), ledStream(ref, 2));
+  let t = applyLedColor(ref, ref, 2, [0x45], '#00FF00');
+  t = applyLedColor(ref, t, 2, LED_BARS[0].indices, '#0000FF');
+  const plan = diffToWritePlan(ref, t);
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].data.length, 1 + 25 * 4);
+  assert.deepEqual(frames(plan, ref), [REAL_LED_FLASH.write]);
+  assertAllowed(decodeFrame(fromHex(REAL_LED_FLASH.write)), { writeEnabled: true, moduleConfigTypes: moduleConfigTypes(ref) });
+  assert.equal(toHex(encodeFrame({ src: 0x50, dst: 0x00, id: 0, type: 0x30, cmd: 0x100e, status: 0, data: Uint8Array.of(2) })), REAL_LED_FLASH.ack);
+  // Relecture : la carte 2 du clavier est exactement la cible, les autres cartes n'ont pas bougé.
+  const reread = ledMapStream(REAL_LED_FLASH.after, 2);
+  assert.equal(toHex(reread), ledStream(t, 2));
+  const after = Profile.fromStreams({ ...ref.streams(), ledMaps: ref.streams().ledMaps.map((m) => (m.index === 2 ? { index: 2, stream: reread } : m)) });
+  assert.deepEqual(diffToWritePlan(after, t), []);
+  const shown = (i) => ledValueToHex(after.ledMap(2).records.find((r) => r.index === i).value);
+  assert.equal(shown(0x45), '#00ff00');
+  assert.deepEqual(LED_BARS[0].indices.map(shown), Array(24).fill('#0000ff'));
 });

@@ -37,10 +37,10 @@ Les adresses BLE et les identifiants d'appareils (numéros de série USB, noms) 
 | Status : 0 = final/OK, 1 = continuer ; codes d'erreur 0x11 à 0x19 | Codes de **(G)**. 0 et 1 confirmés **(C)** |
 | Détection : MEDIA ID, puis FW VERSION, repli texte `fwvchk` / `keyboard_mode_release_toggle` | Trames binaires **(C+G)**. Repli texte **(G+J)** : exécuté et journalisé (session de 12:10:45), jamais capturé |
 | Lecture du keymap : liste des couches, données de couche, enregistrements de touche | **Confirmé (C+B+G)** : les 222 TYPE (3 couches × 74 touches) concordent avec la base |
-| Codes d'action (types de « behaviour » ZMK, usages HID, modificateurs) | Largement **confirmé (C+G)**. Combo = touche HID + masque de modificateurs **(C+B+J)**. Sous-codes LED, bluetooth, out et naya : **(C)** seulement |
-| Lecture des configurations de modules et de la carte LED | Format **(C)**. Couleur = teinte + 1 octet, en partie **(H)** |
+| Codes d'action (types de « behaviour » ZMK, usages HID, modificateurs) | Largement **confirmé (C+G)**. Combo = touche HID + masque de modificateurs **(C+B+J)**. Sous-codes LED : table complète **(G)**, recoupée en partie **(C+B)** (§9.3). Sous-codes bluetooth, out et naya : **(C)** seulement |
+| Lecture des configurations de modules et de la carte LED | Format **(C)**. Couleur d'une LED = teinte (u16 LE, degrés tronqués) + saturation (0 à 100, tronquée) : **(G)**, confirmé en écriture **(C)** le 26/11. La luminosité (V) n'est jamais transmise : **(G)** seulement (§9.6) |
 | Réglages des modules Touch, Track et Tune | **Confirmé (C+J)** pour les 15 réglages : index, nom et valeur écrite (§9.5). Lien avec les identifiants `MS-n` de la base par **(G+U)**, recoupé par la base (B) sauf pour Track 0x00 et 0x01. Conversion des crans par tour en angle, avec troncature **(C+J+G)** ; interrupteurs écrits 1/0 **(C+J)**. Index 0x04 (MODE) : jamais écrit |
-| Gestes (liaisons) des modules | Format en écriture identique à celui d'une touche **(C+J)** ; 9 index de gestes confirmés en écriture ; effacer un geste écrit none (`07 00`) ; gestes à deux sens répartis sur deux index selon la règle de NayaCore **(C+G)**. Anomalies **(C+J+B)** : le maintien d'un bouton Track écrase l'appui ; le pincer à 2 doigts du Tune n'est écrit nulle part (§9.5) |
+| Gestes (liaisons) des modules | Format en écriture identique à celui d'une touche **(C+J)** ; 9 index de gestes confirmés en écriture ; effacer un geste écrit none (`07 00`) ; gestes à deux sens répartis sur deux index selon la règle de NayaCore **(C+G)**. Anomalies **(C+J+B)** : le maintien d'un bouton Track écrase l'appui ; le pincer à 2 doigts du Tune n'est écrit nulle part ; une action LED simple part en touche nulle ; un modificateur entre crochets est perdu. Causes établies par **(G)** (§9.5) |
 | **Écriture (flash) des données de couche, de config de module et de carte LED** | **Confirmé (C+J+B)** : 23 écritures capturées (15 flashs : 5 le 25/11, 10 le 26/11). Une commande par élément modifié, **différentielle** (seulement les enregistrements changés), un seul paquet `ID=00 STATUS=00`, accusé de même CMD avec `STATUS=00`, DATA = `[index]`. Format des enregistrements **identique** à la lecture. Puis relecture complète et SET ACTIVITY TIMEOUTS |
 | Écriture en plusieurs paquets (> 242 octets), écriture des listes, CLEAR ALL DATA, réponses d'erreur à une écriture | **Non capturé.** Connu par (G) seulement |
 | Délais, nombre de tentatives, association réponse/requête | **(G)**, partiellement. Plusieurs fonctions clés manquent |
@@ -362,7 +362,7 @@ Ce sont les « behaviours » ZMK de NayaCore (G : initialiseur de la table et fo
 | 0x06 | naya_integrations | 4 | p1 : `0x191` = MODULE_FORCE_CHARGING | `naya` | C+B (valeur en capture, nom par la base), G (behaviour) |
 | 0x07 | none | 0 | — | `none` / DISABLE, ou touche non définie sur la couche de base | C, G |
 | 0x08 | outputs | 4 | p1 : 1 = USB_DEVICE, 2 = BT_OUT | `out` | C+B (valeurs 1 et 2 en capture, couche 2, touches 0x30 et 0x2F ; noms par la base) |
-| 0x09 | rgb_ug | 8 | Voir ci-dessous | `LED` | C |
+| 0x09 | rgb_ug | 8 | Voir ci-dessous | `LED` | C, G |
 | 0x0A | sticky_key | | Jamais émis | | G |
 | 0x0B | sticky_layer | 4 | p1 = couche | `layer_polite_oneshot` | G |
 | 0x0C | to_layer | 4 | p1 = couche | `layer_rude_toggle` | G |
@@ -398,18 +398,31 @@ Ce sont les « behaviours » ZMK de NayaCore (G : initialiseur de la table et fo
 
 Exemple (C), touche 7 de la couche 0 : `05 01 00 c8 00 | 02 00 00 00 00 00 00 00 | 28 00 07 00 00 00 00 00`. Cela se lit : hold = MO couche 2 (« System »), tap = RETURN, 200 ms.
 
-**LED (TYPE 0x09)** : p1 = opération, p2 = argument. Valeurs relevées en capture contre la base (C+B). L'initialiseur de la table est absent du décompilé.
+**LED (TYPE 0x09)** : p1 = opération, p2 = argument. Table complète des actions LED de NayaCore (G : table lue dans le binaire). Les lignes marquées ✔ ont aussi été relevées en capture contre la base (C+B), sur des touches ou dans des valeurs combinées de modules.
 
-| p1 | Opération |
-|---|---|
-| 0x00 | LED_EFFECT_ON_OFF |
-| 0x07 | LED_BRIGHTNESS_UP |
-| 0x08 | LED_BRIGHTNESS_DOWN |
-| 0x09 | LED_SPEED_UP |
-| 0x0A | LED_SPEED_DOWN |
-| 0x0B | LED_EFFECT (effet suivant) |
-| 0x0D | Sélection d'effet : p2 = 0 SOLID, 1 BREATHE, 2 SWIRL, 3 SPEC |
-| 0x0F | Couleur. Les octets de p2 sont `[V][S][H LE16]` (H) : WHITE = 100/0/0, RED = 100/100/0, GREEN = 100/100/120, BLUE = 100/100/240 |
+| Action NayaFlow | p1 | p2 | Capt. |
+|---|---|---|---|
+| LED_EFFECT_ON_OFF | 0x00 | 0 | ✔ |
+| LED_BRIGHTNESS_UP | 0x07 | 0 | ✔ |
+| LED_BRIGHTNESS_DOWN | 0x08 | 0 | ✔ |
+| LED_SPEED_UP | 0x09 | 0 | ✔ |
+| LED_SPEED_DOWN | 0x0A | 0 | ✔ |
+| LED_EFFECT (effet suivant) | 0x0B | 0 | ✔ |
+| LED_SOLID, LED_BREATHE, LED_SWIRL, LED_SPEC (sélection d'effet) | 0x0D | 0, 1, 2, 3 | ✔ |
+| LED_COLOR_RED | 0x0F | `0x00006464` : H 0, S 100, V 100 | ✔ |
+| LED_COLOR_ORANGE | 0x0F | `0x001E6464` : H 30 | |
+| LED_COLOR_YELLOW | 0x0F | `0x003C6464` : H 60 | |
+| LED_COLOR_GREEN | 0x0F | `0x00786464` : H 120 | ✔ |
+| LED_COLOR_CYAN | 0x0F | `0x00B46464` : H 180 | |
+| LED_COLOR_BLUE | 0x0F | `0x00F06464` : H 240 | ✔ |
+| LED_COLOR_MAGENTA | 0x0F | `0x010E6464` : H 270 | |
+| LED_COLOR_PINK | 0x0F | `0x012C6464` : H 300 | |
+| LED_COLOR_WHITE | 0x0F | `0x00000064` : S 0, V 100 | ✔ |
+
+- **Couleur (p1 = 0x0F).** Les octets de p2, dans l'ordre de la trame (little-endian), sont `[V][S][H lo][H hi]` (G). WHITE, écrit `64 00 00 00`, le prouve : pour le blanc, S = 0, donc l'octet 0 est V. Cet ordre n'est pas celui de la carte LED (§9.6), qui commence par H et ne porte pas V.
+- MAGENTA vaut 270° dans la table de NayaCore, et non 300° comme on l'attendrait (G : valeur lue ; jamais capturée). PINK vaut 300°.
+- Il n'existe pas de LED_TOGGLE : le basculement est LED_EFFECT_ON_OFF (G : la chaîne est absente du binaire).
+- Les p1 0x01 à 0x06, 0x0C et 0x0E ne sont pas utilisés par NayaCore (G). (H) Par analogie avec RGB_UG de ZMK, le firmware les gère peut-être.
 
 **Codes forcés à none** : WINDOWS_OS, MAC_OS, TUNE_MODE_L/R et SCROLL_DIRECTION_L/R sont émis comme TYPE 0x07 (G).
 
@@ -459,9 +472,9 @@ Statut de cette table :
 
 Conversions :
 
-- **Crans par tour → angle (Tune 0x05).** NayaCore calcule l'angle à partir de la valeur de la base, et le tronque à l'entier (G). La capture le confirme (C+J) : 100 crans donnent `03` (360 / 100 = 3,6 ; un arrondi au plus proche donnerait 4) ; 25 crans donnent `0e` = 14 (14,4) ; 36 crans donnent 10. L'aller-retour n'est pas exact : pour relire, crans ≈ 360 / angle. L'interface prévient d'ailleurs que la valeur peut être arrondie (U).
-- **Interrupteurs** (index 0x03 et Tune 0x07). Ils sont stockés en base sous forme de chaîne « on » ou « off » (B, U) et écrits 1 ou 0 (C+J : « off » écrit `00`, « on » écrit `01`).
-- **Curseurs.** Ils sont stockés en base sous forme de chaîne décimale (B), et la valeur part telle quelle (C).
+- **Crans par tour → angle (Tune 0x05).** NayaCore calcule l'angle à partir de la valeur de la base, et le tronque à l'entier (G). La capture le confirme (C+J) : 100 crans donnent `03` (360 / 100 = 3,6 ; un arrondi au plus proche donnerait 4) ; 25 crans donnent `0e` = 14 (14,4) ; 36 crans donnent 10. L'aller-retour n'est pas exact : pour relire, crans ≈ 360 / angle. L'interface prévient d'ailleurs que la valeur peut être arrondie (U). NayaCore n'applique **aucune borne** au nombre de crans (G) : seules les bornes de l'interface (5 à 170, U) le limitent. Une valeur 0 en base donnerait une division par zéro, dont l'octet bas converti vaut 0x00 (G, cas théorique).
+- **Interrupteurs** (index 0x03 et Tune 0x07). Ils sont stockés en base sous forme de chaîne « on » ou « off » (B, U) et écrits 1 ou 0 (C+J : « off » écrit `00`, « on » écrit `01`). Seule la chaîne exacte « on » donne 1 ; toute autre valeur, y compris « On », donne 0 (G).
+- **Curseurs.** Ils sont stockés en base sous forme de chaîne décimale (B), et la valeur part telle quelle (C). Une chaîne non numérique vaut 0 (G).
 - **Seuls les réglages présents dans `module_settings` entrent dans le profil** (J+B). Le journal ne liste que ceux qui ont une ligne en base ; un réglage jamais touché dans NayaFlow n'a pas de ligne, et n'est jamais écrit. Ainsi, aucun réglage Track n'apparaît dans le journal avant la création des lignes Track, juste avant le flash de 11:13:44.
 - **NayaCore n'écrit jamais l'index 0x04 (MODE)** (C+J) : aucun identifiant `MS-n` n'y mène (G), et il n'apparaît dans aucune écriture.
 - **Bornes.** Celles du tableau sont celles de l'interface (U). Les bornes du firmware ne sont pas connues.
@@ -491,7 +504,10 @@ Une liaison de module s'écrit exactement comme celle d'une touche (C+J) : affec
 
 - **Effacer un geste écrit none (`07 00`)** (C+J), et non `00 00` ni trans : c'est vrai aussi pour un emplacement qui valait déjà `07 00` à l'origine (Touch 0x11 et 0x12, Tune 0x15 au retour). Un emplacement à `07 00` accepte une nouvelle liaison.
 - **Gestes à deux sens.** Un geste combiné « A − B » occupe deux index : la 1re action va à l'index bas de la paire que NayaCore associe au geste, la 2e à l'index haut (G). L'écriture le confirme (C) : pour le vertical 2 doigts du Tune (paire 0x10/0x11), SCROLL_UP, 1re action, est écrit en 0x11 et SCROLL_DOWN en 0x10. Les noms du journal (UP_2 en 0x10) ne suivent donc pas le sens de l'action.
-- **Maintien d'un bouton Track : écrasement** (C+J+B). Affecter F15 au « hold » du bouton 1 écrit F15 en 0x0B, l'emplacement BUTTON_1, à la place de l'appui (M1, `0b 0f 08 03 00 00 00 01 00 00 00`), que le journal remplace aussi. Le flux ne représente pas les sous-emplacements des boutons (maintien, double appui, appui-maintien) : NayaCore réduit le geste à son emplacement. (H) Défaut de NayaCore ou de NayaFlow ; la cause n'est pas établie.
+  (G) Pour une paire, NayaCore découpe `action_code` sur « - » : 2 segments « A - B » donnent deux touches combo, crochets retirés ; 3 segments « TYPE - A - B », un type commun, pris dans le 1er segment avec sa casse ; 4 segments « TA - TB - A - B », un type par action. Avec 1 segment, ou 5 et plus, rien n'est écrit et rien n'est journalisé.
+- **Colonnes `invert`, `direction`, `threshold` et `mode` de `module_bindings`** (G, jamais capturé). NayaCore les sélectionne, mais ne lit par leur nom que `behavior`, `action_code`, `invert` et `action_type`. **`direction`, `threshold` et `mode` n'ont aucun effet** sur les octets écrits. **`invert` ≠ 0 échange les deux actions d'un geste à deux sens** : la 1re va à l'index haut, la 2e à l'index bas. Il est sans effet sur un geste à emplacement simple et sur les boutons du Track.
+- **Maintien d'un bouton Track : écrasement** (C+J+B). Affecter F15 au « hold » du bouton 1 écrit F15 en 0x0B, l'emplacement BUTTON_1, à la place de l'appui (M1, `0b 0f 08 03 00 00 00 01 00 00 00`), que le journal remplace aussi.
+  Cause (G) : NayaCore associe bien un sous-emplacement à chaque geste de bouton (appui 0x000B, maintien 0x010B, double appui 0x020B, appui-maintien 0x030B ; de même pour les boutons 2 à 4, en 0x0C à 0x0E), mais ne le sérialise pas. **L'appui, le maintien, le double appui et l'appui-maintien du bouton n tombent tous sur le même index, 0x0B + (n − 1)**, et chaque liaison lue remplace la précédente : un emplacement ne porte qu'une action. Les lignes de `module_bindings` sont lues sans tri (G) ; leur ordre est en pratique celui de l'insertion (H), d'où le maintien, créé après l'appui, qui l'emporte. NayaCore n'écrit jamais de hold_tap (0x03) dans une config de module (G). (H) Un outil tiers pourrait essayer un hold_tap au format des couches (`0b 03 15 …`) dans l'emplacement d'un bouton, sans garantie que le firmware l'accepte. Le double appui n'a aucun encodage connu. NayaCore refuse le double appui sur Touch et Tune (G : « Encountered unsupported double tap behaviour … »), pas sur Track.
 - **Valeurs combinées : catalogue de NayaFlow** (frontendType « value » de `flow-bg-server.exe` ; C pour les valeurs écrites en capture). L'actionCode est « 1re − 2e » ; la 1re action va à l'index bas du geste (règle ci-dessus) :
 
   | actionId | 1re action | 2e action | Écrit en capture (C) |
@@ -508,9 +524,11 @@ Une liaison de module s'écrit exactement comme celle d'une touche (C+J) : affec
   | V_LED_SPEED | LED_SPEED_UP `09 08 09 00 00 00 00 00 00 00` | LED_SPEED_DOWN `09 08 0a 00 00 00 00 00 00 00` | Tune pincer/écarter |
 
   Une valeur combinée LED s'écrit en rgb_ug (TYPE 0x09), comme une touche LED dans une couche (C, `strace-led.txt`). Les pincer/écarter à 2 doigts du Touch (paire 0x11/0x12) et du Tune (paire 0x14/0x15) acceptent une valeur combinée (C, `strace-gestes2.txt`).
-- **Pincer à 2 doigts du Tune (0x14) : seulement en valeur combinée** (C+J+G). Affecté seul (F16), le pincer n'est écrit nulle part : seul l'écarter l'est, en 0x15 (capture des gestes). NayaCore associe au pincer seul la même valeur qu'au geste combiné « pincer et écarter » (`pinch&spread:tune:2_fingers` = 0x1514), et non un emplacement simple comme pour l'écarter (G) ; en capture, cette valeur seule ne produit aucune écriture. En valeur combinée, en revanche, 0x14 est écrit avec 0x15 dans la même commande : V_VOLUME (`14 01 04 ea 00 0c 00`, `15 01 04 e9 00 0c 00`), puis aucune action sur les deux (`14 07 00`, `15 07 00`), puis V_LED_SPEED (C, `strace-gestes2.txt` et `strace-led.txt`). Sur le Touch, le pincer a son propre emplacement et s'écrit aussi seul, en 0x11.
-- **Modificateur entre crochets non transmis** (C+J+B). Au retour, l'appui à 4 doigts du Touch est stocké en base et journalisé « [LALT] + TAB », mais écrit `2b 00 07 00` : TAB seul, sans modificateur. Le Touch portait à l'origine `2b 00 07 08` (LGUI + TAB). (H) Les crochets marquent un modificateur maintenu, géré hors du clavier ou ignoré par NayaCore.
-- **Action LED simple dans un module** (C+B+J). Les gestes Tune 0x18 et 0x19 (UP_3, DOWN_3) portent LED_BRIGHTNESS_UP et LED_BRIGHTNESS_DOWN en base et dans le journal, mais valent `01 04 00 00 00 00` au clavier, un key_press nul. L'écriture le confirme : remettre LED_BRIGHTNESS_UP sur 0x18 écrit `18 01 04 00 00 00 00` (C, `strace-gestes2.txt`, flash 3). Sur une touche, la même action s'écrit rgb_ug (TYPE 0x09), et dans une **valeur combinée** LED aussi (V_LED_BRIGHTNESS, V_LED_SPEED, voir ci-dessus). (H) NayaCore n'encode pas une action LED simple (action_type « LED ») dans une config de module. Le même emplacement 0x18 accepte une touche : C_VOLUME_UP y est écrit `18 01 04 e9 00 0c 00` (C).
+- **Pincer à 2 doigts du Tune (0x14) : seulement en valeur combinée** (C+J+G). Affecté seul (F16), le pincer n'est écrit nulle part : seul l'écarter l'est, en 0x15 (capture des gestes). NayaCore associe au pincer seul (`pinch:tune:2_fingers`) la même valeur qu'au geste combiné « pincer et écarter » (`pinch&spread:tune:2_fingers` = 0x1514), et non un emplacement simple comme pour l'écarter (G : valeur lue). Ce serait une coquille pour 0x1414 : le Touch a `pinch` = 0x1111 et `spread` = 0x1212, le Tune `spread` = 0x1515 (H, très probable). Les deux octets de 0x1514 diffèrent : le geste est donc traité comme une paire, et une touche seule (F16, un seul segment) n'y produit rien, sans message (G). C'est ce que montre la capture. Un outil tiers peut écrire une liaison simple directement en 0x14 (H : cet index accepte une liaison en valeur combinée, C). En valeur combinée, en revanche, 0x14 est écrit avec 0x15 dans la même commande : V_VOLUME (`14 01 04 ea 00 0c 00`, `15 01 04 e9 00 0c 00`), puis aucune action sur les deux (`14 07 00`, `15 07 00`), puis V_LED_SPEED (C, `strace-gestes2.txt` et `strace-led.txt`). Sur le Touch, le pincer a son propre emplacement et s'écrit aussi seul, en 0x11.
+- **Modificateur entre crochets non transmis** (C+J+B). Au retour, l'appui à 4 doigts du Touch est stocké en base et journalisé « [LALT] + TAB », mais écrit `2b 00 07 00` : TAB seul, sans modificateur. Le Touch portait à l'origine `2b 00 07 08` (LGUI + TAB). Cause (G) : sur un emplacement simple, NayaCore découpe le code sur « + » et cherche chaque modificateur dans sa table, dont les clés sont `LALT`, `LCTRL`… sans crochets. « [LALT] » n'y est pas trouvé et compte pour 0 : le modificateur est perdu. Seul le traitement des gestes à deux sens retire les crochets.
+- **Action LED simple dans un module** (C+B+J). Les gestes Tune 0x18 et 0x19 (UP_3, DOWN_3) portent LED_BRIGHTNESS_UP et LED_BRIGHTNESS_DOWN en base et dans le journal, mais valent `01 04 00 00 00 00` au clavier, un key_press nul. L'écriture le confirme : remettre LED_BRIGHTNESS_UP sur 0x18 écrit `18 01 04 00 00 00 00` (C, `strace-gestes2.txt`, flash 3). Sur une touche, la même action s'écrit rgb_ug (TYPE 0x09), et dans une **valeur combinée** LED aussi (V_LED_BRIGHTNESS, V_LED_SPEED, voir ci-dessus). Le même emplacement 0x18 accepte une touche : C_VOLUME_UP y est écrit `18 01 04 e9 00 0c 00` (C).
+  Cause (G) : **un défaut de casse dans NayaCore.** Pour les configs de modules (et pour elles seules), NayaCore passe `action_type` en minuscules avant de le chercher dans sa table des types, qui tient compte de la casse et dont la clé est `LED` (et `Value` pour les valeurs). « led » n'y figure pas, et un type inconnu vaut `key`. Le nom « LED_BRIGHTNESS_UP » n'existe pas dans la table des touches HID : p1 = 0, d'où `01 04 00 00 00 00`. Les couches ne passent pas par les minuscules (une touche LED s'écrit rgb_ug), et les valeurs combinées tirent leur type du 1er segment de `action_code`, casse conservée : les deux fonctionnent. (H) `Value` subirait le même sort sur un geste à emplacement simple, si l'interface le permet.
+  **Encodage correct** pour un outil tiers : rgb_ug, `[index] 09 08 [p1 u32 LE] [p2 u32 LE]`, avec p1 et p2 de §9.3. Par exemple, LED_BRIGHTNESS_UP sur Tune 0x18 : `18 09 08 07 00 00 00 00 00 00 00`. C'est le format des valeurs combinées LED, que le firmware accepte déjà dans une config de module (C). L'effet au clavier d'une action LED simple ainsi écrite n'a pas été testé (H, forte).
 
 La signification de chaque index dépend du type de module. Le journal (J) en nomme une partie, ceux qui portent une liaison dans le profil (y compris ceux affectés pendant les captures du 26/11) :
 
@@ -525,7 +543,37 @@ Les autres index ne sont pas nommés par le journal. Sur Track, les index 0x10 �
 Flux d'enregistrements fixes de 4 octets : `[index de LED][3 octets]`. Les index vont de 0 à 0x87 (136 LED, G).
 
 - **Index de LED = `keys.position_id`** pour les touches (C+B : changer la couleur des touches 16 et 30 de la couche 2 écrit les LED 0x10 et 0x1E, §10.5).
-- **Couleur** (C+B) : `#FFA500` (orange, teinte 38,8°) donne `26 00 64` ; `#ff0000` (rouge, teinte 0°) donne `00 00 64`. Ce n'est donc pas du RGB. La lecture la plus probable (H) : **teinte en degrés, u16 little-endian, tronquée** (38,8 → 38), puis un octet à 100. Les deux couleurs observées ont S = V = 100 % : elles ne permettent de dire ni si l'octet 2 est bien l'octet fort de la teinte, ni si l'octet 3 est la saturation ou la luminosité. Il faudrait une couleur de teinte > 255° avec S ≠ V.
+- **LED 0x58 à 0x87** (G). Les `position_id` 88 (0x58) et 89 (0x59) ne sont pas des touches. NayaCore recopie la couleur de la position 88 sur les 24 LED 0x58 à 0x6F, et celle de la position 89 sur les 24 LED 0x70 à 0x87. (H) Ce sont deux barres lumineuses. Seules les positions < 0x4A ont en plus une entrée de keymap (§9.2).
+
+**Couleur : `[index de LED][H lo][H hi][S]`** (C+G).
+
+| Octets | Contenu | Source |
+|---|---|---|
+| 1-2 | **H** : teinte HSV en degrés (0 à 359), u16 little-endian, **tronquée** vers zéro | C+G |
+| 3 | **S** : saturation HSV, de 0 à 100, **tronquée**. Ce n'est pas la luminosité | C+G |
+| — | **V** (luminosité) : **jamais transmise**. NayaCore la calcule implicitement, puis la jette | G |
+
+NayaCore convertit la couleur `#RRGGBB` de la base (`keys.color_hex`) en HSV standard, garde H et S, et tronque les deux (G). Cas particuliers (G) :
+
+| Couleur en base | Octets | Remarque |
+|---|---|---|
+| Noir, blanc, tout gris (`#000000`, `#ffffff`, `#808080`…) | `00 00 00` | Indiscernables. Le rendu réel au clavier n'est pas connu (H) |
+| `#800000` (rouge sombre) | `00 00 64` | Comme `#ff0000` : V est perdu (G ; non capturé, le sélecteur de couleurs de NayaFlow ne permettait pas de le saisir) |
+| Vide, NULL ou hexadécimal invalide | `00 00 64` | Rouge, avec « Invalid hex color code » au journal |
+| `#xxxxxx`, sans tenir compte de la casse | `00 00 96` | Valeur sentinelle, S = 150. (H) « pas de couleur » ou « défaut » ; son sens côté firmware n'est pas connu |
+| `#RGB` court ou `#AARRGGBB` | faux | Lu comme un entier : les octets sont décalés. Seul `#RRGGBB` est correct |
+
+Deux couleurs différentes peuvent donc donner les mêmes octets : `#4080C0` et `#336699` donnent toutes deux `d2 00 42` (210°, 66 ; G). NayaCore ne reconvertit jamais la carte LED en couleur : la base reste la source (G). Pour un outil tiers, la relecture d'une LED donne au mieux **HSV(H, S, 100 %)**.
+
+**Écriture (WRITE LED MAP DATA, 0x100E)** (C) : DATA = `[n° de carte]` puis `([n° de LED][H lo][H hi][S])*`, les LED modifiées seulement (§10.4). L'accusé a pour DATA `[n° de carte]`. Capture des couleurs (26/11, `analysis/strace-couleurs.txt`, flash de 18:19:52, §10.1), carte de la couche 2 :
+
+| LED | Couleur en base | Octets écrits | Ce que cela établit |
+|---|---|---|---|
+| 0x45 | `#8000FF` | `0e 01 64` | H = 270 = 0x010E : u16 little-endian, octet fort à 1 |
+| 0x46 | `#FF8080` | `00 00 31` | Octet 3 = S = 49 (49,8 tronqué ; un arrondi donnerait 50, et V vaudrait 100 = 0x64) |
+| 0x47 | `#FF0000` | `00 00 64` | Rouge pur : H = 0, S = 100 |
+
+DATA complète : `02 45 0e 01 64 46 00 00 31 47 00 00 64` ; accusé : DATA `02`. La relecture qui suit renvoie ces octets. Couleurs plus anciennes (C+B) : `#FFA500` (orange, 38,8°, S = 100) donne `26 00 64`.
 
 ## 10. Écriture (« flash »)
 
@@ -602,6 +650,12 @@ Puis, depuis naya-create-web (15:07, relecture identique) : config 1 `19 01 04 2
 |---|---|---|
 | L1 | Config 1 : `11 09 08 08 00 00 00 00 00 00 00`, `12 09 08 07 00 00 00 00 00 00 00`, `19 01 04 2b 00 07 00` ; config 2 : `01 01 01 0a`, `09 0f 08 01 00 00 00 01 00 00 00`, `0a 0f 08 01 00 00 00 ff ff ff ff` ; config 3 : `14 09 08 09 00 00 00 00 00 00 00`, `15 09 08 0a 00 00 00 00 00 00 00` | Touch pincer/écarter → V_LED_BRIGHTNESS ; Tune pincer/écarter → V_LED_SPEED. NayaCore réécrit aussi, depuis sa base, Touch 0x19 (TAB), Track 0x01 = 10 et la rotation du Track (V_MOUSE_VERTICAL) que naya-create-web avait changés |
 
+**Flash des couleurs (26/11, `analysis/strace-couleurs.txt`, 18:19:52).** 1 flash, 3 écritures, chacune en un seul paquet et accusée ; la relecture qui suit est identique à l'état écrit :
+
+| Flash | Écritures capturées (C) | Modification dans NayaFlow |
+|---|---|---|
+| C1 | Config 2 : `09 0f 08 01 00 00 00 01 00 00 00`, `0a 0f 08 01 00 00 00 ff ff ff ff` ; config 3 : `14 09 08 09 00 00 00 00 00 00 00`, `15 09 08 0a 00 00 00 00 00 00 00` ; carte LED 2 : `45 0e 01 64`, `46 00 00 31`, `47 00 00 64` | Couleurs des LED 0x45, 0x46 et 0x47 de la couche 2 : `#8000FF`, `#FF8080`, `#FF0000` (§9.6). NayaCore réécrit aussi les configs 2 et 3 depuis sa base : rotation du Track (V_MOUSE_VERTICAL), pincer/écarter du Tune (V_LED_SPEED) |
+
 ### 10.2 Séquence d'un flash (C, J)
 
 1. NayaFlow envoie la commande `update_keymap` à NayaCore (J). NayaCore relit le profil dans la base (environ 180 ms), puis le compare au profil lu sur le clavier et gardé en cache. **Aucune lecture du clavier ne précède l'écriture** (C) : sur le port du Left, la première trame émise, 340 à 840 ms après la commande selon le flash, est déjà une écriture (vérifié pour les 15 flashs). Un flash suppose donc un profil lu auparavant, au démarrage de la session ou au flash précédent (G : « Keymap profile missing or not read; cannot flash keymap to board. »).
@@ -649,6 +703,7 @@ Exemple complet, flash 4 (C) :
 
 - L'index est celui de la couche (0x1004, 0x100E) ou de la config (0x100C), comme en lecture.
 - La plus grande écriture observée a un LEN de 39 (36 octets de DATA : config 3 au flash M6), loin de la limite de 242 octets.
+- Depuis naya-create-web (C, 26 et 28/11/2026) : une WRITE LED MAP DATA de LEN 0x68 (101 octets de DATA, 25 LED) le 26/11 à 19:51, puis une couche entière (136 LED) envoyée en **3 commandes 0x100E successives et indépendantes** de 60, 60 et 16 LED (LEN 0xF4, 0xF4, 0x44), chacune en un seul paquet (ID 0) et accusée `[carte]`, le 28/11. Le clavier les a toutes appliquées (constaté au clavier ; journal non conservé). Ce n'est pas une écriture en plusieurs paquets au sens du §2, qui reste non observée.
 - L'accusé ne contient aucune autre donnée : la vérification passe par la relecture de l'étape 7.
 
 ### 10.4 Contenu : écriture différentielle, même format qu'en lecture (C, J)
@@ -670,8 +725,8 @@ Les modifications de touches et de couleurs portent toutes sur la couche 2, « S
 | Touche 16 : combo LSHIFT + LCTRL + K | WRITE LAYER DATA | `10 01 04 0e 00 07 03` | TYPE 0x01 key_press : usage 0x000E (K), page 0x07, modificateurs 0x03 = LCTRL + LSHIFT |
 | Touche 30 : M2 (état intermédiaire, J) | WRITE LAYER DATA | `1e 0f 08 03 00 00 00 02 00 00 00` | TYPE 0x0F mouse : p1 = 3 (boutons), p2 = 2 (M2) |
 | Touche 30 : liaison supprimée | WRITE LAYER DATA | `1e 0e 00` | TYPE 0x0E trans |
-| Couleur des touches 30 puis 16 : `#ff0000` | WRITE LED MAP DATA | `1e 00 00 64`, `10 00 00 64` | LED = `position_id`. Teinte 0, puis 100 |
-| Couleur d'origine `#FFA500` (retour) | WRITE LED MAP DATA | `10 26 00 64 1e 26 00 64` | Teinte 38, puis 100 (§9.6) |
+| Couleur des touches 30 puis 16 : `#ff0000` | WRITE LED MAP DATA | `1e 00 00 64`, `10 00 00 64` | LED = `position_id`. Teinte 0, puis saturation 100 |
+| Couleur d'origine `#FFA500` (retour) | WRITE LED MAP DATA | `10 26 00 64 1e 26 00 64` | Teinte 38, puis saturation 100 (§9.6) |
 | Touch MS-2 : 30 → 35 | WRITE MODULE CONFIG DATA, config 1 | `01 01 01 23` | Réglage 0x01 (SCROLL_SPEED), TYPE 0x01, LEN 1, valeur 35 (`1e` = 30 au retour) |
 | Touch MS-3 : 1 → 37 ; MS-4 : 20 → 43 | WRITE MODULE CONFIG DATA, config 1 | `00 01 01 25`, `02 01 01 2b` | Réglages 0x00 (POINTER_SPEED) et 0x02 (POINTER_ACCELERATION), valeurs telles quelles |
 | Touch MS-5 : « on » → « off », puis « on » au retour | WRITE MODULE CONFIG DATA, config 1 | `03 01 01 00`, puis `03 01 01 01` | Réglage 0x03 (POINTER_ACCELERATION_TOGGLE) : « off » = 0, « on » = 1 |
@@ -757,7 +812,7 @@ Ces points n'ont jamais été capturés.
 
 ## 12. Zones d'ombre et captures à faire
 
-Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse du clavier, écriture différentielle et format du flux écrit, correspondance de MS-2, nature de la couleur (pas du RGB (C+B) ; teinte (H)), SET ACTIVITY TIMEOUTS. Levées par la capture des modules du 26/11 : index, noms et encodage des 15 réglages de modules, conversion des crans par tour (troncature), encodage des interrupteurs, format d'un geste de module (§9.5). Levés par la capture des gestes du 26/11 : index de neuf gestes en écriture, effacement d'un geste (none), répartition d'un geste à deux sens (§9.5). Levés par les captures `strace-gestes2.txt` et `strace-led.txt` du 26/11 : catalogue des valeurs combinées (souris, touches, LED en rgb_ug), écriture du pincer Tune 0x14 (seulement en valeur combinée, avec 0x15), action LED simple écrite en touche nulle (§9.5).
+Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse du clavier, écriture différentielle et format du flux écrit, correspondance de MS-2, nature de la couleur (pas du RGB (C+B) ; teinte (H)), SET ACTIVITY TIMEOUTS. Levées par la capture des modules du 26/11 : index, noms et encodage des 15 réglages de modules, conversion des crans par tour (troncature), encodage des interrupteurs, format d'un geste de module (§9.5). Levés par la capture des gestes du 26/11 : index de neuf gestes en écriture, effacement d'un geste (none), répartition d'un geste à deux sens (§9.5). Levés par les captures `strace-gestes2.txt` et `strace-led.txt` du 26/11 : catalogue des valeurs combinées (souris, touches, LED en rgb_ug), écriture du pincer Tune 0x14 (seulement en valeur combinée, avec 0x15), action LED simple écrite en touche nulle (§9.5). Levés par la capture des couleurs du 26/11 : teinte sur 16 bits et octet 3 = saturation dans la carte LED (§9.6).
 
 1. **Écriture en plusieurs paquets** : jamais observée, puisque toutes les écritures capturées tiennent en un paquet. Restent inconnus le STATUS des paquets non finaux, l'accusé intermédiaire (0x01 ?) et la façon dont un enregistrement coupé entre deux paquets est recollé. À faire : un flash qui modifie assez de touches d'une même couche pour dépasser 242 octets, par exemple une trentaine de hold-tap.
 2. **Écriture des listes** (WRITE LAYER LIST, WRITE MODULE CONFIG LIST) : jamais observée. À faire : ajouter ou supprimer une couche, ou une config de module, puis capturer.
@@ -767,16 +822,16 @@ Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse
 6. **Configs de modules.** Les réglages sont levés : les 15 réglages Touch, Track et Tune sont reliés à leur index (C+J) et à leur identifiant `MS-n` (G+U), conversion des crans comprise (§9.5). Pour Track 0x00 et 0x01, il restait à confirmer quel libellé a reçu 41 et lequel 19. La saisie n'a pas pu être confirmée, mais l'index 0x00 a été vérifié au toucher (pointeur) le 26/11/2026. Restent ouverts :
    - le rôle de l'index 0x04 (MODE), qu'aucun réglage de NayaFlow n'alimente et que NayaCore n'écrit jamais ;
    - les index Track 0x10 à 0x13, qui portent des liaisons de défilement au clavier mais qu'aucun geste de NayaFlow n'atteint ;
-   - les sous-emplacements des boutons Track (maintien, double appui, appui-maintien) : le maintien écrase l'appui dans l'emplacement du bouton, et le format d'un vrai sous-emplacement reste inconnu ;
+   - les sous-emplacements des boutons Track (maintien, double appui, appui-maintien) : NayaCore les ramène tous au même emplacement (G, §9.5). Reste à savoir si le firmware accepte un hold_tap dans l'emplacement d'un bouton (H), et le double appui n'a aucun encodage connu ;
    - les emplacements des gestes masqués dans l'interface (double appui, pincer et écarter à 3 et 4 doigts du Touch, etc.) et les index que le journal ne nomme pas ;
-   - l'effet au clavier de l'action LED simple dans un module, écrite (confirmé) sous forme de key_press nul, et le modificateur entre crochets (« [LALT] »), non transmis ;
-   - l'effet des colonnes `invert`, `direction`, `threshold` et `mode` de `module_bindings`, lues par NayaCore (G) mais toujours à leur valeur par défaut en base ;
+   - l'action LED simple dans un module et le modificateur entre crochets (« [LALT] ») : causes établies (G, §9.5). Reste à vérifier au clavier qu'une action LED simple écrite en rgb_ug (`18 09 08 07 00 00 00 00 00 00 00`) fonctionne (H, forte) ;
+   - les colonnes `invert`, `direction`, `threshold` et `mode` de `module_bindings` : seul `invert` a un effet, l'échange des deux actions d'une paire (G, §9.5). À confirmer par capture : `invert = 1` sur le vertical 2 doigts du Tune devrait écrire SCROLL_UP en 0x10 ;
    - les bornes du firmware : seules celles de l'interface sont connues (U).
-7. **Carte LED** : rôle exact des 3 octets. À faire : capturer une couleur de teinte > 255° avec S ≠ V, par exemple `#8040c0`, pour confirmer la teinte sur 16 bits et trancher entre saturation et luminosité pour l'octet 3.
+7. **Carte LED** : le format est levé (§9.6) : teinte u16 LE et saturation, confirmées en écriture (C). Restent ouverts : l'abandon de V, connu par (G) seulement (à faire : capturer `#800000`, attendu `00 00 64`, saisi hors du sélecteur de NayaFlow) ; le rendu au clavier des gris (`00 00 00`) et de la sentinelle `00 00 96` (H) ; le rôle des LED 0x58 à 0x87 (H : deux barres lumineuses).
 8. **Délais d'activité** : laquelle des 3 valeurs de SET ACTIVITY TIMEOUTS est le délai « idle », laquelle le délai « sleep », et le sens de la troisième. À faire : modifier ces réglages dans NayaFlow, puis capturer.
 9. **Macros** (0x1005 à 0x1008) : jamais vues, ni en lecture ni en écriture. Aucune macro n'a été créée pendant les tests. NayaCore n'émet pas le TYPE 0x02 dans les touches : le support est peut-être incomplet.
 10. **Second jeu d'emplacements (0x52 à 0x9B)** : définir un double-tap et capturer.
-11. **Sous-codes bluetooth, LED, out et naya** : seuls ceux présents dans le keymap actuel sont connus (C). Les tables complètes ne sont pas dans le décompilé exporté.
+11. **Sous-codes bluetooth, out et naya** : seuls ceux présents dans le keymap actuel sont connus (C). Leurs tables complètes ne sont pas dans le décompilé exporté. La table LED, elle, est connue (G, §9.3) ; restent les p1 LED que NayaCore n'utilise pas (0x01 à 0x06, 0x0C, 0x0E), à tester par écriture directe (H).
 12. **Autres écritures SYSTEM et BLE** (SET HOST OS, SET BLE NAME, SELECT BLE PROFILE…) : jamais capturées.
 13. **Détection texte** (fwvchk, keyboard_mode_release_toggle) : exécutée et journalisée le 25/11 à 12:10:45 (J), mais jamais capturée avec strace ; les réponses texte attendues ne sont donc pas connues. Elle s'est déclenchée sur un clavier laissé dans un état incohérent par un arrêt brutal de NayaCore. (H) Elle pourrait aussi servir pour un firmware ancien ou un mode particulier.
 14. **Validateur de champs** et **calcul du checksum** : absents du décompilé (le parseur se contente de lire l'octet CHK). La plage du XOR n'est donc établie que par les captures (C, 4 322 trames sur 4 322, dont les trames écrites par l'hôte).

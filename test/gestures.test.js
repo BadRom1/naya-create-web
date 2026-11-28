@@ -46,6 +46,7 @@ const G = load('gestes');
 const M = load('modules');
 const G2 = load('gestes2');
 const L = load('led');
+const C = load('couleurs');
 const frames = (plan, device) => planToFrames(plan, { moduleConfigTypes: moduleConfigTypes(device) }).map((f) => toHex(f));
 const key = (usage, page = 0x07) => ({ kind: 'key', page, usage, mods: [] });
 
@@ -167,7 +168,7 @@ test('flash réel de geste depuis la page : trames écrites, accusés et relectu
 test('ouvrir les gestes sans rien changer, sur chaque lecture des deux captures → plan vide', () => {
   let slots = 0;
   let unsupported = 0;
-  for (const read of [...M.reads, ...G.reads, ...G2.reads, ...L.reads]) {
+  for (const read of [...M.reads, ...G.reads, ...G2.reads, ...L.reads, ...C.reads]) {
     const before = configBytes(read);
     for (const cfg of [1, 2, 3]) {
       const model = gestureModel({ reference: read, target: read, configIndex: cfg });
@@ -407,7 +408,7 @@ test('éditeur d’action pour les gestes : touche, combinaison, bouton de souri
 
 test('ouvrir l’éditeur d’une moitié non représentable et appliquer sans rien changer : rien n’est écrit', () => {
   let n = 0;
-  for (const read of [...M.reads, ...G.reads, ...G2.reads, ...L.reads]) {
+  for (const read of [...M.reads, ...G.reads, ...G2.reads, ...L.reads, ...C.reads]) {
     for (const cfg of [1, 2, 3]) {
       for (const half of gestureModel({ reference: read, target: read, configIndex: cfg }).groups.flatMap((g) => g.gestures.flatMap((x) => x.halves))) {
         if (!half.editable) continue;
