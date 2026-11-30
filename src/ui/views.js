@@ -409,7 +409,7 @@ export function changeGroupsView(groups) {
         'section',
         { class: 'change-group', dataset: { group: g.key } },
         h('h3', {}, g.title, ' ', h('span', { class: 'change-count' }, t('changes.group.count', { count: g.count }))),
-        list(g.lines, 'plan'),
+        h('ul', { class: 'plan' }, g.lines.map((line) => h('li', {}, line))),
       ),
     ),
   );

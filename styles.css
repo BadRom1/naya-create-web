@@ -2581,3 +2581,27 @@ button.tile.wide:hover:not([aria-disabled='true']) .action-icon,
   font-size: 0.62em;
   font-weight: 700;
 }
+
+/* Double tap: marker drawn in the top right corner of a board key that has one. */
+.key .k-dt {
+  position: absolute;
+  z-index: 1;
+  top: 5%;
+  right: 5%;
+  display: flex;
+  color: var(--accent);
+  pointer-events: none;
+}
+.key .k-dt[hidden] {
+  display: none;
+}
+.key .k-dt .action-icon {
+  width: max(12px, 1.3cqw);
+  height: max(12px, 1.3cqw);
+  /* Thicker strokes: the icon is drawn very small here. */
+  stroke-width: 2.6;
+}
+.slot.disabled .slot-select {
+  opacity: 0.7;
+  cursor: not-allowed;
+}

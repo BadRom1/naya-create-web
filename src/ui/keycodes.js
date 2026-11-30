@@ -148,7 +148,9 @@ export function findKeyPositions(layerRecords, usages) {
   for (const r of layerRecords ?? []) {
     // Grid keys only (0x00-0x49): neither module slots nor the second set.
     if (r.kind !== 'key') continue;
-    const d = decodeAction(actionOf(r));
+    const read = decodeAction(actionOf(r));
+    // Double-tap wrapper: the tap action is what a press sends.
+    const d = read.behaviour === 'double_tap' && read.known ? read.params.inner : read;
     const direct = keyboardUsageOf(d);
     const tap = d.type === BEHAVIOUR.HOLD_TAP && d.known ? keyboardUsageOf(d.params.tap) : null;
     if (wanted.has(direct) || wanted.has(tap)) out.push(r.index);

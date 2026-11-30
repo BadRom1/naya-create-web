@@ -33,6 +33,12 @@
  *   `blocks = [{ cmd, index, packets: [{ id, status, data }] }]` (one entry per
  *   REMAP read).
  * - `setKey(profile, layer, keyIndex, action) → Profile` (action = `[TYPE][LEN][data]`).
+ * - Double tap (TYPE 0x10 wrapper, §9.2-9.3):
+ *   `secondSlotIndex(keyIndex)` (0x52 + k); `setKeyPair(profile, layer, keyIndex, { wire, shadow })`
+ *   replaces key k and its second-set record 0x52+k in one copy (`shadow`
+ *   omitted: unchanged); throws `RangeError` if a gate refuses an action, the
+ *   pair is inconsistent (one wrapped, the other not) or 0x52+k is missing
+ *   from the layer while needed. `doubleTapPairProblems(records, keyIndex) → msg[]`.
  * - `setModuleGesture(profile, configIndex, index, action) → Profile`: module
  *   gesture action `[TYPE][LEN][data]`; throws `RangeError` if
  *   `gestureWriteProblems` refuses it.
@@ -102,7 +108,9 @@ import {
   SECOND_SET_FIRST,
   SECOND_SET_LAST,
   serializeRecords,
+  isDoubleTapWrapper,
   writableKeyActionProblems,
+  writableSecondSlotActionProblems,
 } from '../protocol/records.js';
 
 export { MalformedStreamError };
@@ -333,6 +341,57 @@ export function setKey(profile, layer, keyIndex, action) {
   const next = profile.clone();
   const l = next.layer(layer);
   l.records = replaceRecord(l.records, keyIndex, concatBytes(keyIndex, bytes), parseLayerStream);
+  return next;
+}
+
+/** Second-set record (double tap / tap-hold) of key `keyIndex` (§9.2). */
+export function secondSlotIndex(keyIndex) {
+  return SECOND_SET_FIRST + keyIndex;
+}
+
+/**
+ * Consistency of key `keyIndex`'s pair in `records` (one layer):
+ * the wire record k is a 0x10 wrapper exactly when the second-set record
+ * 0x52+k is one (NayaCore wraps both outputs of a key with a double tap or a
+ * tap-hold, never one alone). A wrapped wire needs the 0x52+k record.
+ */
+export function doubleTapPairProblems(records, keyIndex) {
+  const wire = records.find((r) => r.index === keyIndex);
+  const shadow = records.find((r) => r.index === secondSlotIndex(keyIndex));
+  const wrapped = (r) => Boolean(r) && isDoubleTapWrapper(actionOf(r));
+  const key = hex2(keyIndex);
+  const second = hex2(secondSlotIndex(keyIndex));
+  if (wrapped(wire) && !shadow) return [msg('model.plan.doubleTapNoSecond', { key, second })];
+  if (wrapped(wire) && !wrapped(shadow)) return [msg('model.plan.doubleTapWireOnly', { key, second })];
+  if (!wrapped(wire) && wrapped(shadow)) return [msg('model.plan.doubleTapSecondOnly', { key, second })];
+  return [];
+}
+
+/**
+ * Replaces key `keyIndex` (wire record, `wire` action) and, if
+ * `shadow` is given, its second-set record 0x52+k, in a single copy (one
+ * edit, one undo step). Refuses (RangeError): index outside the keys, missing
+ * layer or record, action refused by `writableKeyActionProblems` /
+ * `writableSecondSlotActionProblems`, inconsistent pair
+ * (`doubleTapPairProblems`).
+ */
+export function setKeyPair(profile, layer, keyIndex, { wire, shadow = null }) {
+  if (!Number.isInteger(keyIndex) || keyIndex < KEY_FIRST || keyIndex > KEY_LAST) {
+    throw localizedError(RangeError, 'errors.profile.keyIndex', { index: String(keyIndex?.toString(16)) });
+  }
+  const ctx = { layer, layerIndices: profile.layerIndices };
+  const w = wire instanceof Uint8Array ? wire : Uint8Array.from(wire);
+  const problems = writableKeyActionProblems(w, ctx);
+  const s = shadow === null ? null : shadow instanceof Uint8Array ? shadow : Uint8Array.from(shadow);
+  if (s) problems.push(...writableSecondSlotActionProblems(s, ctx));
+  if (problems.length) throw localizedError(RangeError, 'errors.profile.keyRefused', { problems: joinMsgs(problems) });
+  if (!profile.layer(layer)) throw localizedError(RangeError, 'errors.profile.keyLayerMissing', { layer: String(layer) });
+  const next = profile.clone();
+  const l = next.layer(layer);
+  l.records = replaceRecord(l.records, keyIndex, concatBytes(keyIndex, w), parseLayerStream);
+  if (s) l.records = replaceRecord(l.records, secondSlotIndex(keyIndex), concatBytes(secondSlotIndex(keyIndex), s), parseLayerStream);
+  const pair = doubleTapPairProblems(l.records, keyIndex);
+  if (pair.length) throw localizedError(RangeError, 'errors.profile.keyRefused', { problems: joinMsgs(pair) });
   return next;
 }
 
@@ -682,6 +741,10 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
  *
  * v1 restrictions (nothing written relies on a hypothesis):
  * - keys 0x00-0x49 only, actions allowed by `writableKeyActionProblems`;
+ *   second-set records 0x52+k (double tap of key k) allowed by
+ *   `writableSecondSlotActionProblems`, and the pair (k, 0x52+k) of every
+ *   changed key must be consistent in the target (`doubleTapPairProblems`:
+ *   both 0x10 wrappers, or neither);
  * - module configs, according to the type read from the config list:
  *   settings (`[i] 01 01 [v]` both before and after) validated by
  *   `settingWriteProblems` (NayaFlow UI bounds, MODE never written);
@@ -723,14 +786,28 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
   const layerCmds = [];
   for (const { index } of byIndex(dev.layers)) {
     const changes = changedRecords(msg('model.plan.what.layer', { index }), dev.layer(index).records, tgt.layer(index).records, errors);
+    // Keys whose wire record (k) or double-tap record (0x52+k) changes: their pair is checked below.
+    const pairs = new Set();
     for (const { before, after } of changes) {
       const where = msg('model.plan.layerRecord', { layer: index, record: hex2(after.index) });
+      // The second set (0x52-0x9B) only takes a double tap (or its clearing).
+      if (after.kind === 'second' && before.kind === 'second' && after.index - SECOND_SET_FIRST <= KEY_LAST) {
+        const problems = writableSecondSlotActionProblems(actionOf(after), { layer: index, layerIndices });
+        for (const why of problems) errors.push(msg('model.problems.prefixed', { where, problem: why }));
+        pairs.add(after.index - SECOND_SET_FIRST);
+        continue;
+      }
       if (after.kind !== 'key' || before.kind !== 'key') {
         errors.push(msg('model.plan.notKey', { where }));
         continue;
       }
       const problems = writableKeyActionProblems(actionOf(after), { layer: index, layerIndices });
       for (const why of problems) errors.push(msg('model.problems.prefixed', { where, problem: why }));
+      pairs.add(after.index);
+    }
+    // A wrapped wire needs a wrapped second-set record, and vice versa (target state of the pair).
+    for (const k of [...pairs].sort((a, b) => a - b)) {
+      for (const why of doubleTapPairProblems(tgt.layer(index).records, k)) errors.push(msg('model.plan.layerProblem', { layer: index, problem: why }));
     }
     pushCommand(layerCmds, errors, CMD.REMAP.WRITE_LAYER_DATA, index, changes, msg('model.plan.cmd.layerData', { index }));
   }

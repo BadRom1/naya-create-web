@@ -163,6 +163,8 @@ export const ACTION_ICON_SHAPES = Object.freeze({
   'layer-toggle': [...FLAT_LAYERS, p('M5 4h12.5M15 1.5 17.5 4 15 6.5'), p('M19 9H6.5M9 6.5 6.5 9 9 11.5')],
   // Key panel buttons
   transparent: [rect(3.5, 3.5, 17, 11, 2, { 'stroke-dasharray': '2.5 3' }), p('M12 7.5v12M8.5 16l3.5 3.5 3.5-3.5')],
+  // Double tap: a tap point with two pairs of ripples, one per press.
+  'double-tap': [circle(12, 12, 2, DOT), p('M8.1 8.1a5.5 5.5 0 0 0 0 7.8M15.9 8.1a5.5 5.5 0 0 1 0 7.8'), p('M5 5a9.9 9.9 0 0 0 0 14M19 5a9.9 9.9 0 0 1 0 14')],
   'no-action': [circle(12, 12, 8), p('M6.4 17.6 17.6 6.4')],
   revert: REVERT_SHAPES,
   clear: [p('M6.5 6.5l11 11M17.5 6.5l-11 11')],
@@ -278,6 +280,8 @@ export function comboParts(page, usage, modifiers = []) {
  */
 export function actionParts(decoded) {
   if (!decoded?.known) return null;
+  // Double-tap wrapper: parts of the tap action.
+  if (decoded.behaviour === 'double_tap') return actionParts(decoded.params.inner);
   const params = decoded.params ?? {};
   switch (decoded.type) {
     case BEHAVIOUR.KEY_PRESS:
@@ -387,6 +391,7 @@ export function tileIcon(tile, { debug = false } = {}) {
  */
 export function actionIconInfo(decoded, { debug = false } = {}) {
   if (debug || !decoded?.known) return null;
+  if (decoded.behaviour === 'double_tap') return actionIconInfo(decoded.params.inner);
   switch (decoded.type) {
     case BEHAVIOUR.KEY_PRESS:
       return keyIcon(decoded.params?.page, decoded.params?.usage, decoded.params?.modifiers ?? []);
@@ -404,6 +409,7 @@ export function actionIconInfo(decoded, { debug = false } = {}) {
 
 /** Icon of a hold-tap's hold when it is a layer (MO); null otherwise, and in debug mode. */
 export function holdIconInfo(decoded, { debug = false } = {}) {
+  if (!debug && decoded?.known && decoded.behaviour === 'double_tap') return holdIconInfo(decoded.params.inner);
   if (debug || !decoded?.known || decoded.type !== BEHAVIOUR.HOLD_TAP) return null;
   const hold = decoded.params?.hold;
   return hold?.known && hold.type === BEHAVIOUR.MO ? info(LAYER_ICON, hold.params.layer) : null;

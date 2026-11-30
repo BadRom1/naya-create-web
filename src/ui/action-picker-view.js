@@ -9,7 +9,11 @@
  * Public API:
  * - `keyPickerView(props) → HTMLElement` with `props = { picker, activeSlot,
  *   layer, currentLabel, modified, locked, error, debug, onSelectSlot(slot),
- *   onClearSlot(slot), onToggleModifier(mod), onSpecial(kind), onRevert() }`.
+ *   onClearSlot(slot), onToggleModifier(mod), onSpecial(kind), onRevert() }`,
+ *   plus, optionally, `doubleTap` (« Double tap » slot, after
+ *   « Hold »: the `doubleTapOf` state, with `label` = read-only content text
+ *   and `termNote` = debug text) and `onToggleDoubleModifier(mod)`. Without
+ *   `doubleTap`, the slot is not drawn.
  * - `actionLibraryView(props) → HTMLElement` and `libraryBodyView(props)` (the
  *   body alone, re-rendered while typing the search without touching the
  *   field) with `props = { catalog, tab, query, closed: Set<'tab:group'>,
@@ -38,7 +42,19 @@ import { h } from './dom.js';
 import { usageName } from '../protocol/hid.js';
 import { EDITOR_MODIFIERS, KEY_MODIFIERS } from './editor-model.js';
 import { SPECIAL_ICONS, actionIcon, actionIconContent, comboParts, comboView, pickerSlotIcon, tileIcon } from './action-icons.js';
-import { MODIFIER_LABELS, SLOT_NAMES, comboLabel, holdAvailable, modifierStatus, searchTiles, slotView, specialStatus, tileStatus } from './action-picker-model.js';
+import {
+  MODIFIER_LABELS,
+  SLOT_NAMES,
+  comboLabel,
+  doubleModifierStatus,
+  doubleTapAvailable,
+  holdAvailable,
+  modifierStatus,
+  searchTiles,
+  slotView,
+  specialStatus,
+  tileStatus,
+} from './action-picker-model.js';
 import { t } from '../i18n/index.js';
 
 // ---------------------------------------------------------------------------
@@ -83,7 +99,7 @@ export function slotTileView({ icon, shown, empty = false, parts = null }) {
  * onClick }` or null) and `children` (chips, hint). Shared with the gesture panel
  * so both panels have the same structure.
  */
-export function slotCardView({ slotKey, id, name, active, tile, ariaDesc, titleDesc, onSelect = null, clear = null, children = null }) {
+export function slotCardView({ slotKey, id, name, active, tile, ariaDesc, titleDesc, onSelect = null, clear = null, children = null, badge = null, ariaName = name, disabled = false }) {
   // Without `onSelect` (a single slot, e.g. a gesture): same look, but not a button (no click, no aria-pressed).
   const select = onSelect
     ? h(
@@ -93,22 +109,29 @@ export function slotCardView({ slotKey, id, name, active, tile, ariaDesc, titleD
           id,
           class: 'slot-select',
           'aria-pressed': String(active),
-          'aria-label': t(active ? 'picker.view.slotAriaActive' : 'picker.view.slotAria', { name, desc: ariaDesc }),
+          'aria-label': t(active ? 'picker.view.slotAriaActive' : 'picker.view.slotAria', { name: ariaName, desc: ariaDesc }),
           title: t(active ? 'picker.view.slotTitleActive' : 'picker.view.slotTitle', { name, desc: titleDesc }),
           onclick: onSelect,
         },
-        h('span', { class: 'slot-name' }, name),
+        h('span', { class: 'slot-name' }, name, badge),
         tile,
       )
     : h(
         'div',
-        { id, class: 'slot-select static', role: 'group', 'aria-label': t('picker.view.slotAria', { name, desc: ariaDesc }), title: t('picker.view.slotAria', { name, desc: titleDesc }) },
-        h('span', { class: 'slot-name' }, name),
+        {
+          id,
+          class: 'slot-select static',
+          role: 'group',
+          'aria-disabled': disabled ? 'true' : null,
+          'aria-label': t('picker.view.slotAria', { name: ariaName, desc: ariaDesc }),
+          title: t('picker.view.slotAria', { name, desc: titleDesc }),
+        },
+        h('span', { class: 'slot-name' }, name, badge),
         tile,
       );
   return h(
     'div',
-    { class: `slot${active ? ' active' : ''}`, dataset: { slot: slotKey } },
+    { class: `slot${active ? ' active' : ''}${disabled ? ' disabled' : ''}`, dataset: { slot: slotKey } },
     h(
       'div',
       { class: 'slot-row' },
@@ -155,6 +178,62 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
             onClick: () => onClearSlot(slot),
           },
     children,
+  });
+}
+
+/**
+ * « Double tap » slot (TYPE 0x10 wrapper). Editable (`empty` or
+ * `set`): same card as « Tap », with its own modifier chips. Otherwise a
+ * static, disabled card whose tooltip and note give the reason.
+ */
+function doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot, onToggleDoubleModifier }) {
+  const name = SLOT_NAMES.double;
+  const note = debug && doubleTap.termNote ? h('p', { class: 'slot-hint debug-only mono' }, doubleTap.termNote) : null;
+  if (!doubleTapAvailable(doubleTap)) {
+    const shown = doubleTap.status === 'unsupported' || doubleTap.status === 'locked' ? doubleTap.label ?? '?' : '';
+    const desc = shown ? t('picker.view.doubleReadOnly', { label: shown, reason: doubleTap.reason }) : doubleTap.reason;
+    return slotCardView({
+      slotKey: 'double',
+      id: 'kp-slot-double',
+      name,
+      active: false,
+      disabled: true,
+      tile: slotTileView({ shown: shown || '—', empty: false }),
+      ariaDesc: desc,
+      titleDesc: desc,
+      children: [h('p', { class: 'slot-hint' }, doubleTap.reason), note],
+    });
+  }
+  const picker = doubleTap.picker ?? { supported: false, tap: null, mods: [], hold: null };
+  const view = slotView(picker, 'tap', { debug });
+  const active = activeSlot === 'double';
+  const icon = view.empty ? null : pickerSlotIcon(picker, 'tap', { debug });
+  const parts = !debug && !icon && picker.tap?.type === 'usage' && picker.mods.length ? comboParts(picker.tap.page, picker.tap.usage, picker.mods) : null;
+  const described = slotDescription(icon, picker, view.title);
+  return slotCardView({
+    slotKey: 'double',
+    id: 'kp-slot-double',
+    name,
+    active,
+    tile: slotTileView({ icon, shown: view.label, empty: view.empty, parts }),
+    ariaDesc: view.empty ? t('picker.view.slotEmpty') : described,
+    titleDesc: described,
+    onSelect: () => onSelectSlot('double'),
+    clear: view.empty
+      ? null
+      : { id: 'kp-clear-double', aria: t('picker.view.clearDoubleAria'), title: t('picker.view.clearDoubleTitle'), disabled: locked, onClick: () => onClearSlot('double') },
+    children: [
+      modifierPillsView({
+        idPrefix: 'kp-dt',
+        statusOf: (m) => doubleModifierStatus(doubleTap, m),
+        ariaLabel: t('picker.view.doubleModifiersAria'),
+        locked,
+        onToggleModifier: onToggleDoubleModifier,
+        modifiers: KEY_MODIFIERS,
+      }),
+      h('p', { class: 'slot-hint' }, view.empty ? t('picker.view.doubleHintEmpty') : t('picker.view.doubleHint')),
+      note,
+    ],
   });
 }
 
@@ -208,6 +287,8 @@ export function keyPickerView({
   onToggleModifier,
   onSpecial,
   onRevert,
+  doubleTap = null,
+  onToggleDoubleModifier = () => {},
 }) {
   const trans = specialStatus('trans', { layer });
   const common = { picker, activeSlot, currentLabel, locked, debug, onSelectSlot, onClearSlot };
@@ -230,6 +311,7 @@ export function keyPickerView({
             children: h('p', { class: 'slot-hint' }, picker.hold === null ? t('picker.view.holdHintEmpty') : t('picker.view.holdHint')),
           })
         : null,
+      doubleTap ? doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot, onToggleDoubleModifier }) : null,
     ),
     error ? h('p', { class: 'error', role: 'alert' }, error) : null,
     h(
@@ -270,6 +352,8 @@ export function keyPickerView({
 // ---------------------------------------------------------------------------
 
 function sameTap(picker, activeSlot, t) {
+  // « Double tap » slot: `picker` is then the double-tap picker (tap only).
+  if (activeSlot === 'double') return sameTap(picker, 'tap', t);
   if (activeSlot === 'hold') return t.type === 'layer' && (t.action ?? 'mo') === 'mo' && picker.hold === t.layer;
   const tap = picker?.tap;
   if (!tap) return false;
@@ -436,7 +520,7 @@ export function actionLibraryView(props) {
     h(
       'p',
       { class: 'hint library-target' },
-      targetHint ?? (activeSlot === 'hold' ? t('picker.view.targetHold') : t('picker.view.targetTap')),
+      targetHint ?? (activeSlot === 'hold' ? t('picker.view.targetHold') : activeSlot === 'double' ? t('picker.view.targetDouble') : t('picker.view.targetTap')),
     ),
     h(
       'div',

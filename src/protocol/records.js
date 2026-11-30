@@ -43,6 +43,16 @@
  *   `encodeRgb(operation, argument = 0)` (LED rgb_ug, `09 08 [p1 u32 LE][p2 u32 LE]`),
  *   `encodeHoldTap({layer, tap: {usage, page, mods}, termMs = 200, flavour = 0})`.
  * - `HOLD_TAP_FLAVOUR` (0), `HOLD_TAP_TERM_MS` (200): the only writable hold-tap shape.
+ * - Double tap (G, verified on the keyboard on 2026-11-30; TYPE 0x10,
+ *   `BEHAVIOUR.DOUBLE_TAP`): `decodeAction` gives `behaviour: 'double_tap'`,
+ *   `params = { termMs, innerType, inner }` (`inner` decoded with the LEN
+ *   re-inserted: inner LEN = record LEN − 3); `encodeDoubleTapWrapper(inner, termMs = 200)`,
+ *   `unwrapDoubleTap(action) → inner | null`, `isDoubleTapWrapper(action)`,
+ *   `doubleTapTermOf(action) → ms | null`, `DOUBLE_TAP_TERM_MS` (200),
+ *   `DOUBLE_TAP_TERM_MIN` / `_MAX` (1..5000 ms, accepted when writing).
+ * - `writableSecondSlotActionProblems(action, { layer, layerIndices }) → msg[]`:
+ *   gate of a second-set record 0x52+k (double tap of key k): `07 00`, or a
+ *   0x10 wrapper of a plain key action or none (no hold-tap, no transparent).
  * - `writableKeyActionProblems(action, { layer, layerIndices }) → (msg | string)[]`
  *   (deferred messages): empty if the action may be written to a key (shapes
  *   and values seen in captures, or known from the decompiled code; never a
@@ -96,6 +106,7 @@ export const BEHAVIOUR = Object.freeze({
   TOGGLE_LAYER: 0x0d,
   TRANS: 0x0e,
   MOUSE: 0x0f,
+  DOUBLE_TAP: 0x10,
 });
 
 export const BEHAVIOUR_NAMES = Object.freeze({
@@ -115,6 +126,7 @@ export const BEHAVIOUR_NAMES = Object.freeze({
   0x0d: 'toggle_layer',
   0x0e: 'trans',
   0x0f: 'mouse',
+  0x10: 'double_tap',
 });
 
 /** LEN of the TYPEs actually emitted (macro, grave_escape and sticky_key never are). */
@@ -339,6 +351,18 @@ export function decodeAction(action) {
   if (data.length !== len) return unknown(msg('protocol.action.why.lenMismatch'));
   if (type === BEHAVIOUR.BLUETOOTH && len === 0) {
     return result({ type, behaviour: 'empty', known: true, params: {} }, msg('protocol.action.empty'));
+  }
+  if (type === BEHAVIOUR.DOUBLE_TAP) {
+    // Variable LEN (G+C): `[term u16 LE][inner TYPE][inner params]`, the inner record without its LEN byte.
+    if (len < 3) return unknown(msg('protocol.action.why.doubleTapShort'));
+    const termMs = readU16le(data, 0);
+    const innerType = data[2];
+    const inner = decodeAction(concatBytes(innerType, len - 3, data.subarray(3)));
+    const nested = innerType === BEHAVIOUR.DOUBLE_TAP;
+    return result(
+      { type, behaviour: 'double_tap', known: inner.known && !nested, params: { termMs, innerType, inner } },
+      msg('protocol.action.doubleTapWrapper', { ms: termMs, inner: nested ? `TYPE 0x${hex2(innerType)}` : inner.labelMsg }),
+    );
   }
   const behaviour = BEHAVIOUR_NAMES[type];
   if (behaviour === undefined) return unknown(msg('protocol.action.why.unknownType'));
@@ -577,6 +601,81 @@ export function encodeHoldTap({ layer, tap, termMs = HOLD_TAP_TERM_MS, flavour =
   );
 }
 
+/** Tapping term of a 0x10 wrapper written by default (NayaCore's global tapping term, G). */
+export const DOUBLE_TAP_TERM_MS = 200;
+/** Accepted range of a 0x10 wrapper's term when writing (0 refused). */
+export const DOUBLE_TAP_TERM_MIN = 1;
+export const DOUBLE_TAP_TERM_MAX = 5000;
+
+/**
+ * Double tap (G, NayaCore `Key::serializeBindingData`; verified on the
+ * keyboard on 2026-11-30): wraps an action `[TYPE][LEN][data]` in TYPE 0x10:
+ * `10 [3 + LEN] [term u16 LE] [TYPE] [data]` (the inner LEN byte is dropped).
+ */
+export function encodeDoubleTapWrapper(inner, termMs = DOUBLE_TAP_TERM_MS) {
+  const bytes = inner instanceof Uint8Array ? inner : Uint8Array.from(inner);
+  if (bytes.length < 2 || bytes[1] !== bytes.length - 2) throw localizedError(RangeError, 'errors.records.doubleTapInner');
+  if (bytes[0] === BEHAVIOUR.DOUBLE_TAP) throw localizedError(RangeError, 'errors.records.doubleTapNested');
+  if (!Number.isInteger(termMs) || termMs < 1 || termMs > 0xffff) throw localizedError(RangeError, 'errors.records.tappingTerm', { term: String(termMs) });
+  const len = 3 + bytes[1];
+  if (len > 0xff) throw localizedError(RangeError, 'errors.records.doubleTapInner');
+  return concatBytes(BEHAVIOUR.DOUBLE_TAP, len, u16le(termMs), bytes[0], bytes.subarray(2));
+}
+
+/** True for a TYPE 0x10 action (double-tap wrapper, any content). */
+export function isDoubleTapWrapper(action) {
+  return Boolean(action) && action.length >= 2 && action[0] === BEHAVIOUR.DOUBLE_TAP;
+}
+
+/**
+ * Inner action `[TYPE][LEN][data]` of a 0x10 wrapper (LEN re-inserted), or
+ * null when `action` is not a well-formed wrapper. Never throws.
+ */
+export function unwrapDoubleTap(action) {
+  const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action ?? []);
+  if (!isDoubleTapWrapper(bytes) || bytes[1] < 3 || bytes.length !== 2 + bytes[1]) return null;
+  return concatBytes(bytes[4], bytes[1] - 3, bytes.subarray(5));
+}
+
+/** Term (ms) of a well-formed 0x10 wrapper, or null. */
+export function doubleTapTermOf(action) {
+  return unwrapDoubleTap(action) ? readU16le(action, 2) : null;
+}
+
+/** Problems of the wrapper itself (term), shared by the wire and shadow gates. */
+function wrapperProblems(d) {
+  const { termMs } = d.params;
+  if (termMs < DOUBLE_TAP_TERM_MIN || termMs > DOUBLE_TAP_TERM_MAX) {
+    return [msg('protocol.problems.doubleTapTerm', { term: termMs, min: DOUBLE_TAP_TERM_MIN, max: DOUBLE_TAP_TERM_MAX })];
+  }
+  return [];
+}
+
+/**
+ * Problems that forbid writing `action` to a second-set record
+ * 0x52+k (the double tap of key k) of layer `layer`. Allowed: no action
+ * (`07 00`, clears the double tap) or a 0x10 wrapper (term 1..5000 ms) whose
+ * inner action is one a plain key accepts (`writableKeyActionProblems`),
+ * except hold-tap (tap-hold side, not supported) and transparent, or no
+ * action. Anything else is refused. Consistency with the wire record k is
+ * checked by the plan.
+ */
+export function writableSecondSlotActionProblems(action, { layer, layerIndices }) {
+  const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
+  if (isNoneAction(bytes)) return [];
+  const d = decodeAction(bytes);
+  if (d.type !== BEHAVIOUR.DOUBLE_TAP || d.behaviour !== 'double_tap') return [msg('protocol.problems.secondSlotShape', { label: d.labelMsg })];
+  if (!d.known) return [msg('protocol.problems.keyNotWritable', { label: d.labelMsg })];
+  const problems = wrapperProblems(d);
+  const innerType = d.params.innerType;
+  if (innerType === BEHAVIOUR.HOLD_TAP || innerType === BEHAVIOUR.TRANS) {
+    problems.push(msg('protocol.problems.secondSlotInner', { label: d.params.inner.labelMsg }));
+    return problems;
+  }
+  problems.push(...writableKeyActionProblems(unwrapDoubleTap(bytes), { layer, layerIndices }));
+  return problems;
+}
+
 /** Mouse subtypes (p1) for movement and scroll seen in module configs (C). */
 export const MOUSE_MOVEMENT = Object.freeze({ X: 0, Y: 1, SCROLL_V: 4, SCROLL_H: 6 });
 /**
@@ -641,7 +740,9 @@ function keyPressProblems(usage, page, mods, options) {
  * sub-codes, mouse actions other than a button (subtype 3) and any hold-tap
  * other than MO + key, flavour 0, 200 ms, tap without modifier are refused.
  * Also forbidden: trans on layer 0, and any reference to a layer missing from
- * `layerIndices`.
+ * `layerIndices`. Also allowed: a 0x10 double-tap wrapper (term 1..5000 ms)
+ * whose inner action passes these same checks (wire record of a key that has
+ * a double tap).
  */
 export function writableKeyActionProblems(action, { layer, layerIndices }) {
   const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
@@ -654,6 +755,13 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
   if (!d.known || d.behaviour === 'empty') return [msg('protocol.problems.keyNotWritable', { label: d.labelMsg })];
   const data = bytes.subarray(2);
   switch (d.type) {
+    case BEHAVIOUR.DOUBLE_TAP:
+      // Wire record of a key that has a double tap (G+C). The
+      // inner action follows the plain-key rules (hold-tap included); its
+      // own LEN is enforced by `decodeAction` (record LEN = 3 + inner LEN).
+      problems.push(...wrapperProblems(d));
+      problems.push(...writableKeyActionProblems(unwrapDoubleTap(bytes), { layer, layerIndices }));
+      break;
     case BEHAVIOUR.KEY_PRESS:
       // Right-hand modifiers: plain key only (H, standard HID bits, verified on the keyboard).
       problems.push(...keyPressProblems(d.params.usage, d.params.page, d.params.mods, { rightMods: true }));

@@ -44,6 +44,7 @@ then open http://localhost:8000 in Chrome, Edge, Opera or Chromium. The same fil
 5. **Edit the keys** (only when writing is allowed, or in demo): in **Keymap**, pick a layer, click a key, then a tile of the **action library** (on the right, or below the board on a narrow screen). The library has the **Basic**, **Extended**, **Layers** and **Shortcuts** tabs, collapsible groups and a search by name or keyword (“copy”, “volume”). You can also drag a tile onto a key of the board: it fills that key's main (tap) action on the current layer, like a click (a key that cannot take it does not highlight). The tile fills the active slot of the key panel:
    - **Tap**, with Ctrl, Shift, Alt and Win chips to turn it into a combination;
    - **Hold**, which only takes a layer (hold = layer, tap = the key; 200 ms, fixed);
+   - **Double tap**: a key, a shortcut or a layer action for two quick presses (see below);
    - the “Transparent” (not on layer 0), “No action” and “Revert to keyboard value” buttons.
 
    In the **Layers** tab, besides “Layer active while held” (MO): the “One-shot layer” (next key only), “Switch to layer” and “Toggle layer” groups. On the **Tap** slot, right-hand modifier chips (R Ctrl, R Shift, AltGr, R Win) sit next to the left ones, on keys only (not on module gestures nor with a hold).
@@ -114,7 +115,14 @@ The **Modules** view follows NayaFlow's screen: the list of configs (Touch, Trac
 - the toggle layer action (TYPE 0x0D, 2026-11-30: key 0x49 of layer 0 → toggle layer 1; one press turns the layer on, the next one off). On that write the keyboard added the second slot set (0x52–0x9B, all “no action”) to the layer; the post-write verification accepts exactly that addition (docs/PROTOCOL.md §9.2), and importing an older backup (or keeping an edited target across a re-read) treats those records as unchanged; pinned in `test/second-slots.test.js`;
 - the one-shot layer (TYPE 0x0B: only the next key comes from the target layer) and switch to layer (TYPE 0x0C: the keyboard stays on the target layer) actions, and right-hand modifiers on a key (bits 0x10 R Ctrl, 0x20 R Shift, 0x40 AltGr, 0x80 R Win, seen by the computer as the right-hand keys), each written on a spare key (2026-11-30). Their encodings come from the NayaFlow binary analysis and the standard HID layout. Only these forms can be written (LEN 4, existing target layer; right-hand modifiers only on a plain keyboard-page key of a layer, never in a module gesture nor in a hold-tap's tap): the key-action check (`writableKeyActionProblems` in `src/protocol/records.js`) enforces them when the write plan is built; the frame whitelist only checks the frame shape; pinned in `test/layer-actions.test.js`;
 - a whole layer in one colour, sent as several successive LED commands (log not kept; the splitting is tested in `test/led-colors.test.js`);
-- layer LED effects (Breathe, Swirl, Solid, on several layers; log not kept; NayaFlow's frames are reproduced in `test/layer-effects.test.js`).
+- layer LED effects (Breathe, Swirl, Solid, on several layers; log not kept; NayaFlow's frames are reproduced in `test/layer-effects.test.js`);
+- the double tap (TYPE 0x10, 2026-11-30, a key of layer 0: tap = grave accent, double tap = B). One press gives the tap after about 200 ms, two quick presses give the double tap, and holding the key repeats the tap. The encoding comes from the analysis of NayaCore (docs/PROTOCOL.md §9.2 and §9.3); pinned in `test/double-tap.test.js`:
+  - The key and its second-set record 0x52 + k are both wrapped in TYPE 0x10, with a 200 ms term.
+  - The **Double tap** slot can only be used on a layer where the keyboard already holds the second slot set. On the test keyboard (firmware 0.3.41.0) that is layers 0 and 2; whether any layer write makes the keyboard add the set is not known (see the toggle layer item above). Elsewhere it is disabled, with the reason.
+  - It takes the same tiles as a plain tap: a key or combination, a media key, a shortcut, or a layer action.
+  - A tap-hold (hold side of the double tap) is not verified: it is shown read-only and never written.
+  - The post-write verification stays byte for byte.
+  - To remove a double tap, clear it (✕ on the slot) or use “Revert to keyboard value”, then write again; or import your backup.
 
 Checked only against capture replays and the fake keyboard: hold-tap, MO (layer) actions, and restoring a backup.
 

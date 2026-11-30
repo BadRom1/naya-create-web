@@ -126,7 +126,8 @@ test('refusal: different layer or config lists', () => {
 
 test('refusal: module slot or second set modified (0x4A-0x9B)', () => {
   refuses(original, replaceRaw(original, 'layers', 0, 0x4a, new Uint8Array([0x4a, 0x02, 0x00])), /hors des touches/);
-  refuses(original, replaceRaw(original, 'layers', 2, 0x60, new Uint8Array([0x60, 0x0e, 0x00])), /hors des touches/);
+  // Second set: only a double tap (0x10 wrapper) or 07 00 is ever written.
+  refuses(original, replaceRaw(original, 'layers', 2, 0x60, new Uint8Array([0x60, 0x0e, 0x00])), /enveloppe 0x10 s’écrivent dans le second jeu/);
 });
 
 test('refusal: module gesture modified outside the allowed forms', () => {

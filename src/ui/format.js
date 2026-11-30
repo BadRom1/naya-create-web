@@ -212,6 +212,8 @@ export function nextFlashOptions(current, event) {
 /** Display category of a decoded action (`decodeAction`). */
 export function actionCategory(decoded) {
   if (!decoded || decoded.behaviour === 'unknown' || !decoded.known) return 'unknown';
+  // Double-tap wrapper: the key is shown as its tap action.
+  if (decoded.behaviour === 'double_tap') return actionCategory(decoded.params.inner);
   switch (decoded.type) {
     case BEHAVIOUR.KEY_PRESS:
       return 'key';
@@ -353,6 +355,12 @@ export function plainKeyLabel(params) {
  * `decoded.label`.
  */
 export function shortActionLabel(decoded) {
+  if (decoded?.known && decoded.behaviour === 'double_tap') {
+    // Tap action of a key that has a double tap, marked in the sub-line.
+    const inner = shortActionLabel(decoded.params.inner);
+    const mark = t('format.short.doubleTap');
+    return { main: inner.main, sub: inner.sub ? `${inner.sub} · ${mark}` : mark };
+  }
   const cat = actionCategory(decoded);
   const p = decoded?.params ?? {};
   switch (cat) {
@@ -548,6 +556,8 @@ const PLAIN_MOUSE_BUTTONS = new Set(['M1', 'M2', 'M3', 'M4', 'M5']);
  * (tooltip, details). No index, byte or command name.
  */
 export function plainActionLabel(decoded) {
+  // Double-tap wrapper: the tap action; the double tap itself is shown apart.
+  if (decoded?.known && decoded.behaviour === 'double_tap') return plainActionLabel(decoded.params.inner);
   const cat = actionCategory(decoded);
   const p = decoded?.params ?? {};
   switch (cat) {

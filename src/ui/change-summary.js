@@ -13,9 +13,14 @@
  *   module name, other changes. `count`: number of differences in the group
  *   (the groups add up to `differences.length`); `lines` omit what the title
  *   already says (« Layer 1 », « Module Touch »).
+ *
+ * Double tap: a second-set record 0x52+k is shown as the double
+ * tap of key k (« double tap: A → B »). When key k changes too only because
+ * it gets or loses its 0x10 wrapper (same tap action), the double-tap line
+ * covers both differences.
  */
 
-import { actionOf, decodeAction } from '../protocol/records.js';
+import { SECOND_SET_FIRST, SECOND_SET_LAST, actionOf, decodeAction, isNoneAction } from '../protocol/records.js';
 import { describePlace } from './layout.js';
 import { plainActionLabel } from './format.js';
 import { t } from '../i18n/index.js';
@@ -34,6 +39,17 @@ function keyText(profile, layer, index) {
   if (!rec) return t('changes.missing');
   const p = plainActionLabel(decodeAction(actionOf(rec)));
   return p.hold ? t('changes.withHold', { main: p.main, hold: p.hold }) : p.main || p.full;
+}
+
+/** Double tap of key `index` (second-set record 0x52+k), or « none ». */
+function doubleTapText(profile, layer, index) {
+  const rec = profile?.layer(layer)?.records.find((r) => r.index === SECOND_SET_FIRST + index);
+  if (!rec) return t('changes.missing');
+  const action = actionOf(rec);
+  if (isNoneAction(action)) return t('changes.noDoubleTap');
+  const d = decodeAction(action);
+  const p = plainActionLabel(d.behaviour === 'double_tap' && d.known ? d.params.inner : d);
+  return p.main || p.full;
 }
 
 // Groups of the drawer, in display order (`rank`, then `sub`).
@@ -55,8 +71,28 @@ function summaryEntries(differences, { reference, target, moduleName = (i) => `c
     if (!counted.has(id)) counted.set(id, { ...entry, n: 0 });
     counted.get(id).n++;
   };
+  // Keys whose double tap (0x52+k) changes, per layer: `layer:k`.
+  const doubleTaps = new Set(
+    differences
+      .filter((d) => d.area === 'layer' && d.record !== null && d.record >= SECOND_SET_FIRST && d.record <= SECOND_SET_LAST)
+      .map((d) => `${d.index}:${d.record - SECOND_SET_FIRST}`),
+  );
+  const absorbed = new Set(); // wire differences counted on their double-tap line
   for (const d of differences) {
-    if (d.area === 'layer' && d.record !== null && d.record <= LAST_KEY) {
+    if (d.area === 'layer' && d.record !== null && d.record <= LAST_KEY && doubleTaps.has(`${d.index}:${d.record}`)) {
+      // Only the 0x10 wrapper changed (same tap): counted with the double tap.
+      if (keyText(reference, d.index, d.record) === keyText(target, d.index, d.record)) {
+        absorbed.add(`${d.index}:${d.record}`);
+        continue;
+      }
+    }
+    if (d.area === 'layer' && d.record !== null && d.record >= SECOND_SET_FIRST && d.record <= SECOND_SET_LAST) {
+      const k = d.record - SECOND_SET_FIRST;
+      const texts = { place: describePlace(k), from: doubleTapText(reference, d.index, k), to: doubleTapText(target, d.index, k) };
+      const full = t('changes.doubleTap', { layer: d.index, ...texts });
+      const short = t('changes.inGroup.doubleTap', texts);
+      keys.push({ group: layerGroup(d.index), n: 1, absorbs: `${d.index}:${k}`, full: () => full, short: () => short });
+    } else if (d.area === 'layer' && d.record !== null && d.record <= LAST_KEY) {
       const texts = { place: describePlace(d.record), from: keyText(reference, d.index, d.record), to: keyText(target, d.index, d.record) };
       const full = t('changes.key', { layer: d.index, ...texts });
       const short = t('changes.inGroup.key', texts);
@@ -92,6 +128,7 @@ function summaryEntries(differences, { reference, target, moduleName = (i) => `c
       count(d.area, { group: OTHER_GROUP, full: () => t('changes.moduleList'), short: () => t('changes.moduleList') });
     }
   }
+  for (const e of keys) if (e.absorbs && absorbed.has(e.absorbs)) e.n++;
   return [...keys, ...counted.values()];
 }
 
@@ -122,5 +159,10 @@ export function changeGroups(differences, opts = {}) {
   }
   return [...groups.values()]
     .sort((a, b) => a.group.rank - b.group.rank || a.group.sub - b.group.sub)
-    .map(({ group, count, items }) => ({ key: group.key, title: group.title(), count, lines: items.map((e) => e.short(e.n)) }));
+    .map(({ group, count, items }) => ({
+      key: group.key,
+      title: group.title(),
+      count,
+      lines: items.map((e) => e.short(e.n)),
+    }));
 }

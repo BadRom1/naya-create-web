@@ -45,6 +45,7 @@ State established from the five captures (three from 2026-11-25, two from 2026-1
 | **Write (flash) of layer data, module config and LED map** | **Confirmed (C+J+B)**: 23 writes captured (15 flashes: 5 on 2026-11-25, 10 on 2026-11-26). One command per modified item, **differential** (only the changed records), a single packet `ID=00 STATUS=00`, acknowledgement with the same CMD and `STATUS=00`, DATA = `[index]`. Record format **identical** to the read format. Then a full read-back and SET ACTIVITY TIMEOUTS |
 | Multi-packet write (> 242 bytes) | **Confirmed (C+J)** on 2026-11-30: three full LED maps, each in **one** 0x100E command of 3 packets (ID 02, 01, 00). Host STATUS `00` in each packet; intermediate acknowledgements `STATUS=01`, DATA `[map]`; final acknowledgement `STATUS=00`. The stream is cut in the middle of a record (§10.7) |
 | Write of the layer list (WRITE LAYER LIST) | **Confirmed (C+J+G)** on 2026-11-30: a single entry, the one of the modified layer, acknowledgement DATA `00` (§9.1, §10.7) |
+| Double tap: TYPE 0x10 wrapper on key k and on its second-set record 0x52 + k | **Confirmed (C+G)** on 2026-11-30, written by naya-create-web on layer 0: tap after the term, double tap on two quick presses, read back identical (§9.2, §9.3). The tap_hold side of the second set remains **(G)** only |
 | LED effect of a layer (3rd byte of the list entry) | **Confirmed (C+G+U)**: 0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl; read back identical; effect seen on the keyboard (§9.1) |
 | Write of the config list, CLEAR ALL DATA, error responses to a write | **Not captured.** Known through (G) only |
 | LED commands 0xED, including SET SCANMODE PWM, SET LED MAX BRIGHTNESS and SET LED LAYER OVERRIDE | Never sent by the NayaCore 6.11.0 flash **(G)**; no 0xED frame in the captures **(C)** (§6.5) |
@@ -370,7 +371,25 @@ The reassembled stream is a sequence of records:
 
 **Indexes 0x52 to 0x9B: second set of slots** for key `index − 0x52`, for double-tap and tap-hold (G). In captures, only layer 2 contains them, all at `07 00` (none). Layers 0 and 1 stop at 0x51.
 
-**The keyboard can add this set on its own** (C, firmware 0.3.41.0, 2026-11-30, written by naya-create-web). WRITE LAYER DATA (0x1004) for layer 0 with a single record, `49 0d 04 01 00 00 00` (key 0x49 → toggle_layer 1), was acknowledged. The read-back of layer 0 then held every previous record unchanged, key 0x49 updated, and 74 new records 0x52 to 0x9B, each `07 00` (none). Before the write, layer 0 stopped at 0x51. It is not known whether any layer write triggers this or only this action type. The write itself worked: one press turns layer 1 on, the next one turns it off. naya-create-web accepts exactly this addition in its post-write verification (records 0x52 to 0x9B absent from the target, all `07 00`; everything else compared byte for byte) and keeps the read-back, with them, as the new reference.
+**Sub-slots of a key and the two records** (G: NayaCore `Key::serializeBindingData`, FUN_140371770; sub-slot map FUN_1401669d0). A key k (0x00 to 0x49) has four sub-slots: tap (0), hold (1), double_tap (2) and tap_hold (3). Record k carries the pair (tap, hold); record 0x52 + k carries the pair (double_tap, tap_hold). Each pair is serialised the same way:
+
+- both actions: hold_tap, TYPE 0x03 LEN 0x15 (§9.3), hold side then tap side;
+- one action: its plain record;
+- none: record k is `07 00` (none), or `0e 00` (trans) on a non-base layer as today; record 0x52 + k is `07 00`, meaning "no double tap".
+
+If the key has a double_tap or a tap_hold binding, **both** outputs (record k and record 0x52 + k) are wrapped in TYPE 0x10 (§9.3). Without either, record k stays plain.
+
+NayaCore's full-write path never emits 0x52 or above: its loop (FUN_1402fda70) stops at 0x51. The all-`07 00` second set seen on layer 2, and added to layer 0 on 2026-11-30 (below), is therefore filled in by the firmware.
+
+**Double tap verified on the keyboard** (C, firmware 0.3.41.0, 2026-11-30, written by naya-create-web). On layer 0, one WRITE LAYER DATA (0x1004) carried key k wrapped, `k 10 07 c8 00 01 35 00 07 00` (tap: usage 0x35, grave accent), and its second-set record `(52+k) 10 07 c8 00 01 05 00 07 00` (double tap: usage 0x05, b), both with the 200 ms term. The write was acknowledged and the read-back matched the target. On the keyboard:
+
+- one press gives the tap action, once the term (about 200 ms) has passed;
+- two quick presses give the double-tap action;
+- holding the key auto-repeats the tap action (repeated single taps).
+
+The second-set frame is the one predicted from the decompiled code (§9.3, example "double tap b"), byte for byte. The tap_hold side of record 0x52 + k is still decompiled code only (G): it is not verified and naya-create-web never writes it. naya-create-web only writes on a layer whose read already holds 0x52 + k, and it never adds records.
+
+**The keyboard fills this set in by itself** (C, firmware 0.3.41.0, 2026-11-30, written by naya-create-web; NayaCore never emits it, see above). WRITE LAYER DATA (0x1004) for layer 0 with a single record, `49 0d 04 01 00 00 00` (key 0x49 → toggle_layer 1), was acknowledged. The read-back of layer 0 then held every previous record unchanged, key 0x49 updated, and 74 new records 0x52 to 0x9B, each `07 00` (none). Before the write, layer 0 stopped at 0x51. It is not known whether any layer write triggers this or only this action type. The write itself worked: one press turns layer 1 on, the next one turns it off. naya-create-web accepts exactly this addition in its post-write verification (records 0x52 to 0x9B absent from the target, all `07 00`; everything else compared byte for byte) and keeps the read-back, with them, as the new reference.
 
 ### 9.3 Action codes (TYPE of a record)
 
@@ -394,6 +413,7 @@ These are the NayaCore ZMK "behaviours" (G: table initialiser and serialisation 
 | 0x0D | toggle_layer | 4 | p1 = layer | `layer_polite_toggle` | G; verified on the keyboard on 2026-11-30 (C, written by naya-create-web: `49 0d 04 01 00 00 00` on layer 0, one press turns layer 1 on, the next one off; see §9.2 for the second slot set added on that write) |
 | 0x0E | trans | 0 | — | Transparent, or key not defined on a non-base layer: a binding deleted in NayaFlow is written this way (C+B+J, §10.5) | C, G |
 | 0x0F | mouse | 8 | p1 = sub-type, p2 = signed value: 0 X, 1 Y, 2 static position, 3 buttons (mask 1/2/4/8/0x10 = M1 to M5), 4 vertical wheel (+ = up), 5 and 7 static scroll, 6 horizontal wheel (+ = right), 8 zoom | `mouse`, `value` (modules) | C (0, 1, 3, 4, 6), G. Button M2 = `03 00 00 00 02 00 00 00`, written on a key (C+J, §10.5) |
+| 0x10 | double-tap wrapper | 3 + inner LEN | Tapping term (u16 LE), then the inner record without its LEN byte (see below) | Key with a `double_tap` or `tap_hold` binding (§9.2) | G (FUN_140371770); verified on the keyboard on 2026-11-30 (C, written by naya-create-web: tap and double tap of a key on layer 0, §9.2). The tap_hold side is not verified |
 
 **HID key (TYPE 0x01).** The 4 bytes are: HID usage in bytes 0-1 (little-endian), HID page in byte 2, modifier mask in byte 3 (C+G). The modifiers are the standard HID ones: 0x01 LCTRL, 0x02 LSHIFT, 0x04 LALT, 0x08 LGUI; 0x10 to 0x80 for their right-hand equivalents (right-hand part from the standard HID layout; verified on the keyboard on 2026-11-30: C, written by naya-create-web on a plain key, firmware 0.3.41.0, each bit seen as ControlRight, ShiftRight, AltRight, MetaRight). Examples confirmed against the database (C+B):
 
@@ -449,6 +469,27 @@ Example (C), key 7 of layer 0: `05 01 00 c8 00 | 02 00 00 00 00 00 00 00 | 28 00
 - **Effect selection (p1 = 0x0D): SWIRL and SPEC are swapped.** NayaCore writes LED_SWIRL with p2 = 2 and LED_SPEC with p2 = 3 (G, C+B). Yet the firmware numbers the effects Solid 0, Breathe 1, Spectrum 2, Swirl 3: this is proven for the layer effect (C+U, §9.1), and it is also the order of ZMK, where p1 0x0D is the "effect" command (RGB_EFS_CMD = 13). A "LED_SWIRL" key would therefore give Spectrum, and "LED_SPEC" would give Swirl (H: not tested on the keyboard). A third-party tool should therefore write p2 = 3 for Swirl and p2 = 2 for Spectrum (H).
 - There is no LED_TOGGLE: toggling is LED_EFFECT_ON_OFF (G: the string is absent from the binary).
 - p1 values 0x01 to 0x06, 0x0C and 0x0E are not used by NayaCore (G). (H) By analogy with ZMK's RGB_UG, the firmware may handle them.
+
+**Double-tap wrapper (TYPE 0x10)** (G; verified on the keyboard on 2026-11-30, C, written by naya-create-web, §9.2; the tap_hold side is not verified):
+
+```
+[index] 10 [LEN] [term u16 LE] [inner TYPE] [inner parameters]
+```
+
+- The inner record is the plain pair encoding of §9.2 without its LEN byte: LEN = 2 + 1 + inner LEN.
+- The term is NayaCore's global tapping term: 200 ms by default, read from an empty settings table. It is the same value as in hold_tap.
+- Examples, with a = usage 0x04 and b = usage 0x05 (page 07, no modifier):
+  - record k, tap a: `k 10 07 c8 00 01 04 00 07 00`;
+  - record 0x52 + k, double tap b: `(52+k) 10 07 c8 00 01 05 00 07 00` (written and verified on the keyboard, §9.2);
+  - record k, tap usage 0x35 (grave accent): `k 10 07 c8 00 01 35 00 07 00` (written and verified on the keyboard with the previous one, §9.2);
+  - record k when the key only has a double tap: `k 10 03 c8 00 07` (inner none);
+  - inner hold_tap: LEN 0x18 (2 + 1 + 21).
+- naya-create-web writes these forms only:
+  - record k: a wrapper of an action allowed on a plain key, of none, of trans (not on layer 0), or of the allowed hold_tap;
+  - record 0x52 + k: a wrapper of an action allowed on a plain key, or of none, or `07 00` to clear. No hold_tap here: the tap_hold side is not supported. No trans either.
+  - Both records are wrapped, or neither.
+  - The term must be 1 to 5000 ms (default 200). An existing term is kept, for each record separately.
+  - It writes only on a layer whose read already holds 0x52 + k.
 
 **Codes forced to none**: WINDOWS_OS, MAC_OS, TUNE_MODE_L/R and SCROLL_DIRECTION_L/R are sent as TYPE 0x07 (G).
 
@@ -763,7 +804,7 @@ Full example, flash 4 (C):
 - **The format is identical to the read format** (§9.2, §9.5, §9.6), byte for byte. For a key: `[index][TYPE][LEN][data]`. For a module setting: `[index][01][01][value]`. For an LED: `[LED][3 bytes]`. Each written record is also identical to the "wire" field of the logged profile, for example `1001040e000703` for key 16 (J), and to what the read-back returns at the same index.
 - Records are sent in increasing index order (key 16, then 30; settings 0x00 to 0x07, then binding 0x08). A single config write can mix settings and bindings (flash M5: `07 01 01 00` then `08 01 04 68 00 07 00`). When several configs change, each gets its own command, in increasing config index order (flash M6: configs 1, 2, then 3).
 - A record can change length. For example, `1e 07 00` (3 bytes) becomes `1e 0f 08 …` (11 bytes). The keyboard reinserts the record into the layer: the host does not need to rewrite what follows.
-- (G, not observed) Without a cached profile, or after CLEAR ALL DATA, NayaCore writes everything: all records of each layer and LEDs 0 to 0x87. The layer serialiser handles the three ranges (keys 0x00 to 0x49, module slots 0x4A to 0x51, second set 0x52 to 0x9B); the exact list of indexes sent in this case is not established (H: 0x00 to 0x51, plus 0x52 to 0x9B for a layer that defines them). Layers present on the device but removed from the profile receive a default layer ("wipe list").
+- (G, not observed) Without a cached profile, or after CLEAR ALL DATA, NayaCore writes everything: all records of each layer and LEDs 0 to 0x87. Its full-write loop (FUN_1402fda70) stops at 0x51 (keys 0x00 to 0x49, module slots 0x4A to 0x51): it never emits the second set 0x52 to 0x9B. The all-`07 00` second set read from the keyboard is firmware fill (§9.2). Layers present on the device but removed from the profile receive a default layer ("wipe list").
 
 ### 10.5 Encodings matched to ground truth (C+B, J)
 
@@ -874,7 +915,7 @@ LED 0x3C is split between packets 1 and 2 (`3c` | `26 00 64`), LED 0x78 between 
 
 ## 12. Open questions and captures to do
 
-Resolved by the write captures: STATUS and ID of a written packet, keyboard response, differential write and format of the written stream, mapping of MS-2, nature of the colour (not RGB (C+B); hue (H)), SET ACTIVITY TIMEOUTS. Resolved by the module capture of 2026-11-26: indexes, names and encoding of the 15 module settings, conversion of ticks per rotation (truncation), encoding of switches, format of a module gesture (§9.5). Resolved by the gesture capture of 2026-11-26: indexes of nine gestures in writes, clearing of a gesture (none), split of a two-way gesture (§9.5). Resolved by the `strace-gestes2.txt` and `strace-led.txt` captures of 2026-11-26: catalogue of combined values (mouse, keys, LED as rgb_ug), write of the Tune pinch 0x14 (combined value only, with 0x15), plain LED action written as a null key (§9.5). Resolved by the colour capture of 2026-11-26: 16-bit hue and byte 3 = saturation in the LED map (§9.6). Resolved by the effect capture of 2026-11-30: meaning of bytes b1 (`order_id`) and b2 (LED effect) of the layer list, effect numbering seen on the keyboard, write of the layer list, multi-packet write (host STATUS `00` everywhere, intermediate acknowledgements `01`, record split between two packets) (§9.1, §10.7).
+Resolved by the write captures: STATUS and ID of a written packet, keyboard response, differential write and format of the written stream, mapping of MS-2, nature of the colour (not RGB (C+B); hue (H)), SET ACTIVITY TIMEOUTS. Resolved by the module capture of 2026-11-26: indexes, names and encoding of the 15 module settings, conversion of ticks per rotation (truncation), encoding of switches, format of a module gesture (§9.5). Resolved by the gesture capture of 2026-11-26: indexes of nine gestures in writes, clearing of a gesture (none), split of a two-way gesture (§9.5). Resolved by the `strace-gestes2.txt` and `strace-led.txt` captures of 2026-11-26: catalogue of combined values (mouse, keys, LED as rgb_ug), write of the Tune pinch 0x14 (combined value only, with 0x15), plain LED action written as a null key (§9.5). Resolved by the colour capture of 2026-11-26: 16-bit hue and byte 3 = saturation in the LED map (§9.6). Resolved by the effect capture of 2026-11-30: meaning of bytes b1 (`order_id`) and b2 (LED effect) of the layer list, effect numbering seen on the keyboard, write of the layer list, multi-packet write (host STATUS `00` everywhere, intermediate acknowledgements `01`, record split between two packets) (§9.1, §10.7). Resolved by a write from naya-create-web on 2026-11-30: the double tap (TYPE 0x10 wrapper on key k and on its second-set record 0x52 + k) works on the keyboard (§9.2).
 
 1. **Multi-packet write**: resolved on 2026-11-30 for LED maps (§10.7). Host STATUS `00` in each packet, intermediate acknowledgement `01`, split record joined back by the keyboard. The same case remains to be seen on layer data (0x1004), where a variable-length record would be split. To do: a flash that changes enough keys of one layer to exceed 242 bytes, for example about thirty hold-taps.
 2. **List writes**: WRITE LAYER LIST is captured for an effect change, one entry at a time (§10.1). Still never observed: adding, deleting or moving a layer (entry `[i] 00 00 00`), and WRITE MODULE CONFIG LIST. To do: add or delete a layer, or a module config, then capture.
@@ -892,7 +933,7 @@ Resolved by the write captures: STATUS and ID of a written packet, keyboard resp
 7. **LED map**: the format is resolved (§9.6): u16 LE hue and saturation, confirmed in writes (C). Still open: the dropping of V, known through (G) only (to do: capture `#800000`, expected `00 00 64`, entered outside the NayaFlow picker); whether the firmware switches off on `S == 150` only or on any `S > 100` (H; only `00 00 96` is ever written). Resolved on 2026-11-30 (C): the "LED OFF" sentinel `00 00 96` switches the LED off, greys `00 00 00` light it in white; the role of LEDs 0x58 to 0x87 (H: two light bars).
 8. **Activity timeouts**: which of the 3 values of SET ACTIVITY TIMEOUTS is the "idle" timeout, which the "sleep" timeout, and the meaning of the third. To do: change these settings in NayaFlow, then capture.
 9. **Macros** (0x1005 to 0x1008): never seen, neither in reads nor in writes. No macro was created during the tests. NayaCore does not send TYPE 0x02 in keys: support may be incomplete.
-10. **Second set of slots (0x52 to 0x9B)**: define a double-tap and capture.
+10. **Second set of slots (0x52 to 0x9B)**: the double tap is verified on the keyboard (C, 2026-11-30, written by naya-create-web, §9.2): tap after the term, double tap on two quick presses, auto-repeat of the tap when held, read-back identical. Still open: the tap_hold side, known from the decompiled code only (G) and never written by naya-create-web; a capture of a NayaFlow flash that defines a double tap; whether any layer write makes the firmware add the second set (§9.2).
 11. **Bluetooth, out and naya sub-codes**: only those present in the current keymap are known (C). Their full tables are not in the exported decompiled code. The LED table, however, is known (G, §9.3); what remains are the LED p1 values that NayaCore does not use (0x01 to 0x06, 0x0C, 0x0E), to test by direct write (H). Also to check on the keyboard: an LED_SWIRL key (p2 = 2) should give Spectrum, and LED_SPEC (p2 = 3) Swirl (H, §9.3).
 12. **Other SYSTEM and BLE writes** (SET HOST OS, SET BLE NAME, SELECT BLE PROFILE…): never captured.
 13. **Text detection** (fwvchk, keyboard_mode_release_toggle): executed and logged on 2026-11-25 at 12:10:45 (J), but never captured with strace; the expected text responses are therefore not known. It was triggered on a keyboard left in an inconsistent state after an abrupt shutdown of NayaCore. (H) It could also be used for old firmware or a special mode.

@@ -45,6 +45,7 @@ Les adresses BLE et les identifiants d'appareils (numéros de série USB, noms) 
 | **Écriture (flash) des données de couche, de config de module et de carte LED** | **Confirmé (C+J+B)** : 23 écritures capturées (15 flashs : 5 le 25/11, 10 le 26/11). Une commande par élément modifié, **différentielle** (seulement les enregistrements changés), un seul paquet `ID=00 STATUS=00`, accusé de même CMD avec `STATUS=00`, DATA = `[index]`. Format des enregistrements **identique** à la lecture. Puis relecture complète et SET ACTIVITY TIMEOUTS |
 | Écriture en plusieurs paquets (> 242 octets) | **Confirmé (C+J)** le 30/11 : trois cartes LED entières, chacune en **une** commande 0x100E de 3 paquets (ID 02, 01, 00). STATUS hôte `00` dans chaque paquet ; accusés intermédiaires `STATUS=01`, DATA `[carte]` ; accusé final `STATUS=00`. Le flux est coupé au milieu d'un enregistrement (§10.7) |
 | Écriture de la liste des couches (WRITE LAYER LIST) | **Confirmé (C+J+G)** le 30/11 : une seule entrée, celle de la couche modifiée, accusé DATA `00` (§9.1, §10.7) |
+| Double tap : enveloppe TYPE 0x10 sur la touche k et sur son enregistrement du second jeu 0x52 + k | **Confirmé (C+G)** le 30/11, écrit par naya-create-web sur la couche 0 : tap après le délai, double tap sur deux appuis rapides, relu identique (§9.2, §9.3). Le côté tap_hold du second jeu reste **(G)** seulement |
 | Effet LED d'une couche (3e octet de l'entrée de liste) | **Confirmé (C+G+U)** : 0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl ; relu identique ; effet vu au clavier (§9.1) |
 | Écriture de la liste des configs, CLEAR ALL DATA, réponses d'erreur à une écriture | **Non capturé.** Connu par (G) seulement |
 | Commandes LED 0xED, dont SET SCANMODE PWM, SET LED MAX BRIGHTNESS et SET LED LAYER OVERRIDE | Jamais émises par le flash de NayaCore 6.11.0 **(G)** ; aucune trame 0xED dans les captures **(C)** (§6.5) |
@@ -370,7 +371,25 @@ Le flux réassemblé est une suite d'enregistrements :
 
 **Index 0x52 à 0x9B : second jeu d'emplacements** de la touche `index − 0x52`, pour double-tap et tap-hold (G). En capture, seule la couche 2 les contient, tous à `07 00` (none). Les couches 0 et 1 s'arrêtent à 0x51.
 
-**Le clavier peut ajouter ce jeu de lui-même** (C, firmware 0.3.41.0, 30/11/2026, écrit par naya-create-web). Un WRITE LAYER DATA (0x1004) pour la couche 0 avec un seul enregistrement, `49 0d 04 01 00 00 00` (touche 0x49 → toggle_layer 1), a été accusé. La relecture de la couche 0 contenait ensuite tous les enregistrements précédents inchangés, la touche 0x49 mise à jour, et 74 nouveaux enregistrements 0x52 à 0x9B, chacun à `07 00` (none). Avant l'écriture, la couche 0 s'arrêtait à 0x51. On ne sait pas si toute écriture de couche le déclenche ou seulement ce type d'action. L'écriture elle-même a fonctionné : un appui active la couche 1, le suivant la désactive. naya-create-web accepte exactement cet ajout dans sa vérification après écriture (enregistrements 0x52 à 0x9B absents du profil visé, tous à `07 00` ; tout le reste comparé octet pour octet) et garde la relecture, avec eux, comme nouvelle référence.
+**Sous-emplacements d'une touche et les deux enregistrements** (G : NayaCore `Key::serializeBindingData`, FUN_140371770 ; table des sous-emplacements FUN_1401669d0). Une touche k (0x00 à 0x49) a quatre sous-emplacements : tap (0), hold (1), double_tap (2) et tap_hold (3). L'enregistrement k porte la paire (tap, hold) ; l'enregistrement 0x52 + k porte la paire (double_tap, tap_hold). Chaque paire se sérialise de la même façon :
+
+- deux actions : hold_tap, TYPE 0x03 LEN 0x15 (§9.3), côté hold puis côté tap ;
+- une action : son enregistrement simple ;
+- aucune : l'enregistrement k vaut `07 00` (none), ou `0e 00` (trans) sur une couche autre que la base, comme aujourd'hui ; l'enregistrement 0x52 + k vaut `07 00`, soit « pas de double tap ».
+
+Si la touche a un double_tap ou un tap_hold, **les deux** sorties (enregistrement k et enregistrement 0x52 + k) sont enveloppées dans un TYPE 0x10 (§9.3). Sans l'un ni l'autre, l'enregistrement k reste simple.
+
+Le chemin d'écriture complète de NayaCore n'émet jamais 0x52 ni au-delà : sa boucle (FUN_1402fda70) s'arrête à 0x51. Le second jeu tout à `07 00` vu sur la couche 2, et ajouté à la couche 0 le 30/11/2026 (ci-dessous), est donc rempli par le firmware.
+
+**Double tap vérifié sur le clavier** (C, firmware 0.3.41.0, 30/11/2026, écrit par naya-create-web). Sur la couche 0, un WRITE LAYER DATA (0x1004) a porté la touche k enveloppée, `k 10 07 c8 00 01 35 00 07 00` (tap : usage 0x35, accent grave), et son enregistrement du second jeu `(52+k) 10 07 c8 00 01 05 00 07 00` (double tap : usage 0x05, b), tous deux avec le délai de 200 ms. L'écriture a été acquittée et la relecture correspondait à la cible. Au clavier :
+
+- un appui donne l'action du tap, une fois le délai (environ 200 ms) écoulé ;
+- deux appuis rapides donnent l'action du double tap ;
+- maintenir la touche répète automatiquement l'action du tap (appuis simples répétés).
+
+La trame du second jeu est celle prévue par le code décompilé (§9.3, exemple « double tap b »), octet pour octet. Le côté tap_hold de l'enregistrement 0x52 + k reste du code décompilé seulement (G) : il n'est pas vérifié et naya-create-web ne l'écrit jamais. naya-create-web n'écrit que sur une couche dont la lecture contient déjà 0x52 + k, et n'ajoute jamais d'enregistrement.
+
+**Le clavier remplit ce jeu de lui-même** (C, firmware 0.3.41.0, 30/11/2026, écrit par naya-create-web ; NayaCore ne l'émet jamais, voir ci-dessus). Un WRITE LAYER DATA (0x1004) pour la couche 0 avec un seul enregistrement, `49 0d 04 01 00 00 00` (touche 0x49 → toggle_layer 1), a été accusé. La relecture de la couche 0 contenait ensuite tous les enregistrements précédents inchangés, la touche 0x49 mise à jour, et 74 nouveaux enregistrements 0x52 à 0x9B, chacun à `07 00` (none). Avant l'écriture, la couche 0 s'arrêtait à 0x51. On ne sait pas si toute écriture de couche le déclenche ou seulement ce type d'action. L'écriture elle-même a fonctionné : un appui active la couche 1, le suivant la désactive. naya-create-web accepte exactement cet ajout dans sa vérification après écriture (enregistrements 0x52 à 0x9B absents du profil visé, tous à `07 00` ; tout le reste comparé octet pour octet) et garde la relecture, avec eux, comme nouvelle référence.
 
 ### 9.3 Codes d'action (TYPE d'un enregistrement)
 
@@ -394,6 +413,7 @@ Ce sont les « behaviours » ZMK de NayaCore (G : initialiseur de la table et fo
 | 0x0D | toggle_layer | 4 | p1 = couche | `layer_polite_toggle` | G ; vérifié au clavier le 30/11/2026 (C, écrit par naya-create-web : `49 0d 04 01 00 00 00` sur la couche 0, un appui active la couche 1, le suivant la désactive ; voir §9.2 pour le second jeu d'emplacements ajouté lors de cette écriture) |
 | 0x0E | trans | 0 | — | Transparent, ou touche non définie sur une couche non-base : une liaison supprimée dans NayaFlow est écrite ainsi (C+B+J, §10.5) | C, G |
 | 0x0F | mouse | 8 | p1 = sous-type, p2 = valeur signée : 0 X, 1 Y, 2 position statique, 3 boutons (masque 1/2/4/8/0x10 = M1 à M5), 4 molette verticale (+ = haut), 5 et 7 défilement statique, 6 molette horizontale (+ = droite), 8 zoom | `mouse`, `value` (modules) | C (0, 1, 3, 4, 6), G. Bouton M2 = `03 00 00 00 02 00 00 00`, écrit sur une touche (C+J, §10.5) |
+| 0x10 | enveloppe double tap | 3 + LEN interne | Délai (tapping term, u16 LE), puis l'enregistrement interne sans son octet LEN (voir ci-dessous) | Touche avec un `double_tap` ou un `tap_hold` (§9.2) | G (FUN_140371770) ; vérifié au clavier le 30/11/2026 (C, écrit par naya-create-web : tap et double tap d'une touche de la couche 0, §9.2). Le côté tap_hold n'est pas vérifié |
 
 **Touche HID (TYPE 0x01).** Les 4 octets sont : usage HID sur les octets 0-1 (little-endian), page HID sur l'octet 2, masque de modificateurs sur l'octet 3 (C+G). Les modificateurs sont ceux du HID standard : 0x01 LCTRL, 0x02 LSHIFT, 0x04 LALT, 0x08 LGUI ; 0x10 à 0x80 pour leurs équivalents droits (partie droite d'après la disposition HID standard ; vérifié au clavier le 30/11/2026 : C, écrit par naya-create-web sur une touche simple, firmware 0.3.41.0, chaque bit vu comme ControlRight, ShiftRight, AltRight, MetaRight). Exemples confirmés contre la base (C+B) :
 
@@ -449,6 +469,27 @@ Exemple (C), touche 7 de la couche 0 : `05 01 00 c8 00 | 02 00 00 00 00 00 00 00
 - **Sélection d'effet (p1 = 0x0D) : SWIRL et SPEC inversés.** NayaCore écrit LED_SWIRL avec p2 = 2 et LED_SPEC avec p2 = 3 (G, C+B). Or le firmware numérote les effets Solid 0, Breathe 1, Spectrum 2, Swirl 3 : c'est prouvé pour l'effet de couche (C+U, §9.1), et c'est aussi l'ordre de ZMK, dont p1 0x0D est la commande « effet » (RGB_EFS_CMD = 13). Une touche « LED_SWIRL » donnerait donc Spectrum, et « LED_SPEC » donnerait Swirl (H : non testé au clavier). Un outil tiers devrait donc écrire p2 = 3 pour Swirl et p2 = 2 pour Spectrum (H).
 - Il n'existe pas de LED_TOGGLE : le basculement est LED_EFFECT_ON_OFF (G : la chaîne est absente du binaire).
 - Les p1 0x01 à 0x06, 0x0C et 0x0E ne sont pas utilisés par NayaCore (G). (H) Par analogie avec RGB_UG de ZMK, le firmware les gère peut-être.
+
+**Enveloppe double tap (TYPE 0x10)** (G ; vérifiée au clavier le 30/11/2026, C, écrite par naya-create-web, §9.2 ; le côté tap_hold n'est pas vérifié) :
+
+```
+[index] 10 [LEN] [délai u16 LE] [TYPE interne] [paramètres internes]
+```
+
+- L'enregistrement interne est l'encodage simple de la paire (§9.2) sans son octet LEN : LEN = 2 + 1 + LEN interne.
+- Le délai est le tapping term global de NayaCore : 200 ms par défaut, lu dans une table de réglages vide. C'est la même valeur que dans hold_tap.
+- Exemples, avec a = usage 0x04 et b = usage 0x05 (page 07, sans modificateur) :
+  - enregistrement k, tap a : `k 10 07 c8 00 01 04 00 07 00` ;
+  - enregistrement 0x52 + k, double tap b : `(52+k) 10 07 c8 00 01 05 00 07 00` (écrit et vérifié au clavier, §9.2) ;
+  - enregistrement k, tap usage 0x35 (accent grave) : `k 10 07 c8 00 01 35 00 07 00` (écrit et vérifié au clavier avec le précédent, §9.2) ;
+  - enregistrement k quand la touche n'a qu'un double tap : `k 10 03 c8 00 07` (none interne) ;
+  - hold_tap interne : LEN 0x18 (2 + 1 + 21).
+- naya-create-web n'écrit que ces formes :
+  - enregistrement k : enveloppe d'une action permise sur une touche simple, de none, de trans (pas sur la couche 0) ou du hold_tap permis ;
+  - enregistrement 0x52 + k : enveloppe d'une action permise sur une touche simple, ou de none, ou `07 00` pour vider. Pas de hold_tap ici : le côté tap_hold n'est pas pris en charge. Pas de trans non plus.
+  - Les deux enregistrements sont enveloppés, ou aucun.
+  - Le délai doit valoir 1 à 5000 ms (200 par défaut). Un délai existant est conservé, pour chaque enregistrement séparément.
+  - Il n'écrit que sur une couche dont la lecture contient déjà 0x52 + k.
 
 **Codes forcés à none** : WINDOWS_OS, MAC_OS, TUNE_MODE_L/R et SCROLL_DIRECTION_L/R sont émis comme TYPE 0x07 (G).
 
@@ -763,7 +804,7 @@ Exemple complet, flash 4 (C) :
 - **Le format est identique à celui de la lecture** (§9.2, §9.5, §9.6), octet pour octet. Pour une touche : `[index][TYPE][LEN][données]`. Pour un réglage de module : `[index][01][01][valeur]`. Pour une LED : `[LED][3 octets]`. Chaque enregistrement écrit est aussi identique au champ « wire » du profil journalisé, par exemple `1001040e000703` pour la touche 16 (J), et à ce que renvoie la relecture au même index.
 - Les enregistrements sont envoyés par index croissant (touche 16, puis 30 ; réglages 0x00 à 0x07, puis liaison 0x08). Une même écriture de config peut mêler réglages et liaisons (flash M5 : `07 01 01 00` puis `08 01 04 68 00 07 00`). Quand plusieurs configs changent, chacune reçoit sa propre commande, par index de config croissant (flash M6 : configs 1, 2, puis 3).
 - Un enregistrement peut changer de longueur. Par exemple, `1e 07 00` (3 octets) devient `1e 0f 08 …` (11 octets). Le clavier réinsère l'enregistrement dans la couche : l'hôte n'a pas à réécrire la suite.
-- (G, non observé) Sans profil en cache, ou après CLEAR ALL DATA, NayaCore écrit tout : tous les enregistrements de chaque couche et les LED 0 à 0x87. Le sérialiseur de couche traite les trois plages (touches 0x00 à 0x49, emplacements de modules 0x4A à 0x51, second jeu 0x52 à 0x9B) ; la liste exacte des index envoyés dans ce cas n'est pas établie (H : 0x00 à 0x51, plus 0x52 à 0x9B pour une couche qui les définit). Les couches présentes sur l'appareil mais retirées du profil reçoivent une couche par défaut (« wipe list »).
+- (G, non observé) Sans profil en cache, ou après CLEAR ALL DATA, NayaCore écrit tout : tous les enregistrements de chaque couche et les LED 0 à 0x87. Sa boucle d'écriture complète (FUN_1402fda70) s'arrête à 0x51 (touches 0x00 à 0x49, emplacements de modules 0x4A à 0x51) : elle n'émet jamais le second jeu 0x52 à 0x9B. Le second jeu tout à `07 00` lu sur le clavier est un remplissage du firmware (§9.2). Les couches présentes sur l'appareil mais retirées du profil reçoivent une couche par défaut (« wipe list »).
 
 ### 10.5 Encodages reliés à la vérité terrain (C+B, J)
 
@@ -874,7 +915,7 @@ La LED 0x3C est coupée entre les paquets 1 et 2 (`3c` | `26 00 64`), la LED 0x7
 
 ## 12. Zones d'ombre et captures à faire
 
-Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse du clavier, écriture différentielle et format du flux écrit, correspondance de MS-2, nature de la couleur (pas du RGB (C+B) ; teinte (H)), SET ACTIVITY TIMEOUTS. Levées par la capture des modules du 26/11 : index, noms et encodage des 15 réglages de modules, conversion des crans par tour (troncature), encodage des interrupteurs, format d'un geste de module (§9.5). Levés par la capture des gestes du 26/11 : index de neuf gestes en écriture, effacement d'un geste (none), répartition d'un geste à deux sens (§9.5). Levés par les captures `strace-gestes2.txt` et `strace-led.txt` du 26/11 : catalogue des valeurs combinées (souris, touches, LED en rgb_ug), écriture du pincer Tune 0x14 (seulement en valeur combinée, avec 0x15), action LED simple écrite en touche nulle (§9.5). Levés par la capture des couleurs du 26/11 : teinte sur 16 bits et octet 3 = saturation dans la carte LED (§9.6). Levés par la capture des effets du 30/11 : sens des octets b1 (`order_id`) et b2 (effet LED) de la liste des couches, numérotation des effets vue au clavier, écriture de la liste des couches, écriture en plusieurs paquets (STATUS hôte `00` partout, accusés intermédiaires `01`, enregistrement coupé entre deux paquets) (§9.1, §10.7).
+Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse du clavier, écriture différentielle et format du flux écrit, correspondance de MS-2, nature de la couleur (pas du RGB (C+B) ; teinte (H)), SET ACTIVITY TIMEOUTS. Levées par la capture des modules du 26/11 : index, noms et encodage des 15 réglages de modules, conversion des crans par tour (troncature), encodage des interrupteurs, format d'un geste de module (§9.5). Levés par la capture des gestes du 26/11 : index de neuf gestes en écriture, effacement d'un geste (none), répartition d'un geste à deux sens (§9.5). Levés par les captures `strace-gestes2.txt` et `strace-led.txt` du 26/11 : catalogue des valeurs combinées (souris, touches, LED en rgb_ug), écriture du pincer Tune 0x14 (seulement en valeur combinée, avec 0x15), action LED simple écrite en touche nulle (§9.5). Levés par la capture des couleurs du 26/11 : teinte sur 16 bits et octet 3 = saturation dans la carte LED (§9.6). Levés par la capture des effets du 30/11 : sens des octets b1 (`order_id`) et b2 (effet LED) de la liste des couches, numérotation des effets vue au clavier, écriture de la liste des couches, écriture en plusieurs paquets (STATUS hôte `00` partout, accusés intermédiaires `01`, enregistrement coupé entre deux paquets) (§9.1, §10.7). Levé par une écriture de naya-create-web le 30/11/2026 : le double tap (enveloppe TYPE 0x10 sur la touche k et sur son enregistrement du second jeu 0x52 + k) fonctionne au clavier (§9.2).
 
 1. **Écriture en plusieurs paquets** : levée le 30/11 pour les cartes LED (§10.7). STATUS hôte `00` dans chaque paquet, accusé intermédiaire `01`, enregistrement coupé recollé par le clavier. Reste à voir le même cas sur des données de couche (0x1004), où un enregistrement de longueur variable serait coupé. À faire : un flash qui modifie assez de touches d'une même couche pour dépasser 242 octets, par exemple une trentaine de hold-tap.
 2. **Écriture des listes** : WRITE LAYER LIST est capturée pour un changement d'effet, une entrée à la fois (§10.1). Restent jamais observés : l'ajout, la suppression ou le déplacement d'une couche (entrée `[i] 00 00 00`), et WRITE MODULE CONFIG LIST. À faire : ajouter ou supprimer une couche, ou une config de module, puis capturer.
@@ -892,7 +933,7 @@ Levées par les captures d'écriture : STATUS et ID d'un paquet écrit, réponse
 7. **Carte LED** : le format est levé (§9.6) : teinte u16 LE et saturation, confirmées en écriture (C). Restent ouverts : l'abandon de V, connu par (G) seulement (à faire : capturer `#800000`, attendu `00 00 64`, saisi hors du sélecteur de NayaFlow) ; si le firmware éteint sur `S == 150` seulement ou sur tout `S > 100` (H ; seul `00 00 96` est jamais écrit). Levé le 30/11/2026 (C) : la sentinelle « LED OFF » `00 00 96` éteint la LED, les gris `00 00 00` l'allument en blanc ; le rôle des LED 0x58 à 0x87 (H : deux barres lumineuses).
 8. **Délais d'activité** : laquelle des 3 valeurs de SET ACTIVITY TIMEOUTS est le délai « idle », laquelle le délai « sleep », et le sens de la troisième. À faire : modifier ces réglages dans NayaFlow, puis capturer.
 9. **Macros** (0x1005 à 0x1008) : jamais vues, ni en lecture ni en écriture. Aucune macro n'a été créée pendant les tests. NayaCore n'émet pas le TYPE 0x02 dans les touches : le support est peut-être incomplet.
-10. **Second jeu d'emplacements (0x52 à 0x9B)** : définir un double-tap et capturer.
+10. **Second jeu d'emplacements (0x52 à 0x9B)** : le double tap est vérifié au clavier (C, 30/11/2026, écrit par naya-create-web, §9.2) : tap après le délai, double tap sur deux appuis rapides, répétition automatique du tap en maintien, relecture identique. Reste ouvert : le côté tap_hold, connu par le code décompilé seulement (G) et jamais écrit par naya-create-web ; la capture d'un flash NayaFlow qui définit un double tap ; savoir si toute écriture de couche fait ajouter le second jeu par le firmware (§9.2).
 11. **Sous-codes bluetooth, out et naya** : seuls ceux présents dans le keymap actuel sont connus (C). Leurs tables complètes ne sont pas dans le décompilé exporté. La table LED, elle, est connue (G, §9.3) ; restent les p1 LED que NayaCore n'utilise pas (0x01 à 0x06, 0x0C, 0x0E), à tester par écriture directe (H). À vérifier aussi au clavier : une touche LED_SWIRL (p2 = 2) devrait donner Spectrum, et LED_SPEC (p2 = 3) Swirl (H, §9.3).
 12. **Autres écritures SYSTEM et BLE** (SET HOST OS, SET BLE NAME, SELECT BLE PROFILE…) : jamais capturées.
 13. **Détection texte** (fwvchk, keyboard_mode_release_toggle) : exécutée et journalisée le 25/11 à 12:10:45 (J), mais jamais capturée avec strace ; les réponses texte attendues ne sont donc pas connues. Elle s'est déclenchée sur un clavier laissé dans un état incohérent par un arrêt brutal de NayaCore. (H) Elle pourrait aussi servir pour un firmware ancien ou un mode particulier.

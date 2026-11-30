@@ -46,12 +46,43 @@
  *   (same object) if nothing changes; read record reused as is when it matches.
  * - `tileDropStatus({ target, layer, index, tile, editable }) → { ok, reason }`: can a
  *   library tile be dropped on board key `index` (main « Tap » slot of layer `layer`)?
+ *
+ * Double tap (« Double tap » slot, TYPE 0x10 wrapper). It is a separate tap-only picker (`hold` always
+ * null), derived from the key's second-set record 0x52+k; the main picker is
+ * derived from the unwrapped wire record:
+ * - `keyRecords(profile, layer, index) → { wire, shadow }` (records or null);
+ * - `mainActionOf(wireAction)`: the wire action without its 0x10 wrapper;
+ * - `doubleTapOf({ reference, target, layer, index }) → { status, picker, reason }`
+ *   with `status` = `'unavailable'` (no 0x52+k record on the layer read from
+ *   the keyboard, or in the target), `'locked'` (the main action cannot be
+ *   edited here), `'unsupported'` (read-only content: tap-hold, transparent,
+ *   unknown), `'empty'` (`07 00`) or `'set'` (`picker` = tap-only picker);
+ * - `doubleTapAvailable(dt)`: the slot can be edited (`empty` or `set`);
+ * - `doubleTileStatus(dt, tile, ctx)`, `applyDoubleTile(dt, tile, ctx) → picker`,
+ *   `doubleModifierStatus(dt, mod)`, `toggleDoubleModifier(dt, mod) → picker`;
+ * - `assignKeyPair(reference, target, layer, index, { main, mainAction, double })`: writes
+ *   the key (`main` picker, or `mainAction` bytes from the detailed editor;
+ *   both null = unchanged) and its double tap (`double`:
+ *   undefined = unchanged, null = cleared, picker = set) through `setKeyPair`.
+ *   The wire is wrapped exactly when the second-set record is; existing terms
+ *   are kept (wire and second set separately), 200 ms for a new wrapper.
  */
 
 import { PAGE } from '../protocol/hid.js';
-import { actionOf } from '../protocol/records.js';
-import { toHex } from '../protocol/bytes.js';
-import { setKey } from '../model/profile.js';
+import {
+  BEHAVIOUR,
+  DOUBLE_TAP_TERM_MS,
+  actionOf,
+  decodeAction,
+  doubleTapTermOf,
+  encodeDoubleTapWrapper,
+  encodeNone,
+  isDoubleTapWrapper,
+  isNoneAction,
+  unwrapDoubleTap,
+} from '../protocol/records.js';
+import { bytesEqual } from '../protocol/bytes.js';
+import { secondSlotIndex, setKeyPair } from '../model/profile.js';
 import { KEY_MODIFIERS, LAYER_KINDS, buildAction, editorStateFromAction, isLayerKind, sameEditorState, usageOptions } from './editor-model.js';
 import { plainUsageName } from './format.js';
 import { KEY_LAYOUT } from './layout.js';
@@ -67,6 +98,9 @@ export const SLOT_NAMES = Object.freeze({
   },
   get hold() {
     return t('picker.slots.hold');
+  },
+  get double() {
+    return t('picker.slots.double');
   },
 });
 
@@ -455,7 +489,7 @@ export function toggleModifier(p, mod) {
   return { ...p, mods: KEY_MODIFIERS.filter((m) => set.has(m)) };
 }
 
-/** Slot ✕: clearing the tap gives "no action"; clearing the hold makes it a plain key. */
+/** Slot ✕: clearing the tap gives "no action"; clearing the hold makes it a plain key (a double tap is kept: `assignKeyPair`). */
 export function clearSlot(p, slot) {
   if (slot === 'hold') return { ...p, hold: null };
   return { supported: true, tap: { type: 'none' }, mods: [], hold: null };
@@ -502,32 +536,141 @@ export function slotView(p, slot, { debug = false } = {}) {
 }
 
 /**
- * Writes the picker state to key `index` of layer `layer`.
+ * Writes the picker state to key `index` of layer `layer` (main action; an
+ * existing double tap is kept, see `assignKeyPair`).
  * Same action as the target: target unchanged (same object). Same action as
- * the read: the read record is reused as is (never re-encoded).
- * Otherwise `setKey` (whitelist). Throws a readable RangeError.
+ * the read: the read bytes are reused as is (never re-encoded).
+ * Otherwise `setKeyPair` (whitelist). Throws a readable RangeError.
  */
 export function assignKeyPicker(reference, target, layer, index, p) {
-  const ctx = { layer, layerIndices: target.layerIndices };
-  const ed = pickerToEditorState(p);
-  if (!ed) throw localizedError(RangeError, 'picker.errors.noAction');
-  const find = (profile) => profile?.layer(layer)?.records.find((r) => r.index === index) ?? null;
-  const cur = find(target);
-  const curEd = cur ? editorStateFromAction(actionOf(cur), ctx) : null;
-  if (curEd?.supported && sameEditorState(curEd, ed)) return target;
-  const refRec = find(reference);
-  if (refRec && cur) {
-    const refEd = editorStateFromAction(actionOf(refRec), { layer, layerIndices: reference.layerIndices });
-    if (refEd.supported && sameEditorState(refEd, ed)) {
-      const next = target.clone();
-      const l = next.layer(layer);
-      l.records = l.records.map((r) => (r.index === index ? refRec : r));
-      return next;
-    }
+  return assignKeyPair(reference, target, layer, index, { main: p });
+}
+
+// ---------------------------------------------------------------------------
+// Double tap (TYPE 0x10 wrapper)
+// ---------------------------------------------------------------------------
+
+/** Wire record (key `index`) and second-set record (0x52 + index) of a layer, or null. */
+export function keyRecords(profile, layer, index) {
+  const records = profile?.layer(layer)?.records ?? [];
+  const find = (i) => records.find((r) => r.index === i) ?? null;
+  return { wire: find(index), shadow: find(secondSlotIndex(index)) };
+}
+
+/** Wire action without its double-tap wrapper (the action itself otherwise). */
+export function mainActionOf(action) {
+  return unwrapDoubleTap(action) ?? action;
+}
+
+/** Double-tap slot state of key `index` (see the module header). */
+export function doubleTapOf({ reference, target, layer, index }) {
+  const ctx = { layer, layerIndices: target?.layerIndices ?? [] };
+  const mk = (status, reason = null, picker = null) => ({ status, picker, reason });
+  const { wire, shadow } = keyRecords(target, layer, index);
+  // Only where the keyboard itself holds the second set: the plan never adds records.
+  if (!wire || !shadow || !keyRecords(reference, layer, index).shadow) {
+    const layers = (reference?.layers ?? []).filter((l) => l.records.some((r) => r.kind === 'second')).map((l) => l.index);
+    return mk('unavailable', layers.length ? t('picker.reasons.doubleUnavailable', { layers: layers.join(', ') }) : t('picker.reasons.doubleUnavailableNowhere'));
   }
-  const action = buildAction(ed, ctx);
-  if (cur && toHex(actionOf(cur)) === toHex(action)) return target;
-  return setKey(target, layer, index, action);
+  const sh = actionOf(shadow);
+  if (isNoneAction(sh)) {
+    return pickerFromAction(mainActionOf(actionOf(wire)), ctx).supported ? mk('empty') : mk('locked', t('picker.reasons.doubleMainUnsupported'));
+  }
+  const d = decodeAction(sh);
+  const inner = d.behaviour === 'double_tap' && d.known ? unwrapDoubleTap(sh) : null;
+  const innerType = inner ? inner[0] : null;
+  const picker = inner && innerType !== BEHAVIOUR.HOLD_TAP && innerType !== BEHAVIOUR.TRANS ? pickerFromAction(inner, ctx) : null;
+  if (!picker?.supported) return mk('unsupported', t('picker.reasons.doubleUnsupported'));
+  if (!pickerFromAction(mainActionOf(actionOf(wire)), ctx).supported) return mk('locked', t('picker.reasons.doubleMainUnsupported'), picker);
+  return mk('set', null, picker);
+}
+
+export const doubleTapAvailable = (dt) => dt?.status === 'empty' || dt?.status === 'set';
+
+/** Can a tile fill the « Double tap » slot? Same tiles as a plain tap (no hold). */
+export function doubleTileStatus(dt, tile, ctx = {}) {
+  if (!doubleTapAvailable(dt)) return { ok: false, reason: dt?.reason ?? t('picker.reasons.doubleUnavailableNowhere') };
+  return tileStatus(dt.picker ?? { ...EMPTY }, tile, 'tap', ctx);
+}
+
+/** New double-tap picker after choosing `tile` (throws RangeError if refused). */
+export function applyDoubleTile(dt, tile, ctx = {}) {
+  const s = doubleTileStatus(dt, tile, ctx);
+  if (!s.ok) throw s.code ? fail(s) : localizedError(RangeError, 'picker.reasons.doubleUnavailableNowhere');
+  return applyTile(dt.picker ?? { ...EMPTY }, tile, 'tap', ctx);
+}
+
+/** Modifier chip of the « Double tap » slot. */
+export function doubleModifierStatus(dt, mod) {
+  const pressed = Boolean(dt?.picker?.mods?.includes(mod));
+  if (!doubleTapAvailable(dt)) return { ok: false, pressed, reason: dt?.reason ?? t('picker.reasons.doubleUnavailableNowhere') };
+  if (dt.picker?.tap?.type !== 'usage') return { ...no('picker.reasons.chooseDoubleFirst'), pressed };
+  return modifierStatus(dt.picker, mod);
+}
+
+export function toggleDoubleModifier(dt, mod) {
+  const s = doubleModifierStatus(dt, mod);
+  if (!s.ok) throw s.code ? fail(s) : localizedError(RangeError, 'picker.reasons.doubleUnavailableNowhere');
+  return toggleModifier(dt.picker, mod);
+}
+
+/**
+ * Inner action bytes for a picker: the bytes of `candidates` (current target,
+ * then read) whose editor state is the same, else a fresh encoding.
+ */
+function innerBytes(picker, ctx, candidates) {
+  const ed = pickerToEditorState(picker);
+  if (!ed) throw localizedError(RangeError, 'picker.errors.noAction');
+  for (const c of candidates) {
+    if (!c) continue;
+    const cur = editorStateFromAction(c.action, c.ctx);
+    if (cur.supported && sameEditorState(cur, ed)) return c.action;
+  }
+  return buildAction(ed, ctx);
+}
+
+/** Writes key `index` and its double tap (see the module header). */
+export function assignKeyPair(reference, target, layer, index, { main = null, mainAction = null, double = undefined }) {
+  const ctx = { layer, layerIndices: target.layerIndices };
+  const refCtx = { layer, layerIndices: reference?.layerIndices ?? [] };
+  const cur = keyRecords(target, layer, index);
+  const ref = keyRecords(reference, layer, index);
+  if (!cur.wire) throw localizedError(RangeError, 'errors.profile.recordMissing', { index: index.toString(16).padStart(2, '0') });
+  const curWire = actionOf(cur.wire);
+  const refWire = ref.wire ? actionOf(ref.wire) : null;
+  // A malformed or unknown 0x10 wire cannot be re-wrapped: refuse with a clear reason.
+  if (isDoubleTapWrapper(curWire) && !decodeAction(curWire).known && (main || mainAction || double !== undefined)) {
+    throw localizedError(RangeError, 'picker.reasons.doubleMainUnsupported');
+  }
+  const option = (action, c) => (action ? { action: mainActionOf(action), ctx: c } : null);
+  const mainInner = mainAction ?? (main ? innerBytes(main, ctx, [option(curWire, ctx), option(refWire, refCtx)]) : mainActionOf(curWire));
+  const curShadow = cur.shadow ? actionOf(cur.shadow) : null;
+  const refShadow = ref.shadow ? actionOf(ref.shadow) : null;
+  let shadow = curShadow;
+  if (double === null) {
+    // Only an editable double tap is cleared: a read-only tap-hold or unknown content is never overwritten.
+    const status = doubleTapOf({ reference, target, layer, index }).status;
+    if (status !== 'set' && status !== 'empty') throw localizedError(RangeError, 'picker.reasons.doubleUnsupported');
+    shadow = curShadow && !isNoneAction(curShadow) ? encodeNone() : curShadow;
+  } else if (double !== undefined) {
+    if (!cur.shadow || !ref.shadow) throw localizedError(RangeError, 'picker.reasons.doubleUnavailableNowhere');
+    const dtOption = (action, c) => (action && isDoubleTapWrapper(action) ? { action: unwrapDoubleTap(action), ctx: c } : null);
+    const inner = innerBytes({ ...double, hold: null }, ctx, [dtOption(curShadow, ctx), dtOption(refShadow, refCtx)]);
+    shadow = encodeDoubleTapWrapper(inner, doubleTapTermOf(curShadow) ?? doubleTapTermOf(refShadow) ?? DOUBLE_TAP_TERM_MS);
+  }
+  // NayaCore wraps both outputs of a key with a double tap, never one alone.
+  const wrapped = Boolean(shadow) && isDoubleTapWrapper(shadow);
+  const wire = wrapped ? encodeDoubleTapWrapper(mainInner, doubleTapTermOf(curWire) ?? doubleTapTermOf(refWire) ?? DOUBLE_TAP_TERM_MS) : mainInner;
+  const same = (a, b) => Boolean(a) === Boolean(b) && (!a || bytesEqual(a, b));
+  if (same(wire, curWire) && same(shadow, curShadow)) return target;
+  // Back to the read state: the read records themselves (nothing to write).
+  if (same(wire, refWire) && same(shadow, refShadow)) {
+    const next = target.clone();
+    const l = next.layer(layer);
+    l.records = l.records.map((r) => (r.index === index ? ref.wire : cur.shadow && r.index === cur.shadow.index ? ref.shadow : r));
+    return next;
+  }
+  return setKeyPair(target, layer, index, { wire, shadow: same(shadow, curShadow) ? null : shadow });
 }
 
 // ---------------------------------------------------------------------------
@@ -549,5 +692,5 @@ export function tileDropStatus({ target, layer, index, tile, editable = true }) 
   const rec = target.layer(layer)?.records.find((r) => r.index === index);
   if (!rec) return REFUSED;
   const ctx = { layer, layerIndices: target.layerIndices };
-  return tileStatus(pickerFromAction(actionOf(rec), ctx), tile, 'tap', ctx);
+  return tileStatus(pickerFromAction(mainActionOf(actionOf(rec)), ctx), tile, 'tap', ctx);
 }

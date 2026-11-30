@@ -13,7 +13,11 @@
  * to_layer and toggle_layer (`0b`/`0c`/`0d 04 [existing layer u32 LE]`, G)
  * and right-hand modifier bits on a plain key (H, standard HID layout), all
  * verified on the keyboard on 2026-11-30. Module gestures (checked here) still
- * refuse right-hand modifiers.
+ * refuse right-hand modifiers. Also verified on the keyboard on 2026-11-30:
+ * the double-tap wrapper (TYPE 0x10, G+C) on key k and on its second-set record
+ * 0x52+k, checked by `writableKeyActionProblems` /
+ * `writableSecondSlotActionProblems` and the pair consistency of the plan;
+ * nothing changes here (a layer write is still one frame of at most 242 bytes).
  *
  * Allowed:
  * - SRC = 0x00 (host), DST = 0x50 (Left) only;
