@@ -3,9 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="light dark" />
     <title>Naya Create — configuration libre</title>
     <link rel="icon" href="data:," />
+    <!-- Thème mémorisé (sélecteur « Thème » en bas de page), posé avant la feuille de style pour éviter un flash.
+         Même clé et mêmes valeurs que loadThemeSetting (src/ui/format.js) ; sans choix : thème du système. -->
+    <script>
+      try {
+        const theme = localStorage.getItem('naya-create-web:theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {}
+    </script>
     <link rel="stylesheet" href="styles.css" />
     <script type="module" src="src/ui/app.js"></script>
   </head>
@@ -228,15 +236,18 @@
           <pre id="log" class="log" tabindex="0" aria-label="Trames échangées"></pre>
         </details>
         <footer class="site-footer">
-          <p>
-            <span class="debug-only">
-              Protocole documenté par observation (interopérabilité) : aucun code ni binaire de Naya.
-              <a href="docs/PROTOCOL.md">Spécification</a> ·
-            </span>
-            <a href="README.md">Lisez-moi</a>
-            ·
-            <label class="debug-toggle"><input type="checkbox" id="debug-toggle" /> Mode debug</label>
+          <p class="footer-note debug-only">
+            Protocole documenté par observation (interopérabilité) : aucun code ni binaire de Naya.
+            <a href="docs/PROTOCOL.md">Spécification</a>
           </p>
+          <!-- Une ligne flex : Lisez-moi · Mode debug · Thème (boutons ajoutés par src/ui/theme-picker.js). -->
+          <div class="footer-bar">
+            <a href="README.md">Lisez-moi</a>
+            <span class="footer-sep" aria-hidden="true">·</span>
+            <label class="debug-toggle"><input type="checkbox" id="debug-toggle" /> Mode debug</label>
+            <span class="footer-sep" aria-hidden="true">·</span>
+            <div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Thème"></div>
+          </div>
         </footer>
       </section>
     </div>

@@ -44,14 +44,18 @@ import {
   loadAutoBackupSetting,
   nextFlashOptions,
   loadDebugSetting,
+  loadThemeSetting,
   moduleSlotName,
   moduleSlotValue,
   plainActionLabel,
   saveAutoBackupSetting,
   saveDebugSetting,
+  saveThemeSetting,
   shortActionLabel,
   simulationActive,
   storeLocalBackup,
+  THEME_SETTING_KEY,
+  themeAttribute,
 } from './format.js';
 import { changeSummary } from './change-summary.js';
 import { buildAction, editorStateFromAction, kindsForLayer } from './editor-model.js';
@@ -84,7 +88,8 @@ import {
 import { moduleScreenView } from './module-view.js';
 import { moduleTypeInfo } from '../model/module-settings.js';
 import { allLedIndices, applyLayerEffect, applyLedColor, applyLedColorToAllMaps, resetLayerEffect, resetLeds } from './led-editor-model.js';
-import { ledScreenView } from './led-view.js';
+import { DEFAULT_LED_COLOR, ledScreenView } from './led-view.js';
+import { nextThemeChoice, syncThemePicker, themePickerView } from './theme-picker.js';
 
 const LOG_MAX_LINES = 5000;
 
@@ -128,7 +133,7 @@ const state = {
   ledSelected: null, // LED choisie dans l'onglet LED (index) ou null
   ledError: null,
   ledRawOpen: false,
-  ledAllColor: '#ff0000', // couleur choisie dans la ligne « Tout le clavier » de l'onglet LED
+  ledAllColor: DEFAULT_LED_COLOR, // couleur choisie dans la ligne « Tout le clavier » de l'onglet LED
   debug: loadDebugSetting(safeLocalStorage()), // mode debug : tout le détail technique (sinon, seulement ce qui sert à modifier le clavier)
 };
 
@@ -890,6 +895,34 @@ function renderDebug() {
   document.body.classList.toggle('debug', state.debug);
   const toggle = $('#debug-toggle');
   if (toggle.checked !== state.debug) toggle.checked = state.debug;
+}
+
+/**
+ * Thème (Système / Clair / Sombre) : attribut `data-theme` de <html>, absent
+ * pour « Système » (la feuille de style suit alors prefers-color-scheme). Le
+ * script en ligne du <head> pose déjà l'attribut mémorisé avant le rendu.
+ */
+function applyTheme(choice) {
+  const attr = themeAttribute(choice);
+  if (attr) document.documentElement.setAttribute('data-theme', attr);
+  else document.documentElement.removeAttribute('data-theme');
+  syncThemePicker($('#theme-picker'), choice);
+}
+
+function chooseTheme(choice) {
+  // Stockage refusé : le choix vaut pour cette page seulement.
+  saveThemeSetting(safeLocalStorage(), choice);
+  applyTheme(choice);
+}
+
+/** Groupe radio du thème : flèches, Début et Fin choisissent le voisin et lui donnent le focus. */
+function onThemeKeydown(e) {
+  const current = document.activeElement?.dataset?.theme;
+  const next = current ? nextThemeChoice(current, e.key) : null;
+  if (!next) return;
+  e.preventDefault();
+  chooseTheme(next);
+  e.currentTarget.querySelector(`[data-theme="${next}"]`)?.focus();
 }
 
 /**
@@ -1986,6 +2019,15 @@ function init() {
   $('#btn-flash-confirm').addEventListener('click', onFlashConfirm);
   $('#btn-find').addEventListener('click', onFindToggle);
   $('#debug-toggle').addEventListener('change', onDebugToggle);
+  // Thème mémorisé : boutons construits avec le choix actif (l'attribut de <html> est déjà posé par le <head>).
+  const themeChoice = loadThemeSetting(safeLocalStorage());
+  replace($('#theme-picker'), ...themePickerView(themeChoice, chooseTheme));
+  applyTheme(themeChoice);
+  $('#theme-picker').addEventListener('keydown', onThemeKeydown);
+  // Choix fait dans un autre onglet (ou stockage vidé : key null) : on le reprend ici.
+  window.addEventListener('storage', (e) => {
+    if (e.key === THEME_SETTING_KEY || e.key === null) applyTheme(loadThemeSetting(safeLocalStorage()));
+  });
   $('#btn-copy-log').addEventListener('click', async () => {
     const ok = await copyText(logLines.join('\n'));
     if (ok) {

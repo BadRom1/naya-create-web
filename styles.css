@@ -1,5 +1,11 @@
 /* Naya Create — configuration libre. Police système, aucun fichier externe.
-   Thème unique, sombre, sur la palette de NayaFlow. Contrastes mesurés (WCAG 2.x) :
+   Deux thèmes sur la palette de NayaFlow : sombre (d'origine) et clair. Chaque
+   couleur est une variable `light-dark(clair, sombre)` ; `color-scheme` choisit
+   la valeur : celui du système par défaut, ou celui forcé par l'attribut
+   `data-theme` de <html> (sélecteur « Thème » en bas de page). Les contrôles
+   natifs et les barres de défilement suivent `color-scheme`.
+
+   Contrastes mesurés (WCAG 2.x), thème sombre :
    - texte #dee3ea : 15,6:1 sur le fond #04080d, 11,2:1 sur popup #29292d ;
    - secondaire #bab7c1 (--muted : aides, descriptions) : 10,2:1 sur le fond,
      8,8:1 sur surface #1a1a1d, 7,3:1 sur popup ;
@@ -8,30 +14,49 @@
    - boutons : blanc sur #4769ca 5,1:1 ; survol #00246b sur #7191f5 4,8:1
      (blanc n'y donnerait que 3,0:1) ; blanc sur alerte #ac002e 7,5:1 ;
    - accent #a9bcff : 10,8:1 sur le fond ; #00246b sur #a9bcff 7,7:1 ;
-   - alerte #f73e58 : 5,5:1 sur le fond ; blanc sur bandeau démo #5647ff 5,6:1. */
+   - alerte #f73e58 : 5,5:1 sur le fond ; blanc sur bandeau démo #5647ff 5,6:1.
+
+   Thème clair (fond #f3f5f9, surfaces et popups blancs) :
+   - texte #15181d : 16,3:1 sur le fond, 17,8:1 sur blanc ;
+   - secondaire #474d57 : 7,8:1 sur le fond, 8,5:1 sur blanc, 7,0:1 au minimum
+     sur les fonds de catégorie ; faible #5f656e : 5,4:1 sur le fond ;
+   - accent #3f5bc4 (bleu NayaFlow foncé) : 5,5:1 sur le fond, 6,0:1 sur blanc,
+     5,0:1 sur l'onglet actif #e4eafb, 5,0:1 au minimum sur les fonds de catégorie ;
+   - boutons : blanc sur #3f5bc4 6,0:1, survol blanc sur #2c4499 8,8:1 ;
+     blanc sur alerte #ac002e 7,5:1 ; blanc sur bandeau démo #5647ff 5,6:1 ;
+   - alerte #c01f3a 5,1:1 sur #fde8eb ; ok #17753a 5,0:1 sur #e3f3e8 ;
+     attention #845400 5,7:1 sur #fbf0d6 ;
+   - non textuel (3:1) : focus #3f5bc4 5,5:1 ; bord fort #7a808a 3,6:1 sur le
+     fond ; « modifié » #b45309 4,6:1 sur le fond, 4,2:1 au minimum sur les
+     fonds de catégorie ; interrupteur #1f8a45 4,4:1 sur blanc, 4,0:1 sur le fond ;
+     piste du curseur et interrupteur « off » #7a808a : 3,6:1 sur le fond,
+     4,0:1 sur blanc ; pouce blanc 4,0:1 sur la piste « off », 4,4:1 sur
+     l'interrupteur « on ». */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  /* Palette NayaFlow */
-  --nf-bg: #04080d;
-  --nf-surface: #1a1a1d;
-  --nf-popup: #29292d;
-  --nf-hover: #11161c;
-  --nf-hover-raised: #38383d;
-  --nf-selected: #1b2026;
-  --nf-text: #dee3ea;
-  --nf-text-2: #bab7c1;
-  --nf-text-faint: #7f848b;
-  --nf-outline: #42474e;
-  --nf-outline-strong: #8c9198;
-  --nf-accent: #a9bcff;
-  --nf-on-accent: #00246b;
-  --nf-action: #4769ca;
-  --nf-action-hover: #7191f5;
-  --nf-alert: #f73e58;
+  /* Palette NayaFlow : light-dark(clair, sombre) */
+  --nf-bg: light-dark(#f3f5f9, #04080d);
+  --nf-surface: light-dark(#ffffff, #1a1a1d);
+  --nf-popup: light-dark(#ffffff, #29292d);
+  --nf-hover: light-dark(#e7eaf1, #11161c);
+  --nf-hover-raised: light-dark(#e2e6ee, #38383d);
+  --nf-selected: light-dark(#e4eafb, #1b2026);
+  --nf-text: light-dark(#15181d, #dee3ea);
+  --nf-text-2: light-dark(#474d57, #bab7c1);
+  --nf-text-faint: light-dark(#5f656e, #7f848b);
+  --nf-outline: light-dark(#cdd1d8, #42474e);
+  --nf-outline-strong: light-dark(#7a808a, #8c9198);
+  --nf-accent: light-dark(#3f5bc4, #a9bcff);
+  --nf-on-accent: light-dark(#ffffff, #00246b);
+  --nf-action: light-dark(#3f5bc4, #4769ca);
+  --nf-action-hover: light-dark(#2c4499, #7191f5);
+  --nf-on-action: #ffffff;
+  --nf-alert: light-dark(#c01f3a, #f73e58);
   --nf-alert-strong: #ac002e;
   --nf-brand: #5647ff;
+  --nf-switch-on: light-dark(#1f8a45, oklch(72.3% 0.219 149.579));
 
   /* Rôles utilisés par la page */
   --bg: var(--nf-bg);
@@ -43,40 +68,56 @@
   --border-strong: var(--nf-outline-strong);
   --accent: var(--nf-accent);
   --accent-text: var(--nf-on-accent);
+  --on-action: var(--nf-on-action);
   --danger: var(--nf-alert);
-  --danger-bg: #2b0a12;
-  --ok: #56d364;
-  --ok-bg: #12261a;
-  --warn: #f2c14e;
-  --warn-bg: #2e2510;
+  --danger-bg: light-dark(#fde8eb, #2b0a12);
+  --ok: light-dark(#17753a, #56d364);
+  --ok-bg: light-dark(#e3f3e8, #12261a);
+  --warn: light-dark(#845400, #f2c14e);
+  --warn-bg: light-dark(#fbf0d6, #2e2510);
   --focus: var(--nf-accent);
-  --modified: #f59e0b;
+  --modified: light-dark(#b45309, #f59e0b);
   --demo-bg: var(--nf-brand);
-  --demo-text: #ffffff;
+  --demo-text: var(--nf-on-action);
+  --shadow: light-dark(rgb(20 24 29 / 0.18), rgb(0 0 0 / 0.5));
+  --shadow-soft: light-dark(rgb(20 24 29 / 0.2), rgb(0 0 0 / 0.3));
+  --scrim: light-dark(rgb(20 24 29 / 0.45), rgb(0 0 0 / 0.6));
+  /* Contour des couleurs de LED : visible autour d'une LED blanche sur fond clair (3,6:1). */
+  --led-edge: light-dark(var(--nf-outline-strong), var(--nf-outline));
+  /* Pouce des interrupteurs (Modules) : blanc en clair, pour contraster avec la piste « off » et « on ». */
+  --switch-thumb: light-dark(#ffffff, var(--nf-bg));
   --mono: ui-monospace, 'SFMono-Regular', 'DejaVu Sans Mono', Menlo, Consolas, monospace;
 
   --fs-desc: 0.75rem;
   --fs-base: 1rem;
   --fs-title: 1.5rem;
 
-  --cat-key: #1f252d;
-  --cat-key-edge: #8c9198;
-  --cat-holdtap: #15263f;
-  --cat-holdtap-edge: #7191f5;
-  --cat-layer: #261c3d;
-  --cat-layer-edge: #b392f0;
-  --cat-trans: #11161c;
-  --cat-trans-edge: #42474e;
-  --cat-none: #1a1a1d;
-  --cat-none-edge: #7f848b;
-  --cat-mouse: #132a1f;
-  --cat-mouse-edge: #56d364;
-  --cat-bluetooth: #11283a;
-  --cat-bluetooth-edge: #4fc3f7;
-  --cat-other: #2d2210;
-  --cat-other-edge: #f2a541;
-  --cat-unknown: #3a1714;
-  --cat-unknown-edge: #f73e58;
+  /* Catégories des touches (mode debug) : fond et contour. */
+  --cat-key: light-dark(#eef0f4, #1f252d);
+  --cat-key-edge: light-dark(#7a808a, #8c9198);
+  --cat-holdtap: light-dark(#e3ebfd, #15263f);
+  --cat-holdtap-edge: light-dark(#3f5bc4, #7191f5);
+  --cat-layer: light-dark(#efe7fb, #261c3d);
+  --cat-layer-edge: light-dark(#7a4fc9, #b392f0);
+  --cat-trans: light-dark(#f7f8fa, #11161c);
+  --cat-trans-edge: light-dark(#a3a9b2, #42474e);
+  --cat-none: light-dark(#ffffff, #1a1a1d);
+  --cat-none-edge: light-dark(#878d96, #7f848b);
+  --cat-mouse: light-dark(#e2f3e7, #132a1f);
+  --cat-mouse-edge: light-dark(#1f8a45, #56d364);
+  --cat-bluetooth: light-dark(#ddf0fa, #11283a);
+  --cat-bluetooth-edge: light-dark(#0a76ad, #4fc3f7);
+  --cat-other: light-dark(#fcefd9, #2d2210);
+  --cat-other-edge: light-dark(#b36a00, #f2a541);
+  --cat-unknown: light-dark(#fde4e2, #3a1714);
+  --cat-unknown-edge: light-dark(#c01f3a, #f73e58);
+}
+/* Thème forcé par le sélecteur ; sans attribut, celui du système. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 * {
@@ -265,7 +306,7 @@ a {
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   padding: 0.8rem 1rem;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+  box-shadow: 0 8px 24px var(--shadow);
 }
 .changes-button {
   grid-area: changes;
@@ -274,7 +315,7 @@ a {
 .changes-button.has-changes {
   background: var(--nf-action);
   border-color: var(--nf-action);
-  color: #ffffff;
+  color: var(--on-action);
   font-weight: 600;
 }
 .changes-button.has-changes:hover:not(:disabled) {
@@ -287,7 +328,7 @@ a {
 .changes-button.has-failure:hover:not(:disabled) {
   background: var(--nf-alert-strong);
   border-color: var(--nf-alert);
-  color: #ffffff;
+  color: var(--on-action);
   font-weight: 600;
 }
 .changes-button[aria-expanded='true'] {
@@ -540,7 +581,7 @@ main:focus {
     inset: 0 0 0 auto;
     z-index: 15;
     width: min(28rem, 100%);
-    box-shadow: -8px 0 24px rgb(0 0 0 / 0.5);
+    box-shadow: -8px 0 24px var(--shadow);
   }
   .log-drawer {
     flex-wrap: wrap;
@@ -625,11 +666,12 @@ button:hover:not(:disabled),
   border-color: var(--border-strong);
 }
 
-/* Bouton d'action : texte blanc sur #4769ca (5,1:1) ; au survol, #00246b sur #7191f5 (4,8:1). */
+/* Bouton d'action : texte blanc sur #4769ca (5,1:1) ; au survol, #00246b sur #7191f5 (4,8:1).
+   Thème clair : blanc sur #3f5bc4 (6,0:1), au survol blanc sur #2c4499 (8,8:1). */
 button.primary {
   background: var(--nf-action);
   border-color: var(--nf-action);
-  color: #ffffff;
+  color: var(--on-action);
   font-weight: 600;
 }
 button.primary:hover:not(:disabled) {
@@ -642,7 +684,7 @@ button.primary:hover:not(:disabled) {
 button.danger {
   background: var(--nf-alert-strong);
   border-color: var(--nf-alert-strong);
-  color: #ffffff;
+  color: var(--on-action);
   font-weight: 600;
 }
 button.danger:hover:not(:disabled) {
@@ -739,7 +781,7 @@ dl.facts dd {
   margin: 0;
 }
 
-/* Onglets horizontaux (couches, modules, gestes) : onglet actif en #a9bcff. */
+/* Onglets horizontaux (couches, modules, gestes) : onglet actif en couleur d'accent. */
 .tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1352,7 +1394,7 @@ td code {
   width: 1.1rem;
   height: 1.1rem;
   border-radius: 50%;
-  border: 1px solid var(--border);
+  border: 1px solid var(--led-edge);
   vertical-align: middle;
   margin-right: 0.3rem;
 }
@@ -1410,7 +1452,7 @@ dialog {
   padding: 1rem 1.2rem;
 }
 dialog::backdrop {
-  background: rgb(0 0 0 / 0.6);
+  background: var(--scrim);
 }
 /* Options repliées de la confirmation (sauvegarde avant écriture). */
 .dialog-options {
@@ -1438,11 +1480,11 @@ dialog::backdrop {
   --nf-element-medium-emphasis: var(--nf-text-2);
   --nf-element-low-emphasis: var(--nf-text-faint);
   --nf-element-outline-variant: var(--nf-outline);
-  --nf-element-deactivated: var(--nf-outline);
+  /* Piste du curseur et interrupteur « off » : 3:1 au moins sur le fond et les panneaux en clair. */
+  --nf-element-deactivated: light-dark(var(--nf-outline-strong), var(--nf-outline));
   --nf-saturated-engaged-surface: var(--nf-accent);
   --nf-function-layer-5-lighter: var(--nf-surface);
-  --nf-switch-on: oklch(72.3% 0.219 149.579);
-  --nf-switch-thumb: var(--nf-bg);
+  --nf-switch-thumb: var(--switch-thumb);
 }
 .icon {
   width: 1.25rem;
@@ -1627,6 +1669,11 @@ dialog::backdrop {
   border: 1px solid transparent;
   border-radius: 4px;
 }
+/* Le padding des champs (0,8rem de chaque côté) ne laissait qu'un chiffre et demi
+   à côté des flèches natives (« 3( » pour 30) : padding réduit, trois chiffres tiennent. */
+.ms-value-box input.ms-value {
+  padding: 0.2rem 0.25rem;
+}
 .ms-value:hover:not(:disabled),
 .ms-value:focus {
   border-color: var(--nf-element-outline-variant);
@@ -1653,7 +1700,7 @@ dialog::backdrop {
   color: var(--nf-element-medium-emphasis);
 }
 
-/* Curseur : piste de 0,25rem, partie remplie et poignée en pilule (#a9bcff en thème sombre). */
+/* Curseur : piste de 0,25rem, partie remplie et poignée en pilule, en couleur d'accent. */
 .ms-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -1683,7 +1730,7 @@ dialog::backdrop {
   border-radius: 999px;
   background: var(--nf-saturated-engaged-surface);
   border: 1px solid var(--nf-saturated-engaged-surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  box-shadow: 0 1px 2px var(--shadow-soft);
 }
 .ms-slider::-moz-range-track {
   height: 0.25rem;
@@ -1707,7 +1754,7 @@ dialog::backdrop {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--nf-saturated-engaged-surface) 50%, transparent);
 }
 
-/* Interrupteur : vert quand activé, gris (#42474e en thème sombre) sinon. */
+/* Interrupteur : vert quand activé, gris (couleur de contour désactivé) sinon. */
 .ms-toggle-row {
   display: flex;
   justify-content: space-between;
@@ -1730,7 +1777,14 @@ dialog::backdrop {
   border-radius: 999px;
   background: var(--nf-element-deactivated);
 }
-.ms-switch[aria-checked='true'] {
+.ms-switch:hover:not(:disabled) {
+  /* Survol : la piste garde la couleur de son état (la règle générale des boutons la
+     remplaçait par le gris de survol, ce qui effaçait le pouce et l'état « activé »). */
+  background: var(--nf-element-deactivated);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--nf-saturated-engaged-surface) 50%, transparent);
+}
+.ms-switch[aria-checked='true'],
+.ms-switch[aria-checked='true']:hover:not(:disabled) {
   background: var(--nf-switch-on);
 }
 .ms-switch-thumb {
@@ -1830,7 +1884,7 @@ dialog::backdrop {
   overflow: visible;
 }
 .led-key .led-body {
-  stroke: var(--border);
+  stroke: var(--led-edge);
   stroke-width: 1.6;
   vector-effect: non-scaling-stroke;
   pointer-events: all;
@@ -1914,6 +1968,57 @@ body.debug .normal-only {
   gap: 0.3rem;
   white-space: nowrap;
   cursor: pointer;
+}
+/* Ligne du pied de page : Lisez-moi · Mode debug · Thème, centrés sur une même
+   ligne (même hauteur de ligne, séparateurs à intervalles réguliers). */
+.footer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem 0.5rem;
+  margin: 0.3rem 0;
+  line-height: 1.5rem;
+}
+.footer-bar .debug-toggle input {
+  margin: 0;
+}
+.footer-sep {
+  color: var(--muted);
+}
+/* Thème : trois petits boutons-icônes (radio). L'actif a un fond et une bordure
+   (pas seulement une couleur) ; les autres n'ont qu'une bordure transparente. */
+.theme-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.theme-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+.theme-option .theme-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.theme-option:hover:not(:disabled) {
+  background: var(--nf-hover);
+  border-color: var(--border);
+  color: var(--text);
+}
+.theme-option[aria-checked='true'],
+.theme-option[aria-checked='true']:hover:not(:disabled) {
+  background: var(--nf-selected);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 /* Mode normal : deuxième action d'une touche à double action (appui long),
    en couleur d'accent sous l'action de l'appui court, précédée d'un repère de

@@ -43,7 +43,7 @@ La page étant statique (HTML, CSS et modules ES natifs, sans dépendance ni ét
 
 ## Utilisation pas à pas
 
-Par défaut, la page ne montre que ce qui sert à modifier le clavier, avec des libellés lisibles (« Couche 1 », « Maj »). L'interrupteur **« Mode debug »**, en bas à droite (mémorisé dans le navigateur), affiche tout le détail technique décrit ci-dessous : index `0x..`, octets, trames, panneau « Appareil », emplacements de modules, données brutes et journal des trames.
+Par défaut, la page ne montre que ce qui sert à modifier le clavier, avec des libellés lisibles (« Couche 1 », « Maj »). L'interrupteur **« Mode debug »**, en bas à droite (mémorisé dans le navigateur), affiche tout le détail technique décrit ci-dessous : index `0x..`, octets, trames, panneau « Appareil », emplacements de modules, données brutes et journal des trames. À côté, les trois boutons **« Thème »** (écran : système, soleil : clair, lune : sombre ; mémorisé aussi) choisissent l'apparence ; par défaut, la page suit le réglage clair ou sombre du système.
 
 1. **Essayer sans clavier** : le bouton « Mode démo », dans la barre du haut, charge un profil d'exemple (`demo/demo-profile.json`) dans un faux clavier en mémoire. Toute l'interface fonctionne, écriture comprise ; un bandeau « DÉMO — aucun clavier » le rappelle.
 2. **Connecter** : branchez le Left en USB, cliquez sur « Connecter le Create Left » (barre du haut) et choisissez le port. Tant qu'aucun profil n'est lu, la zone principale affiche un écran d'accueil avec l'aide à la connexion. Seule la moitié gauche (USB `37D1:0064`) est proposée ; le Right n'est jamais ouvert.

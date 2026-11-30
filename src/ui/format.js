@@ -99,6 +99,49 @@ export const saveDebugSetting = (storage, on) => saveBoolSetting(storage, DEBUG_
 export const loadAutoBackupSetting = (storage) => loadBoolSetting(storage, AUTO_BACKUP_SETTING_KEY);
 export const saveAutoBackupSetting = (storage, on) => saveBoolSetting(storage, AUTO_BACKUP_SETTING_KEY, on);
 
+// ---------------------------------------------------------------------------
+// Thème : « system » (suit prefers-color-scheme), « light » ou « dark »
+// ---------------------------------------------------------------------------
+
+/**
+ * Clé du thème mémorisé. Le petit script en ligne du <head> d'index.html la
+ * lit aussi, avant le rendu, pour éviter un flash : les deux doivent rester
+ * d'accord (vérifié par test/theme.test.js).
+ */
+export const THEME_SETTING_KEY = 'naya-create-web:theme';
+export const THEME_CHOICES = Object.freeze(['system', 'light', 'dark']);
+
+/** Thème mémorisé ; « system » par défaut, pour une valeur inconnue, ou si le stockage est absent ou refuse la lecture. */
+export function loadThemeSetting(storage) {
+  try {
+    const v = storage?.getItem(THEME_SETTING_KEY);
+    return THEME_CHOICES.includes(v) ? v : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+/**
+ * Mémorise le thème (« system » retire la clé). Renvoie false pour une valeur
+ * inconnue (rien n'est écrit) ou si le stockage est absent ou refuse l'écriture.
+ */
+export function saveThemeSetting(storage, choice) {
+  if (!THEME_CHOICES.includes(choice)) return false;
+  try {
+    if (!storage) return false;
+    if (choice === 'system') storage.removeItem(THEME_SETTING_KEY);
+    else storage.setItem(THEME_SETTING_KEY, choice);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Valeur de l'attribut `data-theme` de <html> : « light », « dark », ou null (attribut absent : thème du système). */
+export function themeAttribute(choice) {
+  return choice === 'light' || choice === 'dark' ? choice : null;
+}
+
 /**
  * Simulation active ? Seulement en mode debug, case cochée : hors du mode
  * debug, la case est cachée et une simulation ne doit jamais rester active.

@@ -44,11 +44,35 @@ import { allLedIndices, layerEffectModel, ledMapModel } from './led-editor-model
 const pct = (v, total) => `${((v / total) * 100).toFixed(3)}%`;
 const boxStyle = ({ x, y, w, h: ht }) => ({ left: pct(x, BOARD.width), top: pct(y, BOARD.height), width: pct(w, BOARD.width), height: pct(ht, BOARD.height) });
 
-/** Texte noir ou blanc selon la clarté de la couleur de fond. */
-function inkFor(hex) {
+// Couleurs de données LED, seules couleurs écrites en dur dans src/ui : elles
+// ne dépendent pas du thème (la touche a cette couleur, quel que soit le fond
+// de la page). test/theme.test.js refuse toute autre couleur littérale.
+/** Couleur proposée par défaut dans la ligne « Tout le clavier ». */
+export const DEFAULT_LED_COLOR = '#ff0000';
+/** Valeur du sélecteur d'une barre lumineuse sans LED lue. */
+const LED_OFF = '#000000';
+/** Encres du libellé posé sur la couleur d'une LED. */
+export const LED_INK_DARK = '#111111';
+export const LED_INK_LIGHT = '#ffffff';
+
+const channel = (c) => {
+  const s = c / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+};
+/** Luminance relative WCAG 2.x d'une couleur `#rrggbb`. */
+function luminance(hex) {
   const n = parseInt(hex.slice(1), 16);
-  const [r, g, b] = [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
-  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#111' : '#fff';
+  return 0.2126 * channel((n >> 16) & 0xff) + 0.7152 * channel((n >> 8) & 0xff) + 0.0722 * channel(n & 0xff);
+}
+const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+/**
+ * Encre du libellé sur une LED : celle des deux (presque noir ou blanc) qui
+ * contraste le plus avec la couleur, au sens WCAG. Ne dépend pas du thème.
+ */
+export function ledInkFor(hex) {
+  const l = luminance(hex);
+  return contrast(l, luminance(LED_INK_DARK)) >= contrast(l, luminance(LED_INK_LIGHT)) ? LED_INK_DARK : LED_INK_LIGHT;
 }
 
 function colorInput({ id, value, label, disabled, onChange }) {
@@ -65,7 +89,7 @@ function colorInput({ id, value, label, disabled, onChange }) {
   ];
 }
 
-export function ledScreenView({ reference, target, mapIndex, selected, editable, error, allColor = '#ff0000', keyLabel, layerName, rawView, rawOpen, handlers, debug = true }) {
+export function ledScreenView({ reference, target, mapIndex, selected, editable, error, allColor = DEFAULT_LED_COLOR, keyLabel, layerName, rawView, rawOpen, handlers, debug = true }) {
   const model = ledMapModel({ reference, target, mapIndex });
   const rows = new Map([...model.keys, ...model.others].map((r) => [r.index, r]));
   let sel = selected !== null && selected !== undefined ? rows.get(selected) ?? null : null;
@@ -188,7 +212,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
             { class: 'led-shape', viewBox: `0 0 ${k.w} ${k.h}`, 'aria-hidden': 'true', focusable: 'false' },
             svg('path', { class: 'led-body', d: k.path, fill: r.hex }),
           ),
-          h('span', { class: 'led-key-label', style: { color: inkFor(r.hex), top: `${(k.labelY * 100).toFixed(1)}%` }, 'aria-hidden': 'true' }, label.icon ? actionIconContent(label.icon) : label.main),
+          h('span', { class: 'led-key-label', style: { color: ledInkFor(r.hex), top: `${(k.labelY * 100).toFixed(1)}%` }, 'aria-hidden': 'true' }, label.icon ? actionIconContent(label.icon) : label.main),
         );
       }),
     ),
@@ -247,7 +271,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         { class: `led-edit-row${b.modified ? ' modified' : ''}` },
         colorInput({
           id: `led-bar-${b.key}`,
-          value: b.hex ?? '#000000',
+          value: b.hex ?? LED_OFF,
           label: debug ? `${b.label} (LED ${hexIndex(b.first)}-${hexIndex(b.last)}) : ` : `${b.label} : `,
           disabled: !editable || !b.indices.length,
           onChange: (hex) => handlers.onColor(b.indices, hex),
