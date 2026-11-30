@@ -474,6 +474,18 @@ main:focus {
 .welcome .notice {
   text-align: left;
 }
+/* Browser requirement, always stated before connecting. */
+.browser-requirement {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  text-align: left;
+  color: var(--text);
+}
+.browser-requirement .icon {
+  margin-top: 0.05rem;
+  color: var(--muted);
+}
 
 /* "Changes to write" drawer: right column of the workspace. */
 .drawer {
@@ -999,6 +1011,15 @@ dl.facts dd {
   stroke: var(--accent);
   stroke-width: 8;
 }
+/* Library tile dragged over a key that accepts it: dashed accent ring. */
+.key.drop-target .k-ring {
+  stroke: var(--accent);
+  stroke-width: 8;
+  stroke-dasharray: 6 4;
+}
+.key.drop-target .k-body {
+  stroke-width: 2.4;
+}
 .key.found::before {
   content: '◎';
   position: absolute;
@@ -1413,6 +1434,24 @@ td code {
   border: 1px solid var(--led-edge);
   vertical-align: middle;
   margin-right: 0.3rem;
+}
+
+/* Grouped changes (drawer, normal mode): one heading per area with its count. */
+.change-group h3 {
+  font-size: var(--fs-base);
+  margin: 0.9rem 0 0.3rem;
+}
+.change-group:first-child h3 {
+  margin-top: 0.3rem;
+}
+.change-count {
+  color: var(--muted);
+  font-size: var(--fs-desc);
+  font-weight: 400;
+}
+.change-group ul.plan {
+  margin: 0;
+  padding-left: 1.2rem;
 }
 
 /* Flash plan and report */

@@ -3,7 +3,7 @@
   "version": 1,
   "createdAt": "2026-11-25T00:00:00.000Z",
   "meta": {
-    "source": "test/fixtures/lecture.json (première lecture complète)",
+    "source": "test/fixtures/lecture.json (first complete read)",
     "demo": true
   },
   "device": {
@@ -103,12 +103,12 @@
           {
             "index": 7,
             "kind": "key",
-            "label": "Maintien : MO(2) / Tap : ENTER (200 ms, hold-preferred)"
+            "label": "Hold: MO(2) / Tap: ENTER (200 ms, hold-preferred)"
           },
           {
             "index": 8,
             "kind": "key",
-            "label": "Maintien : MO(2) / Tap : DELETE (200 ms, hold-preferred)"
+            "label": "Hold: MO(2) / Tap: DELETE (200 ms, hold-preferred)"
           },
           {
             "index": 9,
@@ -488,7 +488,7 @@
           {
             "index": 1,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 2,
@@ -518,12 +518,12 @@
           {
             "index": 7,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 8,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 9,
@@ -668,12 +668,12 @@
           {
             "index": 37,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 38,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 39,
@@ -703,7 +703,7 @@
           {
             "index": 44,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 45,
@@ -713,12 +713,12 @@
           {
             "index": 46,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 47,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 48,
@@ -748,12 +748,12 @@
           {
             "index": 53,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 54,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 55,
@@ -783,22 +783,22 @@
           {
             "index": 60,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 61,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 62,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 63,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 64,
@@ -808,22 +808,22 @@
           {
             "index": 65,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 66,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 67,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 68,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 69,
@@ -838,17 +838,17 @@
           {
             "index": 71,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 72,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 73,
             "kind": "key",
-            "label": "Transparente"
+            "label": "Transparent"
           },
           {
             "index": 74,
@@ -903,72 +903,72 @@
           {
             "index": 1,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 2,
             "kind": "key",
-            "label": "Bluetooth : BT_DEVICE_1"
+            "label": "Bluetooth: BT_DEVICE_1"
           },
           {
             "index": 3,
             "kind": "key",
-            "label": "Bluetooth : BT_DEVICE_2"
+            "label": "Bluetooth: BT_DEVICE_2"
           },
           {
             "index": 4,
             "kind": "key",
-            "label": "Bluetooth : BT_DEVICE_3"
+            "label": "Bluetooth: BT_DEVICE_3"
           },
           {
             "index": 5,
             "kind": "key",
-            "label": "Bluetooth : BT_DEVICE_4"
+            "label": "Bluetooth: BT_DEVICE_4"
           },
           {
             "index": 6,
             "kind": "key",
-            "label": "Bluetooth : BT_CLEAR"
+            "label": "Bluetooth: BT_CLEAR"
           },
           {
             "index": 7,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 8,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 9,
             "kind": "key",
-            "label": "LED : LED_EFFECT_SELECT SOLID"
+            "label": "LED: LED_EFFECT_SELECT SOLID"
           },
           {
             "index": 10,
             "kind": "key",
-            "label": "LED : LED_EFFECT_SELECT BREATHE"
+            "label": "LED: LED_EFFECT_SELECT BREATHE"
           },
           {
             "index": 11,
             "kind": "key",
-            "label": "LED : LED_EFFECT_SELECT SWIRL"
+            "label": "LED: LED_EFFECT_SELECT SWIRL"
           },
           {
             "index": 12,
             "kind": "key",
-            "label": "LED : LED_EFFECT_SELECT SPEC"
+            "label": "LED: LED_EFFECT_SELECT SPEC"
           },
           {
             "index": 13,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 14,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 15,
@@ -978,12 +978,12 @@
           {
             "index": 16,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 17,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 18,
@@ -1013,32 +1013,32 @@
           {
             "index": 23,
             "kind": "key",
-            "label": "LED : LED_EFFECT"
+            "label": "LED: LED_EFFECT"
           },
           {
             "index": 24,
             "kind": "key",
-            "label": "LED : LED_BRIGHTNESS_UP"
+            "label": "LED: LED_BRIGHTNESS_UP"
           },
           {
             "index": 25,
             "kind": "key",
-            "label": "LED : LED_SPEED_UP"
+            "label": "LED: LED_SPEED_UP"
           },
           {
             "index": 26,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 27,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 28,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 29,
@@ -1048,22 +1048,22 @@
           {
             "index": 30,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 31,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 32,
             "kind": "key",
-            "label": "page 0x0c usage 0x00b4"
+            "label": "C_REWIND"
           },
           {
             "index": 33,
             "kind": "key",
-            "label": "page 0x0c usage 0x00b3"
+            "label": "C_FAST_FORWARD"
           },
           {
             "index": 34,
@@ -1083,67 +1083,67 @@
           {
             "index": 37,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 38,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 39,
             "kind": "key",
-            "label": "LED : LED_EFFECT_ON_OFF"
+            "label": "LED: LED_EFFECT_ON_OFF"
           },
           {
             "index": 40,
             "kind": "key",
-            "label": "LED : LED_BRIGHTNESS_DOWN"
+            "label": "LED: LED_BRIGHTNESS_DOWN"
           },
           {
             "index": 41,
             "kind": "key",
-            "label": "LED : LED_SPEED_DOWN"
+            "label": "LED: LED_SPEED_DOWN"
           },
           {
             "index": 42,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 43,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 44,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 45,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 46,
             "kind": "key",
-            "label": "Naya : MODULE_FORCE_CHARGING"
+            "label": "Naya: MODULE_FORCE_CHARGING"
           },
           {
             "index": 47,
             "kind": "key",
-            "label": "Sortie : BT_OUT"
+            "label": "Output: BT_OUT"
           },
           {
             "index": 48,
             "kind": "key",
-            "label": "Sortie : USB_DEVICE"
+            "label": "Output: USB_DEVICE"
           },
           {
             "index": 49,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 50,
@@ -1158,57 +1158,57 @@
           {
             "index": 52,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 53,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 54,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 55,
             "kind": "key",
-            "label": "LED : LED_COLOR WHITE"
+            "label": "LED: LED_COLOR WHITE"
           },
           {
             "index": 56,
             "kind": "key",
-            "label": "LED : LED_COLOR RED"
+            "label": "LED: LED_COLOR RED"
           },
           {
             "index": 57,
             "kind": "key",
-            "label": "LED : LED_COLOR GREEN"
+            "label": "LED: LED_COLOR GREEN"
           },
           {
             "index": 58,
             "kind": "key",
-            "label": "LED : LED_COLOR BLUE"
+            "label": "LED: LED_COLOR BLUE"
           },
           {
             "index": 59,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 60,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 61,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 62,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 63,
@@ -1218,52 +1218,52 @@
           {
             "index": 64,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 65,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 66,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 67,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 68,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 69,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 70,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 71,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 72,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 73,
             "kind": "key",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 74,
@@ -1308,372 +1308,372 @@
           {
             "index": 82,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 83,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 84,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 85,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 86,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 87,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 88,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 89,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 90,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 91,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 92,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 93,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 94,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 95,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 96,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 97,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 98,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 99,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 100,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 101,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 102,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 103,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 104,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 105,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 106,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 107,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 108,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 109,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 110,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 111,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 112,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 113,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 114,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 115,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 116,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 117,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 118,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 119,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 120,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 121,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 122,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 123,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 124,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 125,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 126,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 127,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 128,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 129,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 130,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 131,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 132,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 133,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 134,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 135,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 136,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 137,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 138,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 139,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 140,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 141,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 142,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 143,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 144,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 145,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 146,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 147,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 148,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 149,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 150,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 151,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 152,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 153,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 154,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 155,
             "kind": "second",
-            "label": "Aucune action"
+            "label": "No action"
           }
         ]
       }
@@ -1685,202 +1685,202 @@
           {
             "index": 0,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 1,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 2,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 3,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 4,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 5,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 6,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 7,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 8,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 9,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 10,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 11,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 12,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 13,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 14,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 15,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 16,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 17,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 18,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 19,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 20,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 21,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 22,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 23,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 24,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 25,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 26,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 27,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 28,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 29,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 30,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 31,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 32,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 33,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 34,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 35,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 36,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 37,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 38,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 39,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           }
         ]
       },
@@ -1915,82 +1915,82 @@
           {
             "index": 5,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 6,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 7,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 8,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 9,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 10,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 11,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 12,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 13,
             "kind": "binding",
-            "label": "Souris : molette verticale -1"
+            "label": "Mouse: vertical wheel -1"
           },
           {
             "index": 14,
             "kind": "binding",
-            "label": "Souris : molette verticale +1"
+            "label": "Mouse: vertical wheel +1"
           },
           {
             "index": 15,
             "kind": "binding",
-            "label": "Souris : molette horizontale -1"
+            "label": "Mouse: horizontal wheel -1"
           },
           {
             "index": 16,
             "kind": "binding",
-            "label": "Souris : molette horizontale +1"
+            "label": "Mouse: horizontal wheel +1"
           },
           {
             "index": 17,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 18,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 19,
             "kind": "binding",
-            "label": "Souris : boutons M3"
+            "label": "Mouse: buttons M3"
           },
           {
             "index": 20,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 21,
@@ -2020,7 +2020,7 @@
           {
             "index": 26,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 27,
@@ -2045,47 +2045,47 @@
           {
             "index": 31,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 32,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 33,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 34,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 35,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 36,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 37,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 38,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 39,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           }
         ]
       },
@@ -2120,177 +2120,177 @@
           {
             "index": 5,
             "kind": "binding",
-            "label": "Souris : déplacement Y -1"
+            "label": "Mouse: Y movement -1"
           },
           {
             "index": 6,
             "kind": "binding",
-            "label": "Souris : déplacement Y +1"
+            "label": "Mouse: Y movement +1"
           },
           {
             "index": 7,
             "kind": "binding",
-            "label": "Souris : déplacement X -1"
+            "label": "Mouse: X movement -1"
           },
           {
             "index": 8,
             "kind": "binding",
-            "label": "Souris : déplacement X +1"
+            "label": "Mouse: X movement +1"
           },
           {
             "index": 9,
             "kind": "binding",
-            "label": "Souris : molette verticale +1"
+            "label": "Mouse: vertical wheel +1"
           },
           {
             "index": 10,
             "kind": "binding",
-            "label": "Souris : molette verticale -1"
+            "label": "Mouse: vertical wheel -1"
           },
           {
             "index": 11,
             "kind": "binding",
-            "label": "Souris : boutons M1"
+            "label": "Mouse: buttons M1"
           },
           {
             "index": 12,
             "kind": "binding",
-            "label": "Souris : boutons M3"
+            "label": "Mouse: buttons M3"
           },
           {
             "index": 13,
             "kind": "binding",
-            "label": "Souris : boutons M2"
+            "label": "Mouse: buttons M2"
           },
           {
             "index": 14,
             "kind": "binding",
-            "label": "Souris : boutons M4"
+            "label": "Mouse: buttons M4"
           },
           {
             "index": 15,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 16,
             "kind": "binding",
-            "label": "Souris : molette verticale -1"
+            "label": "Mouse: vertical wheel -1"
           },
           {
             "index": 17,
             "kind": "binding",
-            "label": "Souris : molette verticale +1"
+            "label": "Mouse: vertical wheel +1"
           },
           {
             "index": 18,
             "kind": "binding",
-            "label": "Souris : molette horizontale -1"
+            "label": "Mouse: horizontal wheel -1"
           },
           {
             "index": 19,
             "kind": "binding",
-            "label": "Souris : molette horizontale +1"
+            "label": "Mouse: horizontal wheel +1"
           },
           {
             "index": 20,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 21,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 22,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 23,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 24,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 25,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 26,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 27,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 28,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 29,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 30,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 31,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 32,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 33,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 34,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 35,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 36,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 37,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 38,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 39,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           }
         ]
       },
@@ -2345,27 +2345,27 @@
           {
             "index": 9,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 10,
             "kind": "binding",
-            "label": "Souris : molette verticale -1"
+            "label": "Mouse: vertical wheel -1"
           },
           {
             "index": 11,
             "kind": "binding",
-            "label": "Souris : molette verticale +1"
+            "label": "Mouse: vertical wheel +1"
           },
           {
             "index": 12,
             "kind": "binding",
-            "label": "Souris : molette horizontale -1"
+            "label": "Mouse: horizontal wheel -1"
           },
           {
             "index": 13,
             "kind": "binding",
-            "label": "Souris : molette horizontale +1"
+            "label": "Mouse: horizontal wheel +1"
           },
           {
             "index": 14,
@@ -2375,7 +2375,7 @@
           {
             "index": 15,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 16,
@@ -2390,22 +2390,22 @@
           {
             "index": 18,
             "kind": "binding",
-            "label": "page 0x0c usage 0x00b4"
+            "label": "C_REWIND"
           },
           {
             "index": 19,
             "kind": "binding",
-            "label": "page 0x0c usage 0x00b3"
+            "label": "C_FAST_FORWARD"
           },
           {
             "index": 20,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 21,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 22,
@@ -2415,7 +2415,7 @@
           {
             "index": 23,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 24,
@@ -2440,32 +2440,32 @@
           {
             "index": 28,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 29,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 30,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 31,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 32,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 33,
             "kind": "binding",
-            "label": "Aucune action"
+            "label": "No action"
           },
           {
             "index": 34,
@@ -2480,22 +2480,22 @@
           {
             "index": 36,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 37,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 38,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           },
           {
             "index": 39,
             "kind": "binding",
-            "label": "(vide)"
+            "label": "(empty)"
           }
         ]
       }

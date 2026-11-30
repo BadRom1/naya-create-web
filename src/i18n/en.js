@@ -602,7 +602,8 @@ export default {
     welcome: {
       title: 'Connection',
       lead: 'To get started, click “Connect the Create Left” or “Demo mode” in the top bar.',
-      notLoaded: 'Interface not loaded: the page is probably opened as file:// (or the browser is too old). Serve it with <code>python3 -m http.server 8000</code>, then open http://localhost:8000 in Chrome, Edge or Chromium.',
+      notLoaded: 'Interface not loaded: the page is probably opened as file:// (or the browser is too old). Serve it with <code>python3 -m http.server 8000</code>, then open http://localhost:8000 in Chrome, Edge, Opera or Chromium.',
+      browsers: 'Requires a Chromium-based desktop browser: Chrome, Edge, Opera or Chromium. Firefox, Safari and mobile browsers (including every browser on iPhone and iPad) do not support Web Serial; some other Chromium-based browsers, such as Brave, may disable it.',
       hint: 'Close NayaFlow, then connect the left half.',
       hintDebug: 'Only the left half (Left, USB 37D1:0064) is offered: it relays the configuration. Close NayaFlow before connecting (the serial port is exclusive). Once connected, the profile is read automatically, without writing anything.',
       about: 'Free software, not affiliated with Naya.',
@@ -613,7 +614,7 @@ export default {
     },
     keymap: {
       layers: 'Layers',
-      hint: 'Click a key, then an action in the library on the right. On layers 1 and above, “⌂” shows the layer 0 key at the same place.',
+      hint: 'Click a key, then an action in the library on the right, or drag an action onto a key. On layers 1 and above, “⌂” shows the layer 0 key at the same place.',
       hintDebug: 'The board shows the 74 keys (indices 0x00 to 0x49, NayaFlow’s <code>position_id</code>) at their physical place: the layout (staggered columns, bevelled keys, thumbs) is taken from the NayaFlow application. In the middle, module slots 0x4A to 0x51 (read-only; the greyed “Float” row is an assumed place for 0x50 and 0x51). Hover a key for its full action; Tab enters the board on the selected key, arrow keys move to the next key. On the other layers, “⌂” shows the layer 0 key at the same position.',
       details: 'Selected key',
       detailsHint: 'Choose a key to see its details.',
@@ -855,7 +856,8 @@ export default {
       file: 'The page is opened as file://.',
       insecure: 'The page is not served in a secure context (https or localhost).',
       noSerial: 'This browser does not provide Web Serial.',
-      notice: 'Keyboard connection unavailable. {cause} You need Chrome, Edge or Chromium (Firefox and Safari do not support Web Serial), a page served over https or from localhost (for example python3 -m http.server 8000, then http://localhost:8000), never as file://. Demo mode is still available.',
+      notice: 'Keyboard connection unavailable. {cause} You need a Chromium-based desktop browser: Chrome, Edge, Opera or Chromium (Firefox, Safari and mobile browsers do not support Web Serial), a page served over https or from localhost (for example python3 -m http.server 8000, then http://localhost:8000), never as file://. Demo mode is still available.',
+      connectUnavailable: 'Keyboard connection unavailable in this browser or on this page: see the notice on the welcome screen.',
     },
   },
   format: {
@@ -1153,6 +1155,38 @@ export default {
     },
     layerList: 'Layer lighting effects',
     moduleList: 'Module list',
+    // Grouped list (drawer, normal mode): group titles, then lines under a title.
+    group: {
+      layer: 'Layer {layer}',
+      led: 'LED colors',
+      layerEffects: 'Layer lighting effects',
+      module: 'Module {name}',
+      other: 'Other changes',
+      count: {
+        one: '{count} change',
+        other: '{count} changes',
+      },
+    },
+    inGroup: {
+      key: '{place}: {from} → {to}',
+      advanced: {
+        one: '{count} advanced setting (details in debug mode)',
+        other: '{count} advanced settings (details in debug mode)',
+      },
+      module: {
+        one: '{count} setting or gesture',
+        other: '{count} settings or gestures',
+      },
+      led: {
+        one: 'Layer {layer}: {count} LED',
+        other: 'Layer {layer}: {count} LEDs',
+      },
+      ledOff: {
+        one: 'Layer {layer}: {count} LED switched off',
+        other: 'Layer {layer}: {count} LEDs switched off',
+      },
+      layerList: 'Effect changed on at least one layer',
+    },
   },
   history: {
     noChange: 'No change',

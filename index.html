@@ -106,9 +106,16 @@
             <p class="welcome-lead" data-i18n="page.welcome.lead">
               To get started, click “Connect the Create Left” or “Demo mode” in the top bar.
             </p>
+            <p id="browser-requirement" class="browser-requirement">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="3" y="4" width="18" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M9 20h6M12 16v4" />
+              </svg>
+              <span data-i18n="page.welcome.browsers">Requires a Chromium-based desktop browser: Chrome, Edge, Opera or Chromium. Firefox, Safari and mobile browsers (including every browser on iPhone and iPad) do not support Web Serial; some other Chromium-based browsers, such as Brave, may disable it.</span>
+            </p>
             <p id="serial-support" class="notice bad" data-i18n="page.welcome.notLoaded">
               Interface not loaded: the page is probably opened as file:// (or the browser is too old). Serve it with
-              <code>python3 -m http.server 8000</code>, then open http://localhost:8000 in Chrome, Edge or Chromium.
+              <code>python3 -m http.server 8000</code>, then open http://localhost:8000 in Chrome, Edge, Opera or Chromium.
             </p>
             <p class="hint normal-only" data-i18n="page.welcome.hint">Close NayaFlow, then connect the left half.</p>
             <p class="hint debug-only" data-i18n="page.welcome.hintDebug">
@@ -129,8 +136,8 @@
             <div id="view-keymap" class="view" role="tabpanel" aria-labelledby="tab-keymap">
               <div class="tabs layer-tabs" role="tablist" aria-label="Layers" data-i18n-attr="aria-label:page.keymap.layers" id="layer-tabs"></div>
               <p class="hint normal-only" data-i18n="page.keymap.hint">
-                Click a key, then an action in the library on the right. On layers 1 and above, “⌂” shows the layer 0 key at
-                the same place.
+                Click a key, then an action in the library on the right, or drag an action onto a key. On layers 1 and above,
+                “⌂” shows the layer 0 key at the same place.
               </p>
               <p class="hint debug-only" data-i18n="page.keymap.hintDebug">
                 The board shows the 74 keys (indices 0x00 to 0x49, NayaFlow’s <code>position_id</code>) at their physical

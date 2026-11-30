@@ -62,7 +62,7 @@ import {
   THEME_SETTING_KEY,
   themeAttribute,
 } from './format.js';
-import { changeSummary } from './change-summary.js';
+import { changeGroups } from './change-summary.js';
 import { EditHistory, commitEdit, historyShortcut, isMacPlatform, stepLabel } from './edit-history.js';
 import { buildAction, editorStateFromAction, kindsForLayer } from './editor-model.js';
 import { actionEditorView } from './action-editor.js';
@@ -74,6 +74,7 @@ import {
   pickerCatalog,
   pickerFromAction,
   setSpecial,
+  tileDropStatus,
   toggleModifier,
 } from './action-picker-model.js';
 import { actionLibraryView, keyPickerView, libraryBodyView } from './action-picker-view.js';
@@ -988,6 +989,79 @@ function onPickerSpecial(kind) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Drag and drop of a library tile onto a board key
+// ---------------------------------------------------------------------------
+
+// Private type: the drag carries a tile id, never text a field could receive.
+const TILE_DRAG_TYPE = 'application/x-naya-tile';
+// Tile being dragged: the data is not readable during `dragover`, only its types.
+let draggedTile = null;
+let dropTargetButton = null;
+
+function setDropTarget(btn) {
+  if (dropTargetButton && dropTargetButton !== btn) dropTargetButton.classList.remove('drop-target');
+  dropTargetButton = btn;
+  // Added again on every `dragover`: a render in between may reset `className`.
+  btn?.classList.add('drop-target');
+}
+
+function endTileDrag() {
+  draggedTile = null;
+  setDropTarget(null);
+}
+
+function onLibraryDragstart(e) {
+  const btn = e.target?.closest?.('button.tile[data-tile]');
+  const tile = btn && canEdit() ? libraryCatalog().tiles.find((x) => x.id === btn.dataset.tile) : null;
+  if (!tile) {
+    e.preventDefault();
+    return;
+  }
+  draggedTile = tile;
+  e.dataTransfer.effectAllowed = 'copy';
+  e.dataTransfer.setData(TILE_DRAG_TYPE, tile.id);
+}
+
+/** Board key under the pointer that accepts the dragged tile, or null. */
+function acceptingKey(e) {
+  if (!draggedTile || !e.dataTransfer?.types?.includes(TILE_DRAG_TYPE)) return null;
+  const btn = e.target?.closest?.('button.key[data-key]');
+  if (!btn || btn.disabled) return null;
+  const index = Number(btn.dataset.key);
+  const s = tileDropStatus({ target: state.target, layer: state.layer, index, tile: draggedTile, editable: canEdit() });
+  return s.ok ? { btn, index } : null;
+}
+
+function onBoardDragover(e) {
+  // Stale state: a drag without our type means the previous one never got `dragend`.
+  if (draggedTile && !e.dataTransfer?.types?.includes(TILE_DRAG_TYPE)) endTileDrag();
+  const key = acceptingKey(e);
+  setDropTarget(key?.btn ?? null);
+  if (!key) return;
+  // Accepting the drop: without `preventDefault`, the browser refuses it.
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+}
+
+function onBoardDragleave(e) {
+  // Chrome often reports a null `relatedTarget` between children: keep the ring then,
+  // the next `dragover` (or the drag's end) settles it.
+  const to = e.relatedTarget;
+  if (dropTargetButton && to && !dropTargetButton.contains(to)) setDropTarget(null);
+}
+
+/** Drop: same path as selecting the key then clicking the tile (validation, undo, announcement). */
+function onBoardDrop(e) {
+  const key = acceptingKey(e);
+  const tile = draggedTile;
+  endTileDrag();
+  if (!key) return;
+  e.preventDefault();
+  selectKey(key.index);
+  onPickerTile(tile);
+}
+
 function revertKey() {
   const ref = reference();
   if (!ref || !state.target || actionsLocked()) return;
@@ -1258,8 +1332,12 @@ function onDebugToggle(e) {
 
 function renderConnection() {
   const connected = Boolean(state.session);
-  const serial = isWebSerialAvailable();
-  $('#btn-connect').disabled = connected || state.busy || !serial;
+  const serial = serialUsable();
+  const connect = $('#btn-connect');
+  connect.disabled = connected || state.busy || !serial;
+  // Web Serial missing: the disabled button points at the notice explaining why.
+  setAttr(connect, 'title', serial ? null : t('app.support.connectUnavailable'));
+  setAttr(connect, 'aria-describedby', serial ? null : 'serial-support');
   $('#btn-demo').disabled = connected || state.busy;
   $('#btn-disconnect').hidden = !connected;
   $('#btn-disconnect').disabled = state.busy;
@@ -2228,6 +2306,7 @@ function libraryProps() {
       for (const tab of document.querySelectorAll('#action-library [role="tab"]')) tab.setAttribute('aria-selected', String(!q.trim() && tab.id === `lib-tab-${state.libraryTab}`));
     },
     onTile: onPickerTile,
+    draggable: canEdit(),
     onToggleGroup: (key, open) => {
       if (open) state.libraryClosed.delete(key);
       else state.libraryClosed.add(key);
@@ -2325,8 +2404,8 @@ function renderFlash() {
   }
   const info = planInfo();
   const dirty = isDirty();
-  const summary = state.debug ? [] : changeSummary(differences(), { reference: ref, target: state.target, moduleName: moduleNameOf });
-  replace($('#flash-plan'), planView({ dirty, ...info, summary, debug: state.debug }));
+  const groups = state.debug ? null : changeGroups(differences(), { reference: ref, target: state.target, moduleName: moduleNameOf });
+  replace($('#flash-plan'), planView({ dirty, ...info, groups, debug: state.debug }));
   const simulate = simulateChecked();
   const btn = $('#btn-flash');
   // Icon and label: "Simulate the write" or "Write to keyboard…" (replaced only when they change).
@@ -2482,9 +2561,14 @@ function setupTabsKeyboard(tablist) {
   });
 }
 
+/** Web Serial usable on this page: API present and secure context (https or localhost). */
+function serialUsable() {
+  return isWebSerialAvailable() && Boolean(globalThis.isSecureContext);
+}
+
 function showSupportNotice() {
   const el = $('#serial-support');
-  if (isWebSerialAvailable() && window.isSecureContext) {
+  if (serialUsable()) {
     el.hidden = true;
     return;
   }
@@ -2578,6 +2662,13 @@ function init() {
   setupTabsKeyboard($('#layer-tabs'));
   $('#keymap-grid').addEventListener('keydown', onKeymapGridKeydown);
   $('#keymap-grid').addEventListener('focusin', onKeymapGridFocusin);
+  $('#action-library').addEventListener('dragstart', onLibraryDragstart);
+  $('#keymap-grid').addEventListener('dragover', onBoardDragover);
+  $('#keymap-grid').addEventListener('dragleave', onBoardDragleave);
+  $('#keymap-grid').addEventListener('drop', onBoardDrop);
+  document.addEventListener('dragend', endTileDrag);
+  // `dragend` may never fire if a re-render detached the source tile.
+  document.addEventListener('drop', endTileDrag);
 
   window.addEventListener('beforeunload', (e) => {
     if (state.session?.busy || state.busy || isDirty()) {

@@ -376,10 +376,11 @@ export function differenceText(d) {
 }
 
 /**
- * `summary`: readable lines (`changeSummary`), shown in normal mode instead
- * of the commands and their frames.
+ * Readable changes, shown in normal mode instead of the commands and their
+ * frames: `groups` (`changeGroups`: a heading with its count per area, then
+ * its lines) or, without groups, the flat `summary` lines (`changeSummary`).
  */
-export function planView({ dirty, plan, frames, errors, summary = [], debug = true }) {
+export function planView({ dirty, plan, frames, errors, summary = [], groups = null, debug = true }) {
   if (!dirty) return h('p', { class: 'hint' }, t('views.plan.clean'));
   return h(
     'div',
@@ -387,12 +388,30 @@ export function planView({ dirty, plan, frames, errors, summary = [], debug = tr
     errors.length
       ? h('div', { class: 'error', role: 'alert' }, h('strong', {}, t('views.plan.rejected')), list(errors))
       : !debug
-        ? list(summary, 'plan')
+        ? groups
+          ? changeGroupsView(groups)
+          : list(summary, 'plan')
         : h(
           'ol',
           { class: 'plan' },
           plan.map((c, i) => h('li', {}, c.description, h('code', { class: 'frame' }, frames[i]))),
         ),
+  );
+}
+
+/** Grouped changes: one section per area, heading with its count, then its lines. */
+export function changeGroupsView(groups) {
+  return h(
+    'div',
+    { class: 'change-groups' },
+    groups.map((g) =>
+      h(
+        'section',
+        { class: 'change-group', dataset: { group: g.key } },
+        h('h3', {}, g.title, ' ', h('span', { class: 'change-count' }, t('changes.group.count', { count: g.count }))),
+        list(g.lines, 'plan'),
+      ),
+    ),
   );
 }
 

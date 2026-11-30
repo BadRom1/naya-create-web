@@ -569,7 +569,8 @@ export default {
     welcome: {
       title: 'Connexion',
       lead: 'Pour commencer, cliquez sur « Connecter le Create Left » ou sur « Mode démo », dans la barre du haut.',
-      notLoaded: 'Interface non chargée : la page est sans doute ouverte en file:// (ou le navigateur est trop ancien). Servez-la avec <code>python3 -m http.server 8000</code> puis ouvrez http://localhost:8000 dans Chrome, Edge ou Chromium.',
+      notLoaded: 'Interface non chargée : la page est sans doute ouverte en file:// (ou le navigateur est trop ancien). Servez-la avec <code>python3 -m http.server 8000</code> puis ouvrez http://localhost:8000 dans Chrome, Edge, Opera ou Chromium.',
+      browsers: 'Nécessite un navigateur de bureau basé sur Chromium : Chrome, Edge, Opera ou Chromium. Firefox, Safari et les navigateurs mobiles (dont tous les navigateurs sur iPhone et iPad) ne prennent pas en charge Web Serial ; certains autres navigateurs basés sur Chromium, comme Brave, peuvent le désactiver.',
       hint: 'Fermez NayaFlow, puis connectez la moitié gauche.',
       hintDebug: 'Seule la moitié gauche (Left, USB 37D1:0064) est proposée : c\'est elle qui relaie la configuration. Fermez NayaFlow avant de connecter (le port série est exclusif). Après connexion, le profil est lu automatiquement, sans rien écrire.',
       about: 'Outil libre, non affilié à Naya.',
@@ -580,7 +581,7 @@ export default {
     },
     keymap: {
       layers: 'Couches',
-      hint: 'Cliquez sur une touche, puis sur une action de la bibliothèque à droite. Sur les couches 1 et suivantes, « ⌂ » rappelle la touche de la couche 0 au même endroit.',
+      hint: 'Cliquez sur une touche, puis sur une action de la bibliothèque à droite, ou faites glisser une action sur une touche. Sur les couches 1 et suivantes, « ⌂ » rappelle la touche de la couche 0 au même endroit.',
       hintDebug: 'Le plateau montre les 74 touches (index 0x00 à 0x49, le <code>position_id</code> de NayaFlow) à leur place physique : la disposition (colonnes décalées, touches biseautées, pouces) est relevée dans l\'application NayaFlow. Au centre, les emplacements de modules 0x4A à 0x51 (lecture seule ; la rangée « Float » grisée est une place supposée pour 0x50 et 0x51). Survolez une touche pour son action complète ; Tab entre dans le plateau sur la touche sélectionnée, les flèches passent à la touche voisine. Sur les autres couches, « ⌂ » rappelle la touche de la couche 0 à la même position.',
       details: 'Touche choisie',
       detailsHint: 'Choisissez une touche pour voir ses détails.',
@@ -798,7 +799,8 @@ export default {
       file: 'La page est ouverte en file://.',
       insecure: 'La page n’est pas servie dans un contexte sécurisé (https ou localhost).',
       noSerial: 'Ce navigateur ne fournit pas Web Serial.',
-      notice: 'Connexion au clavier indisponible. {cause} Il faut Chrome, Edge ou Chromium (Firefox et Safari ne prennent pas en charge Web Serial), une page servie en https ou depuis localhost (par exemple python3 -m http.server 8000, puis http://localhost:8000), jamais en file://. Le mode démo reste utilisable.',
+      notice: 'Connexion au clavier indisponible. {cause} Il faut un navigateur de bureau basé sur Chromium : Chrome, Edge, Opera ou Chromium (Firefox, Safari et les navigateurs mobiles ne prennent pas en charge Web Serial), une page servie en https ou depuis localhost (par exemple python3 -m http.server 8000, puis http://localhost:8000), jamais en file://. Le mode démo reste utilisable.',
+      connectUnavailable: 'Connexion au clavier indisponible dans ce navigateur ou sur cette page : voir l’avis de l’écran d’accueil.',
     },
   },
   format: {
@@ -1093,6 +1095,37 @@ export default {
     },
     layerList: 'Effet lumineux des couches',
     moduleList: 'Liste des modules',
+    group: {
+      layer: 'Couche {layer}',
+      led: 'Couleurs des LED',
+      layerEffects: 'Effet lumineux des couches',
+      module: 'Module {name}',
+      other: 'Autres modifications',
+      count: {
+        one: '{count} modification',
+        other: '{count} modifications',
+      },
+    },
+    inGroup: {
+      key: '{place} : {from} → {to}',
+      advanced: {
+        one: '{count} réglage avancé (détail en mode debug)',
+        other: '{count} réglages avancés (détail en mode debug)',
+      },
+      module: {
+        one: '{count} réglage ou geste',
+        other: '{count} réglages ou gestes',
+      },
+      led: {
+        one: 'Couche {layer} : {count} LED',
+        other: 'Couche {layer} : {count} LED',
+      },
+      ledOff: {
+        one: 'Couche {layer} : {count} LED éteinte',
+        other: 'Couche {layer} : {count} LED éteintes',
+      },
+      layerList: 'Effet modifié sur au moins une couche',
+    },
   },
   history: {
     noChange: 'Aucun changement',

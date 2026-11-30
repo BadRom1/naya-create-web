@@ -23,6 +23,7 @@ import {
   setSpecial,
   slotView,
   specialStatus,
+  tileDropStatus,
   tileStatus,
   toggleModifier,
 } from '../src/ui/action-picker-model.js';
@@ -264,4 +265,36 @@ test('assignment: goes through setKey (whitelist) and counts one change', () => 
   // The picker state and the detailed editor read the same action.
   const ed = editorStateFromAction(actionOf(t.layer(0).records.find((r) => r.index === 0x10)), ctx(0));
   assert.deepEqual([ed.kind, ed.usage, ed.mods], ['combo', 0x06, ['LCTRL']]);
+});
+
+test('drag and drop: a tile is accepted on a key by the same rule as a click on its « Tap » slot', () => {
+  const holdTap = setKey(original, 0, 0x10, encodeHoldTap({ layer: 2, tap: { usage: 0x28 } }));
+  const layerTile = catalog.tiles.find((t) => t.type === 'layer' && t.layer === 1);
+  const shortcut = catalog.tiles.find((t) => t.type === 'shortcut');
+  const drop = (target, index, tl, extra = {}) => tileDropStatus({ target, layer: 0, index, tile: tl, ...extra });
+  // Plain key: every kind of tile.
+  for (const tl of [key(0x04), layerTile, shortcut]) assert.equal(drop(original, 0x10, tl).ok, true, tl.id);
+  // Hold-tap key: a key keeps the hold; a layer or a shortcut is refused, with the click's reason.
+  assert.equal(drop(holdTap, 0x10, key(0x04)).ok, true);
+  for (const tl of [layerTile, shortcut]) {
+    const s = drop(holdTap, 0x10, tl);
+    assert.equal(s.ok, false, tl.id);
+    assert.equal(s.reason, tileStatus(start(actionOf(holdTap.layer(0).records.find((r) => r.index === 0x10))), tl, 'tap', ctx(0)).reason);
+  }
+  // Layer missing from the profile.
+  assert.equal(drop(original, 0x10, { ...layerTile, id: 'l-9', layer: 9 }).ok, false);
+  // Module slot (read-only, not a board key), unknown index, missing record, nothing editable.
+  assert.ok(original.layer(0).records.some((r) => r.index === 0x4a));
+  assert.deepEqual(drop(original, 0x4a, key(0x04)), { ok: false, reason: null });
+  assert.equal(drop(original, 0x99, key(0x04)).ok, false);
+  const missing = original.clone();
+  missing.layer(0).records = missing.layer(0).records.filter((r) => r.index !== 0x10);
+  assert.equal(drop(missing, 0x10, key(0x04)).ok, false);
+  assert.equal(drop(original, 0x10, key(0x04), { editable: false }).ok, false);
+  assert.equal(drop(null, 0x10, key(0x04)).ok, false);
+  assert.equal(tileDropStatus({ target: original, layer: 7, index: 0x10, tile: key(0x04) }).ok, false);
+  // Accepted drop = the click path: applyTile on the « Tap » slot then assignKeyPicker.
+  const p = applyTile(start(actionOf(holdTap.layer(0).records.find((r) => r.index === 0x10))), key(0x2c), 'tap', ctx(0));
+  const next = assignKeyPicker(original, holdTap, 0, 0x10, p);
+  assert.equal(toHex(actionOf(next.layer(0).records.find((r) => r.index === 0x10))), toHex(encodeHoldTap({ layer: 2, tap: { usage: 0x2c } })));
 });

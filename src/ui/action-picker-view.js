@@ -20,7 +20,8 @@
  *   `<prefix>-search`, `<prefix>-tab-<key>`, `<prefix>-title`; `lib` by
  *   default), `statusOf(tile) → { ok, reason }` and `isCurrent(tile)`
  *   (default: the key rules), `targetHint` (text under the search field) and
- *   `note` (`{ text, title }`: extra hint under the tabs).
+ *   `note` (`{ text, title }`: extra hint under the tabs), `draggable` (tiles
+ *   can be dragged onto a board key; the drop itself is handled by the caller).
  *   A tile with `wide: true` (or a shortcut) is drawn wide, icon then label.
  *
  * Icons (`action-icons.js`): a square tile shows the icon instead of the text
@@ -275,7 +276,7 @@ function sameTap(picker, activeSlot, t) {
   return false;
 }
 
-function tileButton(tile, { picker, activeSlot, ctx, disabledReason, debug, onTile, statusOf = null, isCurrent = null, groupLabel = null }) {
+function tileButton(tile, { picker, activeSlot, ctx, disabledReason, debug, onTile, statusOf = null, isCurrent = null, groupLabel = null, draggable = false }) {
   const s = disabledReason ? { ok: false, reason: disabledReason } : statusOf ? statusOf(tile) : tileStatus(picker, tile, activeSlot, ctx);
   const current = !disabledReason && (isCurrent ? isCurrent(tile) : sameTap(picker, activeSlot, tile));
   const wide = tile.type === 'shortcut' || Boolean(tile.wide);
@@ -294,6 +295,8 @@ function tileButton(tile, { picker, activeSlot, ctx, disabledReason, debug, onTi
       tabindex: '-1',
       'aria-disabled': s.ok ? null : 'true',
       'aria-current': current ? 'true' : null,
+      // Drag and drop onto a board key (Keymap library only): independent of the selected key.
+      draggable: draggable ? 'true' : null,
       'aria-label': [tile.title, debug ? tile.code : null, current ? t('picker.view.tileCurrent') : null, s.ok ? null : t('picker.view.unavailable', { reason: s.reason })].filter(Boolean).join(', '),
       title,
       onclick: () => {

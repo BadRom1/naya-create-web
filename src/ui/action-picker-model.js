@@ -40,6 +40,8 @@
  * - `slotView(picker, slot, { debug }) → { label, title, empty }`: displayed content of a slot.
  * - `assignKeyPicker(reference, target, layer, index, picker) → Profile`: target unchanged
  *   (same object) if nothing changes; read record reused as is when it matches.
+ * - `tileDropStatus({ target, layer, index, tile, editable }) → { ok, reason }`: can a
+ *   library tile be dropped on board key `index` (main « Tap » slot of layer `layer`)?
  */
 
 import { PAGE } from '../protocol/hid.js';
@@ -48,6 +50,7 @@ import { toHex } from '../protocol/bytes.js';
 import { setKey } from '../model/profile.js';
 import { EDITOR_MODIFIERS, buildAction, editorStateFromAction, sameEditorState, usageOptions } from './editor-model.js';
 import { plainUsageName } from './format.js';
+import { KEY_LAYOUT } from './layout.js';
 import { getLocale, hasKey, localizedError, t } from '../i18n/index.js';
 
 // Labels translated when read (getters): the locale can change without reloading.
@@ -489,4 +492,26 @@ export function assignKeyPicker(reference, target, layer, index, p) {
   const action = buildAction(ed, ctx);
   if (cur && toHex(actionOf(cur)) === toHex(action)) return target;
   return setKey(target, layer, index, action);
+}
+
+// ---------------------------------------------------------------------------
+// Drag and drop of a library tile onto a board key
+// ---------------------------------------------------------------------------
+
+const KEY_INDICES = new Set(KEY_LAYOUT.map((k) => k.index));
+const REFUSED = Object.freeze({ ok: false, reason: null });
+
+/**
+ * Can `tile` be dropped on key `index` of layer `layer`? Same rule as a click
+ * on the tile once the key is selected: the « Tap » slot of the key's picker
+ * (`tileStatus`). Refused without a reason when nothing can be edited, when
+ * `index` is not a board key (module slots are read-only) or when the record
+ * is missing from the layer.
+ */
+export function tileDropStatus({ target, layer, index, tile, editable = true }) {
+  if (!editable || !target || !tile || !KEY_INDICES.has(index)) return REFUSED;
+  const rec = target.layer(layer)?.records.find((r) => r.index === index);
+  if (!rec) return REFUSED;
+  const ctx = { layer, layerIndices: target.layerIndices };
+  return tileStatus(pickerFromAction(actionOf(rec), ctx), tile, 'tap', ctx);
 }

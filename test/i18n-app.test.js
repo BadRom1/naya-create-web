@@ -133,3 +133,30 @@ test('controller texts: French unchanged from before, English with plurals', () 
   assert.equal(enT('app.keymap.layerChanges', { count: 3 }), '(3 changes)');
   assert.equal(enT('app.status.profileRead', { count: 4 }), 'Profile read, 4 layers.');
 });
+
+test('welcome screen: the browser requirement is always stated before connecting (both modes, both languages)', () => {
+  const line = html.match(/<p id="browser-requirement" class="([^"]*)">([\s\S]*?)<\/p>/);
+  assert.ok(line, 'line #browser-requirement');
+  // Neither debug-only nor normal-only, and before the connection hints.
+  assert.doesNotMatch(line[1], /debug-only|normal-only/);
+  assert.ok(html.indexOf('id="browser-requirement"') < html.indexOf('data-i18n="page.welcome.hint"'));
+  // Decorative icon outside the translated text.
+  assert.match(line[2], /<svg[^>]*aria-hidden="true"/);
+  assert.match(line[2], /data-i18n="page.welcome.browsers"/);
+  for (const lang of ['en', 'fr']) {
+    const text = translate(lang, 'page.welcome.browsers');
+    for (const word of ['Chromium', 'Chrome', 'Edge', 'Opera', 'Firefox', 'Safari', 'iPhone', 'iPad', 'Brave']) assert.ok(text.includes(word), `${lang}: ${word}`);
+    assert.match(translate(lang, 'app.support.notice', { cause: '' }), /Opera/, lang);
+  }
+  // Brave: stated cautiously.
+  assert.match(translate('en', 'page.welcome.browsers'), /may disable/);
+  assert.match(translate('fr', 'page.welcome.browsers'), /peuvent le désactiver/);
+});
+
+test('Connect button: without Web Serial, its title and aria-describedby point at the support notice', () => {
+  assert.match(appSource, /setAttr\(connect, 'aria-describedby', serial \? null : 'serial-support'\)/);
+  assert.match(appSource, /setAttr\(connect, 'title', serial \? null : t\('app\.support\.connectUnavailable'\)\)/);
+  assert.ok(hasKey('app.support.connectUnavailable', 'en') && hasKey('app.support.connectUnavailable', 'fr'));
+  // Static HTML: no description fixed in advance (decided at run time).
+  assert.doesNotMatch(html, /id="btn-connect"[^>]*aria-describedby/);
+});

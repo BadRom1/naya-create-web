@@ -12,7 +12,7 @@ The maker, Naya B.V., went bankrupt, and its official tool, NayaFlow, only runs 
 
 ## Requirements
 
-- A **Chromium-based desktop browser** with Web Serial: Chrome, Edge or Chromium. Firefox and Safari do not support Web Serial. Demo mode does not need Web Serial (tested with Chromium only).
+- A **Chromium-based desktop browser** with Web Serial: Chrome, Edge, Opera or Chromium. Firefox and Safari do not support Web Serial, and mobile browsers are not supported (no browser on iPhone or iPad provides it). Some other Chromium-based browsers, such as Brave, may disable Web Serial. Demo mode does not need Web Serial (tested with Chromium only).
 - **NayaFlow closed**, as well as any other program using the keyboard: the serial port is exclusive.
 - Web Serial only works in a secure context: the page must be served over **https** or from **localhost**. It does not work when opened as a `file://` URL.
 - On Linux:
@@ -27,7 +27,7 @@ The page is static (HTML, CSS and native ES modules, no dependency, no build ste
 python3 -m http.server 8000
 ```
 
-then open http://localhost:8000 in Chrome, Edge or Chromium. The same files can be published as they are on any https static host.
+then open http://localhost:8000 in Chrome, Edge, Opera or Chromium. The same files can be published as they are on any https static host.
 
 ## Using it, step by step
 
@@ -41,7 +41,7 @@ then open http://localhost:8000 in Chrome, Edge or Chromium. The same files can 
 2. **Connect**: plug the Left half in over USB, click “Connect the Create Left” and choose the port. Only the left half (USB `37D1:0064`) is offered; the Right half is never opened.
 3. **Read-only first**: the page detects the keyboard and reads the whole profile without writing anything. In normal mode, the top bar shows a status badge (“ready”, “read-only” or “problem”, with the reasons in its tooltip). The firmware version and the “Device” panel (read problems, reasons that block writing) only appear in debug mode.
 4. **Export a backup**: in the **Backup** view, “Export JSON backup” downloads `naya-create-backup-YYYYMMDD-HHMMSS.json`. Keep it: it lets you go back. “Export the modified version” saves the pending changes; “Import a backup…” loads a backup as the version to write (differences are always computed against the keyboard read).
-5. **Edit the keys** (only when writing is allowed, or in demo): in **Keymap**, pick a layer, click a key, then a tile of the **action library** (on the right, or below the board on a narrow screen). The library has the **Basic**, **Extended**, **Layers** and **Shortcuts** tabs, collapsible groups and a search by name or keyword (“copy”, “volume”). The tile fills the active slot of the key panel:
+5. **Edit the keys** (only when writing is allowed, or in demo): in **Keymap**, pick a layer, click a key, then a tile of the **action library** (on the right, or below the board on a narrow screen). The library has the **Basic**, **Extended**, **Layers** and **Shortcuts** tabs, collapsible groups and a search by name or keyword (“copy”, “volume”). You can also drag a tile onto a key of the board: it fills that key's main (tap) action on the current layer, like a click (a key that cannot take it does not highlight). The tile fills the active slot of the key panel:
    - **Tap**, with Ctrl, Shift, Alt and Win chips to turn it into a combination;
    - **Hold**, which only takes a layer (hold = layer, tap = the key; 200 ms, fixed);
    - the “Transparent” (not on layer 0), “No action” and “Revert to keyboard value” buttons.

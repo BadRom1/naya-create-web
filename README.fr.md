@@ -12,7 +12,7 @@ L'éditeur, Naya B.V., a fait faillite, et son outil officiel, NayaFlow, n'exist
 
 ## Prérequis
 
-- Un **navigateur de bureau basé sur Chromium** avec Web Serial : Chrome, Edge ou Chromium. Firefox et Safari ne prennent pas en charge Web Serial. Le mode démo n'en a pas besoin (testé sous Chromium seulement).
+- Un **navigateur de bureau basé sur Chromium** avec Web Serial : Chrome, Edge, Opera ou Chromium. Firefox et Safari ne prennent pas en charge Web Serial, et les navigateurs mobiles ne sont pas pris en charge (aucun navigateur sur iPhone ou iPad ne le fournit). Certains autres navigateurs basés sur Chromium, comme Brave, peuvent désactiver Web Serial. Le mode démo n'en a pas besoin (testé sous Chromium seulement).
 - **NayaFlow fermé**, ainsi que tout autre programme qui utilise le clavier : le port série est exclusif.
 - Web Serial ne fonctionne que dans un contexte sécurisé : la page doit être servie en **https** ou depuis **localhost**. Elle ne fonctionne pas ouverte comme URL `file://`.
 - Sous Linux :
@@ -27,7 +27,7 @@ La page est statique (HTML, CSS et modules ES natifs, sans dépendance ni étape
 python3 -m http.server 8000
 ```
 
-puis ouvrez http://localhost:8000 dans Chrome, Edge ou Chromium. Les mêmes fichiers peuvent être publiés tels quels sur n'importe quel hébergement statique en https.
+puis ouvrez http://localhost:8000 dans Chrome, Edge, Opera ou Chromium. Les mêmes fichiers peuvent être publiés tels quels sur n'importe quel hébergement statique en https.
 
 ## Utilisation pas à pas
 
@@ -41,7 +41,7 @@ puis ouvrez http://localhost:8000 dans Chrome, Edge ou Chromium. Les mêmes fich
 2. **Connecter** : branchez la moitié Left en USB, cliquez sur « Connecter le Create Left » et choisissez le port. Seule la moitié gauche (USB `37D1:0064`) est proposée ; la moitié Right n'est jamais ouverte.
 3. **Lecture seule d'abord** : la page détecte le clavier et lit tout le profil sans rien écrire. En mode normal, la barre du haut affiche un badge d'état (« prêt », « lecture seule » ou « problème », avec les raisons dans son info-bulle). La version du firmware et le panneau « Appareil » (problèmes de lecture, raisons qui bloquent l'écriture) n'apparaissent qu'en mode debug.
 4. **Exporter une sauvegarde** : dans la vue **Sauvegarde**, « Exporter la sauvegarde JSON » télécharge `naya-create-backup-AAAAMMJJ-HHMMSS.json`. Gardez-la : elle permet de revenir en arrière. « Exporter la version modifiée » enregistre les modifications en attente ; « Importer une sauvegarde… » charge une sauvegarde comme version à écrire (les différences sont toujours calculées par rapport à la lecture du clavier).
-5. **Modifier les touches** (seulement si l'écriture est autorisée, ou en démo) : dans **Keymap**, choisissez une couche, cliquez sur une touche, puis sur une tuile de la **bibliothèque d'actions** (à droite, ou sous le plateau sur un écran étroit). La bibliothèque a les onglets **Basique**, **Étendu**, **Couches** et **Raccourcis**, des groupes repliables et une recherche par nom ou mot-clé (« copier », « volume »). La tuile remplit l'emplacement actif du panneau de la touche :
+5. **Modifier les touches** (seulement si l'écriture est autorisée, ou en démo) : dans **Keymap**, choisissez une couche, cliquez sur une touche, puis sur une tuile de la **bibliothèque d'actions** (à droite, ou sous le plateau sur un écran étroit). La bibliothèque a les onglets **Basique**, **Étendu**, **Couches** et **Raccourcis**, des groupes repliables et une recherche par nom ou mot-clé (« copier », « volume »). Vous pouvez aussi faire glisser une tuile sur une touche du plateau : elle remplit l'action principale (appui court) de cette touche sur la couche affichée, comme un clic (une touche qui ne peut pas la recevoir ne se met pas en surbrillance). La tuile remplit l'emplacement actif du panneau de la touche :
    - **Appui**, avec des pastilles Ctrl, Maj, Alt et Win pour en faire une combinaison ;
    - **Appui long**, qui n'accepte qu'une couche (maintien = couche, appui court = la touche ; 200 ms, fixe) ;
    - les boutons « Transparente » (pas sur la couche 0), « Aucune action » et « Rétablir la valeur lue ».

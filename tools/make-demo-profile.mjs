@@ -23,8 +23,7 @@ if (!first) throw new Error('no complete read in the fixture lecture.json');
 
 const backup = toBackup(first.profile, {
   createdAt: '2026-11-25T00:00:00.000Z',
-  // Kept as is: written verbatim into the committed demo/demo-profile.json.
-  source: 'test/fixtures/lecture.json (première lecture complète)',
+  source: 'test/fixtures/lecture.json (first complete read)',
   demo: true,
 });
 // Sanity check: the backup must pass the same checks as an import.
