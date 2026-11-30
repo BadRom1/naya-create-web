@@ -31,18 +31,22 @@
  * et leurs réponses. Capture `couleurs` (strace-couleurs.txt, même jour, 18:19 :
  * couleurs de 3 LED de la carte 2 modifiées dans NayaFlow, qui a aussi réécrit
  * les configs 2 et 3 depuis sa base) : mêmes trames, plus READ LED MAP DATA
- * (0x100D) et WRITE LED MAP DATA (0x100E) et leurs réponses. Les trames sont
- * découpées par le parseur de trames, donc par la longueur annoncée (LEN),
- * jamais par ligne de capture.
+ * (0x100D) et WRITE LED MAP DATA (0x100E) et leurs réponses. Capture `effets`
+ * (strace-effets.txt, 30/11/2026, 09:27-09:31 : effet LED de la couche 2 passé
+ * en Breathe, Spectrum, Swirl puis Solid dans NayaFlow) : seules les trames de
+ * la liste des couches sont gardées, READ LAYER LIST (0x1001) et WRITE LAYER
+ * LIST (0x1002) et leurs réponses ; les UUID des écritures sont remplacés comme
+ * ceux des lectures. Les trames sont découpées par le parseur de trames, donc
+ * par la longueur annoncée (LEN), jamais par ligne de capture.
  *
  * Relancer (depuis n'importe quel dossier) :
  *
  *   node /chemin/vers/naya-create-web/tools/extract-fixtures.mjs \
- *     "/chemin/vers/Naya flow/analysis" [lecture ecriture retour modules gestes gestes2 led couleurs]
+ *     "/chemin/vers/Naya flow/analysis" [lecture ecriture retour modules gestes gestes2 led couleurs effets]
  *
  * Sans nom, toutes les captures sont traitées : le dossier doit contenir
  * strace-lecture.txt, strace-ecriture.txt, strace-retour.txt,
- * strace-modules.txt, strace-gestes.txt, strace-gestes2.txt, strace-led.txt et strace-couleurs.txt. Les JSON produits (quelques
+ * strace-modules.txt, strace-gestes.txt, strace-gestes2.txt, strace-led.txt, strace-couleurs.txt et strace-effets.txt. Les JSON produits (quelques
  * dizaines de Ko) sont les seuls fichiers dérivés des captures à entrer dans le dépôt.
  */
 
@@ -60,6 +64,12 @@ const isModuleConfigFrame = (frame) => frame.type === 0x30 && MODULE_CONFIG_CMDS
 
 const COLOR_CMDS = new Set([0x1009, 0x100b, 0x100c, 0x100d, 0x100e]);
 const isColorFrame = (frame) => frame.type === 0x30 && COLOR_CMDS.has(frame.cmd);
+
+const LAYER_LIST_CMDS = new Set([0x1001, 0x1002]);
+const isLayerListFrame = (frame) => frame.type === 0x30 && LAYER_LIST_CMDS.has(frame.cmd);
+
+const EFFECTS_DESCRIPTION =
+  'Trames complètes du port du Left limitées à la liste des couches : READ LAYER LIST (0x1001), WRITE LAYER LIST (0x1002) et leurs réponses, dans l’ordre chronologique. UUID des lectures et des écritures remplacés par des valeurs fictives (CHK recalculé).';
 
 const COLORS_DESCRIPTION =
   'Trames complètes du port du Left limitées aux configs de modules et aux cartes LED : READ MODULE CONFIG LIST (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C), READ LED MAP DATA (0x100D), WRITE LED MAP DATA (0x100E) et leurs réponses, dans l’ordre chronologique. UUID de la liste remplacés par des valeurs fictives (CHK recalculé).';
@@ -80,6 +90,7 @@ const CAPTURES = [
   ['gestes2', 'strace-gestes2.txt', { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION }],
   ['led', 'strace-led.txt', { keep: isModuleConfigFrame, description: MODULES_DESCRIPTION }],
   ['couleurs', 'strace-couleurs.txt', { keep: isColorFrame, description: COLORS_DESCRIPTION }],
+  ['effets', 'strace-effets.txt', { keep: isLayerListFrame, description: EFFECTS_DESCRIPTION }],
 ];
 
 const DEFAULT_DESCRIPTION =
@@ -89,6 +100,7 @@ const LEFT = 0x50;
 const HOST = 0x00;
 const KEPT_TYPES = new Set([0x30, 0xfe]);
 const READ_LAYER_LIST = 0x1001;
+const WRITE_LAYER_LIST = 0x1002;
 const READ_MODULE_CONFIG_LIST = 0x1009;
 
 const LINE_RE = /^(?:\[pid\s+(\d+)\]|(\d+))?\s*(\d\d:\d\d:\d\d\.\d+|\d{9,}\.\d+)\s+(.*)$/;
@@ -273,17 +285,22 @@ async function extract(file, keep = () => true) {
 }
 
 /**
- * Remplace les UUID des listes. Les réponses de liste tiennent en un paquet
- * dans les captures ; un découpage en plusieurs paquets interrompt l'extraction.
+ * Remplace les UUID des listes : réponses READ LAYER LIST et READ MODULE CONFIG
+ * LIST, et écritures WRITE LAYER LIST (même format d'entrées). Les listes
+ * tiennent en un paquet dans les captures ; un découpage en plusieurs paquets
+ * interrompt l'extraction.
  */
 function anonymize(kept, seenUuids) {
   return kept.map(({ dir, frame }) => {
     const isList =
-      dir === 'K>H' && frame.type === 0x30 && (frame.cmd === READ_LAYER_LIST || frame.cmd === READ_MODULE_CONFIG_LIST);
+      frame.type === 0x30 &&
+      ((dir === 'K>H' && (frame.cmd === READ_LAYER_LIST || frame.cmd === READ_MODULE_CONFIG_LIST)) ||
+        (dir === 'H>K' && frame.cmd === WRITE_LAYER_LIST));
     if (!isList) return { dir, raw: frame.raw };
+    const isLayerList = frame.cmd === READ_LAYER_LIST || frame.cmd === WRITE_LAYER_LIST;
     if (frame.id !== 0 || frame.status !== 0) throw new Error('réponse de liste en plusieurs paquets : non prévue');
     const data = frame.data.slice();
-    if (data[0] !== 0) throw new Error('réponse de liste sans octet 00 en tête');
+    if (data[0] !== 0) throw new Error('liste sans octet 00 en tête');
     let i = 1;
     while (i < data.length) {
       if (i + 4 > data.length) throw new Error('liste tronquée');
@@ -292,7 +309,7 @@ function anonymize(kept, seenUuids) {
       if (i + 4 + n > data.length) throw new Error('entrée de liste tronquée');
       if (n === 16) {
         let fake;
-        if (frame.cmd === READ_LAYER_LIST) {
+        if (isLayerList) {
           if (index > 2) throw new Error(`couche ${index} : pas d'UUID fictif prévu`);
           fake = index + 1;
         } else {
@@ -333,7 +350,7 @@ function postCheck(name, frames, seenUuids) {
 async function main() {
   const [dir, ...names] = process.argv.slice(2);
   if (!dir) {
-    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace> [lecture|ecriture|retour|modules|gestes|gestes2|led|couleurs …]');
+    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace> [lecture|ecriture|retour|modules|gestes|gestes2|led|couleurs|effets …]');
     process.exit(2);
   }
   const unknown = names.filter((n) => !CAPTURES.some(([name]) => name === n));

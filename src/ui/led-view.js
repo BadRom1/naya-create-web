@@ -1,7 +1,8 @@
 /**
  * @module ui/led-view
  *
- * Rendu de l'onglet « LED » : choix de la carte (une par couche), plateau des
+ * Rendu de l'onglet « LED » : choix de la carte (une par couche), effet LED
+ * de la couche (Solid, Breathe, Spectrum, Swirl), plateau des
  * touches coloré d'après la carte, sélecteur de couleur de la LED choisie, des
  * deux barres lumineuses, ligne « Tout le clavier » (une couleur pour toute la
  * carte ou pour toutes les cartes, remise de toute la carte à la valeur lue),
@@ -17,11 +18,12 @@
  * - `handlers` : `onSelectMap(i)`, `onSelectLed(i | null, { fromBoard })`, `onColor(leds, hex)`,
  *   `onReset(leds)`, `onAllColorInput(hex)` (mémorise la couleur de la ligne
  *   « Tout le clavier », sans rien appliquer), `onColorWholeMap(hex)` (carte
- *   affichée), `onColorAllMaps(hex)`, `onRawToggle(open)`.
+ *   affichée), `onColorAllMaps(hex)`, `onEffect(value)` (effet de la couche
+ *   affichée), `onEffectReset()`, `onRawToggle(open)`.
  * Identifiants stables (le focus est rendu après chaque rendu) : `led-map-N`,
  * `led-key-N`, `led-pick`, `led-color-sel`, `led-reset-sel`, `led-bar-KEY`,
  * `led-bar-KEY-reset`, `led-all-color`, `led-all-apply`, `led-all-apply-maps`,
- * `led-all-reset`.
+ * `led-all-reset`, `led-effect`, `led-effect-reset`.
  *
  * Plateau : chaque touche est dessinée par son contour (`KEY_LAYOUT[].path`),
  * seul à recevoir le pointeur (les boîtes englobantes de 0x07/0x24, 0x08/0x27,
@@ -32,7 +34,7 @@
 import { h, svg } from './dom.js';
 import { hexIndex } from './format.js';
 import { BOARD, KEY_LAYOUT, neighborKey } from './layout.js';
-import { allLedIndices, ledMapModel } from './led-editor-model.js';
+import { allLedIndices, layerEffectModel, ledMapModel } from './led-editor-model.js';
 
 const pct = (v, total) => `${((v / total) * 100).toFixed(3)}%`;
 const boxStyle = ({ x, y, w, h: ht }) => ({ left: pct(x, BOARD.width), top: pct(y, BOARD.height), width: pct(w, BOARD.width), height: pct(ht, BOARD.height) });
@@ -78,6 +80,52 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         layerName(index),
       ),
     ),
+  );
+
+  const effect = layerEffectModel({ reference, target, layer: mapIndex });
+  const effectSection = h(
+    'section',
+    { class: 'led-effect', 'aria-labelledby': 'led-effect-title' },
+    h('h3', { id: 'led-effect-title' }, `Effet de la couche (${layerName(mapIndex)})`),
+    effect
+      ? [
+          h(
+            'p',
+            { class: `led-edit-row${effect.modified ? ' modified' : ''}` },
+            h('label', { for: 'led-effect' }, `Effet de la couche, ${layerName(mapIndex)} : `),
+            h(
+              'select',
+              {
+                id: 'led-effect',
+                disabled: !editable,
+                'aria-describedby': 'led-effect-help',
+                onchange: (e) => handlers.onEffect(Number(e.target.value)),
+              },
+              // Valeur lue hors 0..3 : affichée, jamais proposée à l'écriture.
+              effect.known ? null : h('option', { value: String(effect.value), selected: true, disabled: true }, effect.label),
+              effect.options.map((o) => h('option', { value: String(o.value), selected: o.value === effect.value }, o.name)),
+            ),
+            effect.modified ? h('span', { class: 'hint' }, ` · lu : ${effect.readLabel ?? '(absent)'}`) : null,
+            effect.modified ? h('span', { class: 'badge warn' }, 'modifié') : null,
+            ' ',
+            h(
+              'button',
+              { type: 'button', id: 'led-effect-reset', disabled: !editable || !effect.modified, onclick: () => handlers.onEffectReset() },
+              'Rétablir la valeur lue',
+            ),
+          ),
+          h(
+            'div',
+            { class: 'hint', id: 'led-effect-help' },
+            h('ul', {}, effect.options.map((o) => h('li', {}, h('strong', {}, o.name), ` : ${o.help}.`))),
+            h(
+              'p',
+              {},
+              'La vitesse et la luminosité ne sont pas des réglages de couche : elles se règlent depuis le clavier, par les actions LED (touches ou gestes « LED »).',
+            ),
+          ),
+        ]
+      : h('p', { class: 'hint' }, `${layerName(mapIndex)} absente de la liste des couches : effet inconnu.`),
   );
 
   const onBoard = KEY_LAYOUT.filter((k) => rows.has(k.index));
@@ -277,6 +325,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
     mapButtons,
     error ? h('p', { class: 'error', role: 'alert' }, error) : null,
     editable ? null : h('p', { class: 'hint' }, 'Édition indisponible (lecture seule, opération en cours ou clavier déconnecté).'),
+    effectSection,
     board,
     picker,
     selPanel,

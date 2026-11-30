@@ -18,8 +18,8 @@
 import { toHex } from '../protocol/bytes.js';
 import { actionOf, decodeAction } from '../protocol/records.js';
 import { PlanError, compareProfiles, diffToWritePlan, fromBackup, setKey, toBackup } from '../model/profile.js';
-import { moduleConfigTypes, TICK_ANGLE_INDEX } from '../model/module-settings.js';
-import { Session, planToFrames } from '../device/session.js';
+import { TICK_ANGLE_INDEX } from '../model/module-settings.js';
+import { Session, planToFrames, writeContext } from '../device/session.js';
 import { FakeKeyboard } from '../device/fake-keyboard.js';
 import {
   NAYA_LEFT_PRODUCT_ID,
@@ -58,7 +58,7 @@ import {
   resetRecord,
 } from './module-editor-model.js';
 import { moduleScreenView } from './module-view.js';
-import { allLedIndices, applyLedColor, applyLedColorToAllMaps, resetLeds } from './led-editor-model.js';
+import { allLedIndices, applyLayerEffect, applyLedColor, applyLedColorToAllMaps, resetLayerEffect, resetLeds } from './led-editor-model.js';
 import { ledScreenView } from './led-view.js';
 
 const LOG_MAX_LINES = 5000;
@@ -124,7 +124,7 @@ function planInfo() {
   if (!ref || !state.target) return { plan: [], frames: [], errors: [] };
   try {
     const plan = diffToWritePlan(ref, state.target);
-    return { plan, frames: planToFrames(plan, { moduleConfigTypes: moduleConfigTypes(ref) }).map((f) => toHex(f)), errors: [] };
+    return { plan, frames: planToFrames(plan, writeContext(ref)).map((f) => toHex(f)), errors: [] };
   } catch (e) {
     return { plan: [], frames: [], errors: e instanceof PlanError ? e.errors : [e.message] };
   }
@@ -803,6 +803,15 @@ const LED_HANDLERS = {
     const ref = reference();
     if (!ref || !state.target || actionsLocked()) return;
     LED_HANDLERS._change(() => resetLeds(ref, state.target, state.ledMap, leds));
+  },
+  onEffect(value) {
+    if (!canEdit()) return;
+    LED_HANDLERS._change(() => applyLayerEffect(reference(), state.target, state.ledMap, value));
+  },
+  onEffectReset() {
+    const ref = reference();
+    if (!ref || !state.target || actionsLocked()) return;
+    LED_HANDLERS._change(() => resetLayerEffect(ref, state.target, state.ledMap));
   },
   onRawToggle(open) {
     state.ledRawOpen = open;

@@ -14,7 +14,7 @@
  *   et seulement si `ctx.writeEnabled` est vrai (c'est une écriture) ;
  * - REMAP (0x30) lectures 0x1001, 0x1003, 0x1009, 0x100B, 0x100D : ID 00,
  *   STATUS 00 ou 01, DATA = 1 octet (index ; 00 pour les deux listes) ;
- * - REMAP écritures 0x1004, 0x100C, 0x100E : ID 00, STATUS 00,
+ * - REMAP écritures 0x1002, 0x1004, 0x100C, 0x100E : ID 00, STATUS 00,
  *   1 ≤ len(DATA) ≤ 242, et seulement si `ctx.writeEnabled` est vrai ;
  * - pour WRITE MODULE CONFIG DATA (0x100C), en plus, le contenu : DATA =
  *   `[config]` + au moins un enregistrement, index strictement croissants ;
@@ -27,16 +27,24 @@
  * - pour WRITE LED MAP DATA (0x100E), en plus, le contenu : DATA = `[carte]`
  *   + k ≥ 1 enregistrements de 4 octets `[LED][H lo][H hi][S]`, n° de LED
  *   ≤ 0x87 strictement croissants, teinte ≤ 359 et saturation ≤ 100
- *   (`ledValueProblems` de `model/led-colors`).
+ *   (`ledValueProblems` de `model/led-colors`) ;
+ * - pour WRITE LAYER LIST (0x1002), en plus, le contenu : DATA = `00` + au
+ *   moins une entrée `[index][order_id][effet][len][nom × len]`, chacune
+ *   identique, sauf l'effet, à l'entrée de même index de la liste des couches
+ *   lue dans la session (`ctx.layerListEntries`, obligatoire : même order_id,
+ *   même len, même nom), effet 0..3 (`layerEffectProblems`), pas d'index en
+ *   double. Une suppression (`[i] 00 00 00`), un ajout ou un renommage de
+ *   couche sont donc refusés.
  *
- * Refusé notamment : WRITE LAYER LIST, WRITE MODULE CONFIG LIST, CLEAR ALL DATA,
+ * Refusé notamment : WRITE MODULE CONFIG LIST, CLEAR ALL DATA,
  * les macros, les catégories BLE / MODULES / LED / POWER / SPIFLASH / FIRMWARE,
  * toute écriture en plusieurs paquets (ID ≠ 00) et toute adresse autre que le Left.
  *
  * API publique :
  * - `class WhitelistError extends Error`.
  * - `assertAllowed(frame, ctx = {})` : `frame = { src, dst, id, type, cmd, status, data }`,
- *   `ctx = { writeEnabled?: boolean, activityTimeouts?: Uint8Array, moduleConfigTypes?: Map<number, number> }`. Lève
+ *   `ctx = { writeEnabled?: boolean, activityTimeouts?: Uint8Array, moduleConfigTypes?: Map<number, number>,
+ *   layerListEntries?: [{ index, b1, b2, name }] }` (entrées de la liste des couches lue). Lève
  *   `WhitelistError` si la trame n'est pas autorisée.
  */
 
@@ -44,6 +52,7 @@ import { bytesEqual } from './bytes.js';
 import { ADDR, CMD, MAX_DATA, TYPE, commandName, typeName } from './frame.js';
 import { combinedPairProblems, gestureWriteProblems, isGestureSlot, settingWriteProblems } from '../model/module-settings.js';
 import { LED_LAST, ledValueProblems } from '../model/led-colors.js';
+import { layerEffectProblems } from '../model/layer-effects.js';
 
 export class WhitelistError extends Error {
   constructor(message) {
@@ -64,7 +73,7 @@ const REMAP_READS = new Set([
   R.READ_LED_MAP_DATA,
 ]);
 const REMAP_LIST_READS = new Set([R.READ_LAYER_LIST, R.READ_MODULE_CONFIG_LIST]);
-const REMAP_WRITES = new Set([R.WRITE_LAYER_DATA, R.WRITE_MODULE_CONFIG_DATA, R.WRITE_LED_MAP_DATA]);
+const REMAP_WRITES = new Set([R.WRITE_LAYER_LIST, R.WRITE_LAYER_DATA, R.WRITE_MODULE_CONFIG_DATA, R.WRITE_LED_MAP_DATA]);
 
 function isByte(v) {
   return Number.isInteger(v) && v >= 0 && v <= 0xff;
@@ -128,12 +137,47 @@ export function assertAllowed(frame, ctx = {}) {
         const why = ledMapWriteProblem(data);
         if (why) deny(`${what} : ${why}`);
       }
+      if (cmd === R.WRITE_LAYER_LIST) {
+        const why = layerListWriteProblem(data, ctx.layerListEntries);
+        if (why) deny(`${what} : ${why}`);
+      }
       return;
     }
     deny(`${what} non autorisée`);
   }
 
   deny(`catégorie ${typeName(type)} non autorisée`);
+}
+
+/**
+ * Contenu d'une écriture de la liste des couches : `00` puis au moins une
+ * entrée `[index][order_id][effet][len][nom × len]`. Chaque entrée doit
+ * reprendre telle quelle l'entrée de même index lue sur le clavier (`read`),
+ * sauf l'effet, qui doit être défini (0..3) ; pas d'index en double. Renvoie
+ * la raison d'un refus, ou null.
+ */
+function layerListWriteProblem(data, read) {
+  if (!Array.isArray(read)) return 'liste des couches non lue dans cette session';
+  if (data[0] !== 0x00) return `DATA[0] = 0x${data[0].toString(16)} au lieu de 00`;
+  if (data.length < 5) return 'DATA sans entrée : 00 + au moins une entrée attendue';
+  const seen = new Set();
+  for (let o = 1; o < data.length; ) {
+    if (o + 4 > data.length) return 'entrée tronquée en fin de DATA';
+    const [index, orderId, effect, len] = data.subarray(o, o + 4);
+    if (o + 4 + len > data.length) return `entrée de la couche ${index} tronquée (len ${len})`;
+    if (seen.has(index)) return `couche ${index} en double`;
+    seen.add(index);
+    const matches = read.filter((e) => e.index === index);
+    if (matches.length !== 1) return matches.length ? `couche ${index} présente plusieurs fois dans la liste lue` : `couche ${index} absente de la liste lue`;
+    const [ref] = matches;
+    if (orderId !== ref.b1) return `couche ${index} : order_id ${orderId} au lieu de ${ref.b1} (lu)`;
+    if (len !== ref.name.length) return `couche ${index} : len ${len} au lieu de ${ref.name.length} (lu)`;
+    if (!bytesEqual(data.subarray(o + 4, o + 4 + len), ref.name)) return `couche ${index} : nom différent de celui lu`;
+    const problems = layerEffectProblems(effect);
+    if (problems.length) return `couche ${index} : ${problems.join(' ; ')}`;
+    o += 4 + len;
+  }
+  return null;
 }
 
 /**

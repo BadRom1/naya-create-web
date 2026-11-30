@@ -8,6 +8,10 @@
  *   GET KB BATTERY LEVEL → 2 octets ; GET/SET ACTIVITY TIMEOUTS ;
  * - lectures REMAP découpées en paquets de 242 octets de DATA au plus (index +
  *   241 octets de flux), ID décroissant, STATUS 01 puis 00 ;
+ * - WRITE LAYER LIST : chaque entrée remplace celle de même index de la liste
+ *   des couches, qui doit exister avec le même order_id, la même longueur et le
+ *   même nom, et l'effet doit valoir 0 à 3 (sinon INVALID FORMAT, rien n'est
+ *   appliqué), puis accusé `00` ;
  * - écritures WRITE LAYER / MODULE CONFIG / LED MAP DATA : chaque
  *   enregistrement remplace celui de même index (sa longueur peut changer) ou
  *   s'insère à sa place, puis accusé `[index]` ; une écriture de config de
@@ -32,11 +36,12 @@
  * - `currentProfile() → Profile` : état courant (copie).
  */
 
-import { concatBytes } from '../protocol/bytes.js';
+import { bytesEqual, concatBytes } from '../protocol/bytes.js';
 import { ADDR, CMD, FrameParser, STATUS, TYPE, encodeFrame, MAX_DATA } from '../protocol/frame.js';
-import { parseLayerStream, parseLedStream, parseModuleConfigStream, serializeRecords } from '../protocol/records.js';
+import { parseLayerStream, parseLedStream, parseList, parseModuleConfigStream, serializeRecords } from '../protocol/records.js';
 import { Profile } from '../model/profile.js';
 import { CONFIG_RECORD_COUNT } from '../model/module-settings.js';
+import { layerEffectProblems } from '../model/layer-effects.js';
 
 const R = CMD.REMAP;
 const S = CMD.SYSTEM;
@@ -227,6 +232,8 @@ export class FakeKeyboard {
       case R.READ_MODULE_CONFIG_DATA:
       case R.READ_LED_MAP_DATA:
         return this._readPacket(f, reply);
+      case R.WRITE_LAYER_LIST:
+        return this._writeLayerList(f, reply);
       case R.WRITE_LAYER_DATA:
         return this._write(f, reply, this.state.layer(index), parseLayerStream);
       case R.WRITE_MODULE_CONFIG_DATA:
@@ -274,6 +281,26 @@ export class FakeKeyboard {
     const chunk = r.chunks[r.next++];
     if (remaining === 0) this._read = null;
     return reply({ id: remaining, status: remaining ? STATUS.CONTINUE : STATUS.OK, data: concatBytes(index, chunk) });
+  }
+
+  /** WRITE LAYER LIST : seul l'effet d'une entrée existante change (comme l'usage de NayaFlow). */
+  _writeLayerList(f, reply) {
+    let incoming;
+    try {
+      if (f.data[0] !== 0) throw new Error('octet 00 attendu');
+      incoming = parseList(f.data.subarray(1));
+    } catch {
+      return reply({ status: STATUS.INVALID_FORMAT, data: [0] });
+    }
+    const current = this.state.layerList.entries;
+    const ok = incoming.length > 0 && incoming.every((e) => {
+      const c = current.find((x) => x.index === e.index);
+      return c && c.b1 === e.b1 && bytesEqual(c.name, e.name) && layerEffectProblems(e.b2).length === 0;
+    });
+    if (!ok) return reply({ status: STATUS.INVALID_FORMAT, data: [0] });
+    const raw = concatBytes(...current.map((c) => incoming.find((e) => e.index === c.index)?.raw ?? c.raw));
+    this.state = Profile.fromStreams({ ...this.state.streams(), layerList: raw });
+    return reply({ data: [0] });
   }
 
   _write(f, reply, target, parse, accept = () => true) {

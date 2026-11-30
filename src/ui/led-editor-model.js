@@ -37,10 +37,21 @@
  *   règles : LED déjà à cette couleur non réécrites, enregistrement lu repris
  *   tel quel) ; une carte absente de la référence est sautée ; cible
  *   inchangée (même objet) si rien ne change.
+ * - `layerEffectModel({ reference, target, layer }) → { layer, value, label,
+ *   known, readValue, readLabel, modified, options } | null` : effet LED de la
+ *   couche (entrée de la liste des couches) ; `null` si la couche est absente
+ *   de la liste. `label` vaut « inconnu (n) » pour une valeur hors 0..3 ;
+ *   `options` = `LAYER_EFFECTS` (`{ value, name, help }`).
+ * - `applyLayerEffect(reference, target, layer, effect) → Profile` : cible
+ *   inchangée (même objet) si l'effet est déjà celui-là ; l'entrée lue est
+ *   reprise telle quelle si l'effet choisi est celui lu ; lève `RangeError`.
+ * - `resetLayerEffect(reference, target, layer) → Profile` : recopie l'entrée
+ *   **lue sur le clavier** (même une valeur inconnue) ; idem.
  */
 
 import { bytesEqual, toHex } from '../protocol/bytes.js';
-import { setLedValues } from '../model/profile.js';
+import { layerListEntry as layerEntry, replaceLayerListEntry, setLayerEffect, setLedValues } from '../model/profile.js';
+import { LAYER_EFFECTS, layerEffectName } from '../model/layer-effects.js';
 import { KEY_LAST } from '../protocol/records.js';
 import { LED_BARS, LED_KEY_LAST, LED_LAST, encodeLedColor, ledValueToHex, normalizeHexColor } from '../model/led-colors.js';
 
@@ -133,4 +144,39 @@ export function applyLedColorToAllMaps(reference, target, hex) {
     next = applyLedColor(reference, next, index, allLedIndices(next, index), hex);
   }
   return next;
+}
+
+export function layerEffectModel({ reference, target, layer }) {
+  const cur = layerEntry(target, layer);
+  if (!cur) return null;
+  const read = layerEntry(reference, layer);
+  const known = LAYER_EFFECTS.some((e) => e.value === cur.effect);
+  return {
+    layer,
+    value: cur.effect,
+    label: layerEffectName(cur.effect),
+    known,
+    readValue: read ? read.effect : null,
+    readLabel: read ? layerEffectName(read.effect) : null,
+    modified: !read || !bytesEqual(read.raw, cur.raw),
+    options: LAYER_EFFECTS,
+  };
+}
+
+export function applyLayerEffect(reference, target, layer, effect) {
+  const cur = layerEntry(target, layer);
+  if (!cur) throw new RangeError(`couche ${layer} absente de la liste des couches`);
+  if (cur.effect === effect) return target;
+  const read = layerEntry(reference, layer);
+  if (read && read.effect === effect) return resetLayerEffect(reference, target, layer);
+  return setLayerEffect(target, layer, effect);
+}
+
+export function resetLayerEffect(reference, target, layer) {
+  const read = layerEntry(reference, layer);
+  if (!read) throw new RangeError(`couche ${layer} absente de la liste lue`);
+  const cur = layerEntry(target, layer);
+  if (!cur) throw new RangeError(`couche ${layer} absente de la liste des couches`);
+  if (bytesEqual(read.raw, cur.raw)) return target;
+  return replaceLayerListEntry(target, layer, read.raw);
 }

@@ -11,7 +11,9 @@
  *     `layers` / `moduleConfigs` / `ledMaps` des tableaux `[{ index, stream }]`
  *     et `activityTimeouts` 12 octets (ou null). Lève `MalformedStreamError`
  *     si un flux ne se découpe pas exactement.
- *   - champs : `fw` (« a.b.c.d » ou null), `layerList` `{ raw, entries }`,
+ *   - champs : `fw` (« a.b.c.d » ou null), `layerList` `{ raw, entries }`
+ *     (entrées de `parseList`, plus `orderId` = `b1` et `effect` = `b2`, l'effet
+ *     LED de la couche, voir `model/layer-effects`),
  *     `layers` `[{ index, records }]`, `moduleConfigList` `{ raw, entries }`,
  *     `moduleConfigs` `[{ index, records }]`, `ledMaps` `[{ index, records }]`,
  *     `activityTimeouts` (Uint8Array(12) ou null).
@@ -35,6 +37,15 @@
  * - `setModuleSetting(profile, configIndex, settingIndex, value) → Profile` :
  *   `value` est l'octet stocké (voir `model/module-settings` pour l'encodage) ;
  *   lève `RangeError` si `settingWriteProblems` le refuse.
+ * - `layerListEntry(profile, layer) → entrée | null` : entrée de la couche dans
+ *   la liste des couches.
+ * - `replaceLayerListEntry(profile, layer, raw) → Profile` : remplace l'entrée
+ *   (octets bruts `[index][order_id][effet][len][nom]`) de la couche `layer` ;
+ *   lève `RangeError` si la couche est absente de la liste ou y figure deux fois.
+ * - `setLayerEffect(profile, layer, effect) → Profile` : change l'effet LED
+ *   (0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl) de l'entrée `layer` de la liste
+ *   des couches ; order_id et nom restent ceux lus. Lève `RangeError` si
+ *   l'effet n'est pas défini ou si la couche est absente de la liste.
  * - `setLedValues(profile, mapIndex, ledIndices, value) → Profile` : donne la
  *   valeur `value` (3 octets `[H lo][H hi][S]`, voir `model/led-colors`) aux
  *   LED `ledIndices` de la carte LED `mapIndex` ; lève `RangeError` si
@@ -60,6 +71,7 @@ import {
   settingWriteProblems,
 } from './module-settings.js';
 import { ledValueProblems } from './led-colors.js';
+import { layerEffectName, layerEffectProblems } from './layer-effects.js';
 import {
   KEY_COUNT,
   KEY_FIRST,
@@ -105,6 +117,11 @@ export class Profile {
   /** Construit un profil à partir des flux réassemblés (§6.1). */
   static fromStreams({ fw = null, layerList, layers, moduleConfigList, moduleConfigs, ledMaps, activityTimeouts = null }) {
     const list = (raw) => ({ raw: raw.slice(), entries: parseList(raw) });
+    const layerListOf = (raw) => {
+      const l = list(raw);
+      l.entries = l.entries.map((e) => ({ ...e, orderId: e.b1, effect: e.b2 }));
+      return l;
+    };
     const parsed = (items, parse, what) =>
       items.map(({ index, stream }) => {
         try {
@@ -116,7 +133,7 @@ export class Profile {
       });
     return new Profile({
       fw,
-      layerList: list(layerList),
+      layerList: layerListOf(layerList),
       layers: parsed(layers, parseLayerStream, 'couche'),
       moduleConfigList: list(moduleConfigList),
       moduleConfigs: parsed(moduleConfigs, parseModuleConfigStream, 'config'),
@@ -297,6 +314,41 @@ export function setKey(profile, layer, keyIndex, action) {
 }
 
 /**
+ * Change l'effet LED d'une couche : seul l'octet d'effet de son entrée dans la
+ * liste des couches change ; index, order_id, longueur et nom restent ceux lus.
+ * Refuse (RangeError) : effet hors 0..3, couche absente de la liste ou
+ * présente deux fois.
+ */
+export function setLayerEffect(profile, layer, effect) {
+  const problems = layerEffectProblems(effect);
+  if (problems.length) throw new RangeError(`effet de couche refusé : ${problems.join(' ; ')}`);
+  const entry = layerListEntry(profile, layer);
+  if (!entry) throw new RangeError(`couche ${layer} absente de la liste des couches`);
+  const raw = entry.raw.slice();
+  raw[2] = effect;
+  return replaceLayerListEntry(profile, layer, raw);
+}
+
+/** Entrée de la couche `layer` dans la liste des couches, ou null. */
+export function layerListEntry(profile, layer) {
+  return profile?.layerList.entries.find((e) => e.index === layer) ?? null;
+}
+
+/**
+ * Remplace l'entrée de la couche `layer` dans la liste des couches par `raw`
+ * (octets bruts d'une entrée). Renvoie un nouveau profil. Refuse (RangeError) :
+ * couche absente de la liste ou présente plusieurs fois.
+ */
+export function replaceLayerListEntry(profile, layer, raw) {
+  const entries = profile.layerList.entries;
+  const n = entries.filter((e) => e.index === layer).length;
+  if (n === 0) throw new RangeError(`couche ${layer} absente de la liste des couches`);
+  if (n > 1) throw new RangeError(`couche ${layer} présente ${n} fois dans la liste des couches`);
+  const list = concatBytes(...entries.map((e) => (e.index === layer ? raw : e.raw)));
+  return Profile.fromStreams({ ...profile.streams(), layerList: list });
+}
+
+/**
  * Donne une couleur (3 octets `[H lo][H hi][S]`) à des LED d'une carte LED.
  * Seuls les enregistrements nommés sont remplacés ; les autres gardent leurs
  * octets lus. Refuse (RangeError) : carte absente, LED absente, valeur hors
@@ -457,6 +509,38 @@ function changedRecords(what, before, after, errors) {
   return aKeys.filter((k) => !bytesEqual(b.get(k).raw, a.get(k).raw)).map((k) => ({ before: b.get(k), after: a.get(k) }));
 }
 
+/**
+ * Entrées de la liste des couches dont l'effet change. Seul l'octet d'effet
+ * est inscriptible : mêmes entrées, dans le même ordre, avec le même index,
+ * order_id, longueur et nom (ni ajout, ni suppression, ni renommage). Un
+ * nouvel effet doit être défini (0..3) ; un effet lu indéfini mais inchangé
+ * n'est pas écrit.
+ */
+function layerListChanges(dev, tgt, errors) {
+  const before = dev.layerList.entries;
+  const after = tgt.layerList.entries;
+  if (before.length !== after.length) {
+    errors.push(`liste des couches : ${after.length} entrée(s) au lieu de ${before.length} (ajout ou suppression de couche non pris en charge)`);
+    return [];
+  }
+  if (new Set(before.map((e) => e.index)).size !== before.length) {
+    errors.push('liste des couches lue : index en double, effet non inscriptible');
+    return [];
+  }
+  const changes = [];
+  before.forEach((b, i) => {
+    const a = after[i];
+    if (a.index !== b.index || a.orderId !== b.orderId || !bytesEqual(a.name, b.name)) {
+      errors.push(`liste des couches, entrée ${i} (couche ${b.index}) : seul l'effet est inscriptible (index, order_id et nom inchangés)`);
+      return;
+    }
+    if (a.effect === b.effect) return;
+    for (const why of layerEffectProblems(a.effect)) errors.push(`couche ${a.index} : ${why}`);
+    changes.push({ before: b, after: a });
+  });
+  return changes;
+}
+
 /** LED par commande WRITE LED MAP DATA : `[carte]` + 60 × 4 octets = 241 ≤ MAX_DATA. */
 export const LED_PER_COMMAND = Math.floor((MAX_DATA - 1) / 4);
 
@@ -475,7 +559,10 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
 
 /**
  * Plan d'écriture qui amène l'appareil (`deviceProfile`, lu sur le clavier) à
- * l'état `targetProfile`. Ordre : WRITE LAYER DATA par couche croissante, puis
+ * l'état `targetProfile`. Ordre (celui de NayaFlow) : WRITE LAYER LIST d'abord
+ * si l'effet LED d'au moins une couche change (index 00, DATA = `00` + les
+ * seules entrées modifiées, brutes, dans l'ordre de la liste), puis WRITE
+ * LAYER DATA par couche croissante, puis
  * WRITE MODULE CONFIG DATA par config croissante, puis WRITE LED MAP DATA par
  * couche croissante. DATA = `[index]` + enregistrements modifiés, bruts, par
  * index croissant. Toute anomalie lève `PlanError` (jamais de plan partiel).
@@ -495,6 +582,9 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
  *   LED modifiées sont écrites, par commandes de 60 LED au plus
  *   (`LED_PER_COMMAND`) : au-delà, plusieurs WRITE LED MAP DATA successives
  *   pour la même carte, dans l'ordre croissant des LED ;
+ * - liste des couches : seul l'octet d'effet change (0..3, `layerEffectProblems`) ;
+ *   index, order_id, longueur et nom identiques, ni ajout ni suppression de couche ;
+ * - liste des configs de modules : jamais écrite ;
  * - mêmes index et même ordre d'enregistrements que sur l'appareil.
  */
 export function diffToWritePlan(deviceProfile, targetProfile) {
@@ -502,9 +592,7 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
   const dev = deviceProfile;
   const tgt = targetProfile;
   if (!dev.fw || dev.fw !== tgt.fw) errors.push(`firmware différent (appareil ${dev.fw}, cible ${tgt.fw})`);
-  if (!bytesEqual(dev.layerList.raw, tgt.layerList.raw)) {
-    errors.push('liste des couches différente : non inscriptible en v1');
-  }
+  const listChanges = layerListChanges(dev, tgt, errors);
   if (!bytesEqual(dev.moduleConfigList.raw, tgt.moduleConfigList.raw)) {
     errors.push('liste des configs de modules différente : non inscriptible en v1');
   }
@@ -592,8 +680,15 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
       pushCommand(ledCmds, errors, CMD.REMAP.WRITE_LED_MAP_DATA, index, changes.slice(p * LED_PER_COMMAND, (p + 1) * LED_PER_COMMAND), label);
     }
   }
+  const listCmds = [];
+  if (listChanges.length) {
+    const what = listChanges.map((c) => `couche ${c.after.index} ${layerEffectName(c.before.effect)} → ${layerEffectName(c.after.effect)}`).join(', ');
+    const data = concatBytes(0x00, ...listChanges.map((c) => c.after.raw));
+    if (data.length > MAX_DATA) errors.push(`WRITE LAYER LIST : ${data.length} octets à écrire (maximum ${MAX_DATA})`);
+    else listCmds.push({ type: 0x30, cmd: CMD.REMAP.WRITE_LAYER_LIST, index: 0, data, description: `WRITE LAYER LIST : effet LED, ${what}` });
+  }
   if (errors.length) throw new PlanError(errors);
-  return [...layerCmds, ...configCmds, ...ledCmds];
+  return [...listCmds, ...layerCmds, ...configCmds, ...ledCmds];
 }
 
 // ---------------------------------------------------------------------------

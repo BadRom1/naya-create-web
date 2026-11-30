@@ -188,3 +188,41 @@ export function withModuleRead(base, read) {
   const leds = read.ledMaps?.length ? { ledMaps: read.ledMaps } : {};
   return Profile.fromStreams({ ...base.streams(), moduleConfigList: read.listStream, moduleConfigs: read.configs, ...leds });
 }
+
+/**
+ * Épisodes d'une fixture de la liste des couches (`effets` : READ LAYER LIST
+ * et WRITE LAYER LIST seulement), dans l'ordre :
+ * - `{ kind: 'read', listStream }` : flux de la liste (octet `00` retiré) ;
+ * - `{ kind: 'write', hex, frame, ack }` : une écriture et son accusé (hex).
+ */
+export function layerListEpisodes(name = 'effets') {
+  const frames = loadFixture(name);
+  const out = [];
+  let pending = null; // requête H>K en attente de sa réponse
+  for (const { dir, hex, frame: f } of frames) {
+    if (f.type !== TYPE.REMAP || (f.cmd !== R.READ_LAYER_LIST && f.cmd !== R.WRITE_LAYER_LIST)) {
+      throw new Error(`fixture ${name} : trame inattendue ${dir} ${hex}`);
+    }
+    if (dir === 'H>K') {
+      if (pending) throw new Error(`fixture ${name} : requête sans réponse ${pending.hex}`);
+      pending = { hex, frame: f };
+      continue;
+    }
+    if (!pending || pending.frame.cmd !== f.cmd) throw new Error(`fixture ${name} : réponse inattendue ${hex}`);
+    if (f.cmd === R.READ_LAYER_LIST) {
+      const j = joinPackets([{ id: f.id, status: f.status, data: f.data }], 0);
+      if (j.problems.length) throw new Error(`fixture ${name} : ${j.problems.join(' ; ')}`);
+      out.push({ kind: 'read', listStream: j.stream });
+    } else {
+      out.push({ kind: 'write', hex: pending.hex, frame: pending.frame, ack: hex });
+    }
+    pending = null;
+  }
+  if (pending) throw new Error(`fixture ${name} : requête finale sans réponse ${pending.hex}`);
+  return out;
+}
+
+/** Profil `base` dont la liste des couches est remplacée par `listStream`. */
+export function withLayerList(base, listStream) {
+  return Profile.fromStreams({ ...base.streams(), layerList: listStream });
+}

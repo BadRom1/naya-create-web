@@ -55,9 +55,13 @@
  *   appels renvoient la même promesse.
  * - Lecture seule : `busy`, `fw`, `profile`, `activityTimeouts`, `stats`,
  *   `readProblems`, `writeLocked`, `unreliable`.
- * - `planToFrames(plan, { moduleConfigTypes }?) → Uint8Array[]` : trames d'un plan
+ * - `planToFrames(plan, { moduleConfigTypes, layerListEntries }?) → Uint8Array[]` : trames d'un plan
  *   (mêmes fonctions que le flash). `moduleConfigTypes` (`Map<config, type>`, voir
- *   `model/module-settings`) est requis dès que le plan écrit une config de module.
+ *   `model/module-settings`) est requis dès que le plan écrit une config de module ;
+ *   `layerListEntries` (entrées de la liste des couches lue, `profile.layerList.entries`)
+ *   dès qu'il écrit la liste des couches (effet LED d'une couche).
+ * - `writeContext(profile) → { moduleConfigTypes, layerListEntries }` : contexte de
+ *   liste blanche d'un plan calculé depuis la lecture `profile`.
  * - `activityTimeoutsFrame(timeouts) → Uint8Array` : trame SET ACTIVITY TIMEOUTS
  *   (liste blanche comprise).
  * - Constantes : `DEFAULT_TIMING`, `WRITABLE_FW` ('0.3.41.0'), `NAYA_CREATE_VID` (0x37D1),
@@ -123,12 +127,20 @@ function writeFrameObject(command) {
   return { src: ADDR.HOST, dst: ADDR.LEFT, id: 0, type: command.type, cmd: command.cmd, status: 0, data: command.data };
 }
 
+/** Contexte de liste blanche d'un plan calculé depuis la lecture `profile`. */
+export function writeContext(profile) {
+  return {
+    moduleConfigTypes: profile ? moduleConfigTypes(profile) : null,
+    layerListEntries: profile ? profile.layerList.entries : null,
+  };
+}
+
 /** Trames exactes d'un plan d'écriture (liste blanche comprise). */
-export function planToFrames(plan, { moduleConfigTypes: types = null } = {}) {
+export function planToFrames(plan, { moduleConfigTypes: types = null, layerListEntries = null } = {}) {
   if (!Array.isArray(plan)) throw new SessionError('bad-plan', 'plan : tableau attendu');
   return plan.map((c) => {
     const f = writeFrameObject(c);
-    assertAllowed(f, { writeEnabled: true, moduleConfigTypes: types });
+    assertAllowed(f, { writeEnabled: true, moduleConfigTypes: types, layerListEntries });
     return encodeFrame(f);
   });
 }
@@ -310,8 +322,9 @@ export class Session {
     const ctx = {
       writeEnabled: this._writeEnabled,
       activityTimeouts: this._activityTimeouts,
-      // Types des configs d'après la dernière lecture (contenu des écritures de configs).
-      moduleConfigTypes: this._profile ? moduleConfigTypes(this._profile) : null,
+      // D'après la dernière lecture : types des configs (contenu des écritures de
+      // configs) et liste des couches (contenu de WRITE LAYER LIST).
+      ...writeContext(this._profile),
     };
     const frame = { id: 0, status: 0, ...frameObj, data: frameObj.data instanceof Uint8Array ? frameObj.data : Uint8Array.from(frameObj.data ?? []) };
     assertAllowed(frame, ctx);
@@ -570,9 +583,9 @@ export class Session {
     return this._exclusive(() => this._flash(plan, target));
   }
 
-  /** Contexte de liste blanche d'un plan : types des configs de la dernière lecture. */
+  /** Contexte de liste blanche d'un plan : types des configs et liste des couches de la dernière lecture. */
   _planContext() {
-    return { moduleConfigTypes: this._profile ? moduleConfigTypes(this._profile) : null };
+    return writeContext(this._profile);
   }
 
   /** Trame envoyée après une relecture identique (aucune pour un plan vide). */

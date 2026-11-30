@@ -57,7 +57,8 @@ const REFUSED = [
   ['DST 0x51 (Right)', frame(0xfe, 0x1001, [], { dst: 0x51 })],
   ['DST 0x00', frame(0xfe, 0x1001, [], { dst: 0x00 })],
   ['SRC 0x50', frame(0xfe, 0x1001, [], { src: 0x50 })],
-  ['WRITE LAYER LIST', frame(0x30, 0x1002, [0, 0, 0, 0, 0])],
+  // Contenu contrôlé contre la liste lue (absente de CTX) : voir test/layer-effects.test.js.
+  ['WRITE LAYER LIST sans liste des couches lue', frame(0x30, 0x1002, [0, 0, 0, 0, 0])],
   ['WRITE MODULE CONFIG LIST', frame(0x30, 0x100a, [0])],
   ['CLEAR ALL DATA', frame(0x30, 0x10ca, [0])],
   ['READ MACRO LIST', frame(0x30, 0x1005, [0])],
