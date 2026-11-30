@@ -1,5 +1,5 @@
-// 1. Cadrage : exemples de §2, checksum de toutes les trames des fixtures,
-// réassemblage octet par octet et par morceaux, resynchronisation.
+// 1. Framing: §2 examples, checksum of every fixture frame, byte-by-byte and
+// chunked reassembly, resynchronisation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -8,18 +8,18 @@ import { FrameParser, checksum, decodeFrame, encodeFrame } from '../src/protocol
 import { loadFixture } from './helpers/fixtures.js';
 import { setLocale } from '../src/i18n/index.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const ALL = ['lecture', 'ecriture', 'retour', 'couleurs'].flatMap((n) => loadFixture(n));
 
-test('§2 : MEDIA ID REQUEST vers le Right', () => {
+test('§2: MEDIA ID REQUEST to the Right', () => {
   const raw = encodeFrame({ src: 0x00, dst: 0x51, id: 0, type: 0xfe, cmd: 0x1001, status: 0 });
   assert.equal(toHex(raw), 'aa 00 51 00 fe 03 10 01 00 11 04');
   assert.equal(checksum([0x10, 0x01, 0x00]), 0x11);
 });
 
-test('§2 : réponse du Right à GET FW VERSION', () => {
+test('§2: Right response to GET FW VERSION', () => {
   const raw = fromHex('aa 51 00 00 fe 07 10 02 00 00 03 29 00 38 04');
   const f = decodeFrame(raw);
   assert.deepEqual(
@@ -30,7 +30,7 @@ test('§2 : réponse du Right à GET FW VERSION', () => {
   assert.equal(toHex(encodeFrame(f)), toHex(raw));
 });
 
-test('checksum et réencodage de toutes les trames des fixtures', () => {
+test('checksum and re-encoding of every fixture frame', () => {
   assert.ok(ALL.length > 600);
   for (const { raw, frame } of ALL) {
     assert.equal(raw[raw.length - 2], checksum(raw.subarray(6, 6 + raw[5])));
@@ -43,7 +43,7 @@ function streamOf(dir) {
   return concatBytes(...ALL.filter((f) => f.dir === dir).map((f) => f.raw));
 }
 
-test('parseur alimenté octet par octet', () => {
+test('parser fed byte by byte', () => {
   for (const dir of ['H>K', 'K>H']) {
     const expected = ALL.filter((f) => f.dir === dir).map((f) => f.hex);
     const p = new FrameParser();
@@ -54,7 +54,7 @@ test('parseur alimenté octet par octet', () => {
   }
 });
 
-test('parseur alimenté par morceaux aléatoires', () => {
+test('parser fed random chunks', () => {
   let seed = 12345;
   const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
   for (const dir of ['H>K', 'K>H']) {
@@ -73,7 +73,7 @@ test('parseur alimenté par morceaux aléatoires', () => {
   }
 });
 
-test('resynchronisation sur octets parasites et trames invalides', () => {
+test('resynchronises on stray bytes and invalid frames', () => {
   const a = encodeFrame({ src: 0x50, dst: 0, type: 0xfe, cmd: 0x1001 });
   const b = encodeFrame({ src: 0x50, dst: 0, type: 0xfe, cmd: 0x1002, data: [0, 3, 41, 0] });
   const badChk = a.slice();
@@ -89,12 +89,12 @@ test('resynchronisation sur octets parasites et trames invalides', () => {
     got.map((f) => toHex(f.raw)),
     [a, b, a, b].map((x) => toHex(x)),
   );
-  // 3 octets de tête + 1 + trame à CHK faux (11) + AA parasite (6) + trame à EOT faux (15) + 2
+  // 3 leading bytes + 1 + bad-CHK frame (11) + stray AA (6) + bad-EOT frame (15) + 2
   assert.equal(p.stats.bytesDiscarded, 3 + 1 + 11 + 6 + 15 + 2);
   assert.ok(p.stats.invalidFrames >= 3);
 });
 
-test('un AA parasite suivi d’un LEN énorme ne bloque pas la trame suivante', () => {
+test('a stray AA followed by a huge LEN does not block the next frame', () => {
   const a = encodeFrame({ src: 0x50, dst: 0, type: 0xfe, cmd: 0x1001 });
   const p = new FrameParser();
   assert.deepEqual(p.push([0xaa, 0x50, 0x00, 0x00, 0x30, 0xf6]), []);
@@ -103,7 +103,7 @@ test('un AA parasite suivi d’un LEN énorme ne bloque pas la trame suivante', 
   assert.equal(p.pending, 0);
 });
 
-test('encodeFrame refuse une DATA de plus de 242 octets', () => {
+test('encodeFrame rejects DATA longer than 242 bytes', () => {
   assert.throws(() => encodeFrame({ src: 0, dst: 0x50, type: 0x30, cmd: 0x1004, data: new Uint8Array(243) }), RangeError);
   assert.equal(encodeFrame({ src: 0, dst: 0x50, type: 0x30, cmd: 0x1004, data: new Uint8Array(242) }).length, 253);
 });

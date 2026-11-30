@@ -1,22 +1,20 @@
 /**
  * @module i18n
  *
- * Traduction de l'interface, sans DOM (utilisable sous Node et par les
- * couches basses).
+ * UI translation, without DOM (usable under Node and by the lower layers).
  *
- * - `t(key, params)` : texte de la langue courante. `{name}` est remplacé par
- *   `params.name` ; un paramètre qui est lui-même un message (`msg(key, params)`)
- *   est traduit dans la même langue. Une entrée `{ one, other }` (et
- *   éventuellement `'=0'`, `'=2'`… pour une valeur exacte) est une forme
- *   plurielle choisie par `params.count` avec `Intl.PluralRules`.
- * - Repli : langue inconnue → anglais ; clé absente d'une langue → anglais ;
- *   clé absente partout → la clé elle-même, avec un avertissement en console.
- * - `setLocale`, `getLocale`, `availableLocales`, `onLocaleChange`.
- * - `resolveLocale({ stored, languages })` : choix pur de la langue (réglage
- *   mémorisé, puis langues du navigateur, puis anglais).
- * - `localizedError(Classe, key, params)` : erreur dont `message` est en
- *   anglais (journaux) et qui porte `code` et `params` ; `errorMessage(e)` la
- *   traduit au moment de l'affichage.
+ * - `t(key, params)`: text in the current locale. `{name}` is replaced by
+ *   `params.name`; a parameter that is itself a message (`msg(key, params)`)
+ *   is translated in the same locale. An entry `{ one, other }` (optionally
+ *   with `'=0'`, `'=2'`… for an exact value) is a plural form selected by
+ *   `params.count` with `Intl.PluralRules`.
+ * - Fallback: unknown locale → English; key missing in a locale → English;
+ *   key missing everywhere → the key itself, with a console warning.
+ * - `resolveLocale({ stored, languages })`: pure locale choice (stored
+ *   setting, then browser languages, then English).
+ * - `localizedError(ErrorClass, key, params)`: error whose `message` is in
+ *   English (logs) and which carries `code` and `params`; `errorMessage(e)`
+ *   translates it at display time.
  */
 
 import en from './en.js';
@@ -27,7 +25,7 @@ export const availableLocales = Object.freeze(['en', 'fr']);
 
 const DICTIONARIES = Object.freeze({ en, fr });
 
-/** Nom de chaque langue dans sa propre langue (sélecteur EN / FR). */
+/** Name of each locale in its own language (EN / FR selector). */
 export const LOCALE_NAMES = Object.freeze({ en: 'English', fr: 'Français' });
 
 const PLURAL_CATEGORIES = Object.freeze(['zero', 'one', 'two', 'few', 'many', 'other']);
@@ -36,7 +34,7 @@ let current = DEFAULT_LOCALE;
 const listeners = new Set();
 const warned = new Set();
 
-/** Langue prise en charge la plus proche (`fr-CA` → `fr`), ou null. */
+/** Closest supported locale (`fr-CA` → `fr`), or null. */
 export function normalizeLocale(locale) {
   if (typeof locale !== 'string' || !locale) return null;
   const lower = locale.toLowerCase();
@@ -46,8 +44,8 @@ export function normalizeLocale(locale) {
 }
 
 /**
- * Langue à utiliser : réglage mémorisé s'il est connu, sinon la première
- * langue du navigateur prise en charge, sinon l'anglais.
+ * Stored setting if supported, else the first supported browser language,
+ * else English.
  */
 export function resolveLocale({ stored = null, languages = [] } = {}) {
   const saved = normalizeLocale(stored);
@@ -61,7 +59,7 @@ export function resolveLocale({ stored = null, languages = [] } = {}) {
 
 export const getLocale = () => current;
 
-/** Change la langue (inconnue → anglais) ; prévient les abonnés si elle change. Renvoie la langue retenue. */
+/** Unknown locale → English; notifies subscribers only on an actual change. Returns the locale applied. */
 export function setLocale(locale) {
   const next = normalizeLocale(locale) ?? DEFAULT_LOCALE;
   if (next === current) return current;
@@ -70,16 +68,16 @@ export function setLocale(locale) {
   return current;
 }
 
-/** Abonnement aux changements de langue ; renvoie la fonction de désabonnement. */
+/** Returns the unsubscribe function. */
 export function onLocaleChange(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
 
 /**
- * Message différé : traduit au moment de l'affichage (paramètre d'un autre
- * message, problème signalé par une couche basse, entrée du journal).
- * `String(m)`, `${m}` et `[m].join()` donnent le texte dans la langue courante.
+ * Deferred message: translated at display time (parameter of another message,
+ * problem reported by a lower layer, log entry).
+ * `String(m)`, `${m}` and `[m].join()` give the text in the current locale.
  */
 const MESSAGE_PROTO = Object.freeze({
   toString() {
@@ -91,7 +89,7 @@ export const msg = (key, params) => Object.freeze(Object.assign(Object.create(ME
 
 const isMessage = (v) => v !== null && typeof v === 'object' && typeof v.key === 'string' && 'params' in v;
 
-/** Entrée plurielle : objet dont toutes les clés sont des catégories CLDR ou des valeurs exactes `=n`, avec `other`. */
+/** Plural entry: object whose keys are all CLDR categories or exact values `=n`, including `other`. */
 export function isPluralEntry(v) {
   if (v === null || typeof v !== 'object' || Array.isArray(v) || typeof v.other !== 'string') return false;
   return Object.keys(v).every((k) => PLURAL_CATEGORIES.includes(k) || /^=\d+$/.test(k));
@@ -119,7 +117,7 @@ function choosePlural(entry, locale, count) {
   return entry[pluralCategory(locale, count)] ?? entry.other;
 }
 
-/** La clé existe-t-elle dans cette langue (sans repli) ? */
+/** Whether the key exists in this locale (no fallback). */
 export function hasKey(key, locale = current) {
   const dict = DICTIONARIES[normalizeLocale(locale) ?? DEFAULT_LOCALE];
   return lookup(dict, key) !== undefined;
@@ -131,7 +129,7 @@ function formatParam(locale, v) {
   return String(v);
 }
 
-/** Texte de `key` dans `locale`, avec repli sur l'anglais puis sur la clé. */
+/** Text of `key` in `locale`, falling back to English, then to the key. */
 export function translate(locale, key, params = {}) {
   const loc = normalizeLocale(locale) ?? DEFAULT_LOCALE;
   let entry = lookup(DICTIONARIES[loc], key);
@@ -148,19 +146,18 @@ export function translate(locale, key, params = {}) {
   return text.replace(/\{(\w+)\}/g, (whole, name) => (Object.hasOwn(p, name) && p[name] !== undefined && p[name] !== null ? formatParam(loc, p[name]) : whole));
 }
 
-/** Texte de `key` dans la langue courante. */
 export const t = (key, params) => translate(current, key, params);
 
-/** Traduit un message différé (`msg(...)`), ou renvoie une chaîne telle quelle. */
+/** Translates a deferred message (`msg(...)`); any other value is returned as a string (`''` for null/undefined). */
 export function render(m, locale = current) {
   if (isMessage(m)) return translate(locale, m.key, m.params);
   return m === null || m === undefined ? '' : String(m);
 }
 
 /**
- * Erreur traduisible : `message` en anglais (journaux, console), `code` (clé
- * du dictionnaire) et `params` pour l'affichage dans la langue de l'interface.
- * `Classe` garde le type attendu par les appelants (RangeError, TypeError…).
+ * Translatable error: `message` in English (logs, console), `code` (dictionary
+ * key) and `params` for display in the UI locale.
+ * `ErrorClass` keeps the type callers expect (RangeError, TypeError…).
  */
 export function localizedError(ErrorClass, key, params = {}, options) {
   const e = new ErrorClass(translate(DEFAULT_LOCALE, key, params), options);
@@ -169,14 +166,14 @@ export function localizedError(ErrorClass, key, params = {}, options) {
   return e;
 }
 
-/** Marque une erreur existante comme traduisible (classes d'erreur du projet). */
+/** Makes an existing error translatable (project error classes): sets `error.code` = dictionary key and `error.params`. */
 export function localize(error, key, params = {}) {
   error.code = key;
   error.params = params;
   return error;
 }
 
-/** Texte d'une erreur dans la langue courante (ou `locale`) : traduction de son `code`, sinon son `message`. */
+/** Error text in the current locale (or `locale`): translation of its `code` if it is a known key, else its `message`. */
 export function errorMessage(e, locale = current) {
   if (e === null || e === undefined) return '';
   if (typeof e === 'string') return e;

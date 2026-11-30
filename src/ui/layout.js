@@ -1,46 +1,45 @@
 /**
  * @module ui/layout
  *
- * Disposition physique des 74 touches du Naya Create (index 0x00-0x49 =
- * `position_id`) et de la zone centrale des modules, dans la mise en page de
- * l'application NayaFlow (onglet Key Mapping).
+ * Physical layout of the 74 keys of the Naya Create (index 0x00-0x49 =
+ * `position_id`) and of the central module area, following the layout of the
+ * NayaFlow application (Key Mapping tab).
  *
- * Provenance : géométrie relevée sur l'interface de NayaFlow 1.25.1 (positions
- * et tailles mesurées à l'écran, contours simplifiés en polygones) ; aucun
- * fichier, code, icône ni tracé de NayaFlow n'est repris. Les valeurs sont
- * arrondies à la demi-unité et les coins arrondis sont recalculés ici
- * (`roundedOutlinePath`).
+ * Origin: geometry measured on the NayaFlow 1.25.1 UI (positions and sizes
+ * measured on screen, outlines simplified to polygons); no NayaFlow file,
+ * code, icon or path is reused. Values are rounded to the half unit and the
+ * rounded corners are recomputed here (`roundedOutlinePath`).
  *
- * Unités : 1 unité = 1 px CSS de NayaFlow à l'échelle 1 ; le plateau mesure
- * `BOARD.width` × `BOARD.height`, origine en haut à gauche de la touche 0x00.
+ * Units: 1 unit = 1 NayaFlow CSS px at scale 1; the board measures
+ * `BOARD.width` × `BOARD.height`, origin at the top left of key 0x00.
  *
- * Ce qui reste approché :
- * - zone des modules : position des emplacements relevée sur une capture
- *   d'écran (±5 unités), taille supposée ;
- * - 0x50 / 0x51 placés sur la rangée « float » grisée de NayaFlow : déduction
- *   (PROTOCOL.md §9.2 les dit inutilisés) ;
- * - les contours sont simplifiés (polygones arrondis), pas les courbes d'origine.
+ * Still approximate:
+ * - module area: slot positions measured on a screenshot (±5 units), size
+ *   assumed;
+ * - 0x50 / 0x51 placed on NayaFlow's greyed-out "float" row: deduction
+ *   (PROTOCOL.md §9.2 says they are unused);
+ * - outlines are simplified (rounded polygons), not the original curves.
  *
- * API publique (pure, sans DOM) :
- * - `BOARD` : `{ width, height }`.
- * - `THUMB_ORDER` : `{ left, right }`, index des pouces de l'intérieur vers l'extérieur.
- * - `KEY_LAYOUT` : `[{ index, x, y, w, h, outline, path, labelY, side, cluster, column, row }]`
- *   trié par index ; `outline` = sommets `[x, y]` relatifs à la boîte de la
- *   touche ; `path` = tracé SVG (attribut `d`) du contour arrondi, calculé une
- *   fois ; `labelY` = ordonnée du libellé (fraction de `h`) ; `cluster` vaut
- *   `'main'` ou `'thumb'` ; pour le bloc principal, `column` va de 1
- *   (extérieur) à 8 (intérieur) et `row` de 1 (rangée des chiffres) à 5 ; pour
- *   les pouces, `column` va de 1 (intérieur) à 3 (extérieur) et `row` = null.
- * - `MODULE_SLOTS` : `[{ index, module, side, x, y, w, h, hypothesis }]` (0x4A-0x51).
- * - `MODULE_ROWS` : `[{ module, name, x, y, w, h, inactive }]`, libellés de la colonne centrale.
- * - `SIDE_NAMES` : `{ left: 'gauche', right: 'droite' }`.
- * - `keyPosition(index) → objet de KEY_LAYOUT | null`.
- * - `describePosition(index) → string` : « moitié droite, rangée 2 »,
- *   « pouce droit, extérieur », ou « hors grille ».
- * - `describePlace(index) → string` : idem avec la colonne (mode normal).
- * - `neighborKey(index, direction) → index | null` : touche voisine dans la
- *   direction (`'left' | 'right' | 'up' | 'down'`), d'après les centres.
- * - `roundedOutlinePath(outline, radius) → string` : attribut `d` SVG.
+ * Public API (pure, DOM-free):
+ * - `BOARD`: `{ width, height }`.
+ * - `THUMB_ORDER`: `{ left, right }`, thumb key indices from inner to outer.
+ * - `KEY_LAYOUT`: `[{ index, x, y, w, h, outline, path, labelY, side, cluster, column, row }]`
+ *   sorted by index; `outline` = `[x, y]` vertices relative to the key's box;
+ *   `path` = SVG path (`d` attribute) of the rounded outline, computed once;
+ *   `labelY` = label y position (fraction of `h`); `cluster` is `'main'` or
+ *   `'thumb'`; in the main block, `column` goes from 1 (outer) to 8 (inner)
+ *   and `row` from 1 (number row) to 5; for thumb keys, `column` goes from 1
+ *   (inner) to 3 (outer) and `row` = null.
+ * - `MODULE_SLOTS`: `[{ index, module, side, x, y, w, h, hypothesis }]` (0x4A-0x51).
+ * - `MODULE_ROWS`: `[{ module, name, x, y, w, h, inactive }]`, labels of the central column.
+ * - `SIDE_NAMES`: `{ left, right }`, translated side names.
+ * - `keyPosition(index) → KEY_LAYOUT entry | null`.
+ * - `describePosition(index) → string`: "right half, row 2",
+ *   "right thumb, outer", or "off grid" (translated).
+ * - `describePlace(index) → string`: same with the column (normal mode).
+ * - `neighborKey(index, direction) → index | null`: neighbouring key in the
+ *   direction (`'left' | 'right' | 'up' | 'down'`), based on centres.
+ * - `roundedOutlinePath(outline, radius) → string`: SVG `d` attribute.
  */
 
 import { t } from '../i18n/index.js';
@@ -57,14 +56,14 @@ export const SIDE_NAMES = Object.freeze({
 });
 
 /*
- * Contours de la moitié gauche : [largeur, hauteur, ordonnée du libellé, sommets].
- * La moitié droite utilise le miroir horizontal (NayaFlow dessine des contours
- * symétriques, à une demi-unité près).
+ * Left-half outlines: [width, height, label y, vertices].
+ * The right half uses the horizontal mirror (NayaFlow draws symmetric
+ * outlines, to within half a unit).
  */
 const SHAPES = {
   square: [44, 44, 0.5, [[1, 1], [43, 1], [43, 43], [1, 43]]],
   thumb: [44, 58, 0.52, [[1, 1], [43, 1], [43, 56.5], [1, 56.5]]],
-  // Rangée 1 : bord supérieur incliné, de plus en plus plat vers le centre.
+  // Row 1: slanted top edge, flatter towards the centre.
   r1c1: [44, 54, 0.5, [[1, 8], [1, 53], [43, 53], [43, 1]]],
   r1c2: [44, 56, 0.53, [[1, 6.5], [1, 55], [43, 55], [43, 1]]],
   r1c3: [44, 59, 0.52, [[1, 5.5], [1, 58], [43, 58], [43, 1]]],
@@ -72,24 +71,24 @@ const SHAPES = {
   r1c5: [44, 45, 0.52, [[1, 2.5], [1, 43.5], [43, 43.5], [43, 1.5]]],
   r1c6: [44, 48, 0.5, [[1, 1], [1, 47], [43, 47], [43, 2]]],
   r1c7: [45, 50, 0.5, [[2, 1], [2, 48.5], [44, 48.5], [44, 3]]],
-  // Entrée / Suppr : haute, au bas biseauté vers le centre.
+  // Enter / Delete: tall, bottom bevelled towards the centre.
   tall: [45, 100, 0.45, [[1, 1], [6, 98], [27.5, 80], [43.5, 68], [43, 5]]],
-  // G / H : coin inférieur intérieur coupé.
+  // G / H: inner bottom corner cut off.
   bevelSide: [53, 45, 0.51, [[2, 1.5], [2, 43.5], [42.5, 43.5], [52, 10], [43.5, 1.5]]],
-  // B / N : bas en pointe.
+  // B / N: pointed bottom.
   bevelBottom: [45, 59, 0.4, [[2, 1.5], [2, 43], [19, 58], [44, 43], [44, 1.5]]],
-  // Rangée 5 : bord inférieur incliné.
+  // Row 5: slanted bottom edge.
   r5c1: [44, 50, 0.5, [[1, 2], [1, 49], [43, 44], [43, 2]]],
   r5c2: [44, 49, 0.48, [[1, 1], [1, 48], [43, 42], [43, 1]]],
   r5c3: [44, 45, 0.47, [[1, 1], [1, 44], [43, 40], [43, 1]]],
   r5c4: [45, 55, 0.49, [[1, 1.5], [1, 54], [43, 51.5], [43, 1.5]]],
-  // Grande barre d'espace, extrémité intérieure biseautée.
+  // Large space bar, inner end bevelled.
   spaceBar: [112, 53, 0.5, [[1, 2], [1, 51.5], [98, 50.5], [111, 18.5], [95, 2]]],
 };
 
 /*
- * Bloc principal : [index, contour, x, y], valeurs relevées à l'écran dans
- * NayaFlow, arrondies à la demi-unité. Les pouces sont placés à part (voir
+ * Main block: [index, outline, x, y], values measured on screen in NayaFlow,
+ * rounded to the half unit. Thumb keys are placed separately (see
  * THUMB_ORDER).
  */
 const KEYS = [
@@ -115,8 +114,8 @@ const KEYS = [
 ];
 
 /*
- * Colonnes du bloc principal, de l'extérieur (1) vers le centre (8), chacune de
- * haut en bas : le rang dans la colonne donne la rangée.
+ * Main block columns, from outer (1) to centre (8), each top to bottom: the
+ * position within the column gives the row.
  */
 const COLUMNS = {
   left: [
@@ -142,22 +141,22 @@ const COLUMNS = {
 };
 
 /**
- * Ordre des pouces, de l'intérieur (près des modules) vers l'extérieur. C'est
- * le seul endroit qui le fixe : position à l'écran (`THUMB_X`), colonne et
- * `describePosition` en découlent. À l'écran, de gauche à droite :
+ * Thumb key order, from inner (next to the modules) to outer. This is the only
+ * place that defines it: screen position (`THUMB_X`), column and
+ * `describePosition` derive from it. On screen, left to right:
  * 0x25 0x35 0x43 | 0x44 0x36 0x26.
  *
- * Moitié droite confirmée sur un vrai clavier (25/11/2026) : Retour arrière
- * (0x26) est le pouce voisin de la grande barre d'espace, Espace (0x36) celui du
- * milieu, et la touche de couche 1 (0x44) celui du côté des modules. La capture
- * de NayaFlow (Hold, ←, ␣) se lisait donc mal : ne pas changer cet ordre.
+ * Right half confirmed on a real keyboard (2026-11-25): Backspace (0x26) is
+ * the thumb key next to the large space bar, Space (0x36) the middle one, and
+ * the layer 1 key (0x44) the one on the modules side. The NayaFlow capture
+ * (Hold, ←, ␣) had been misread: do not change this order.
  */
 export const THUMB_ORDER = Object.freeze({
   left: Object.freeze([0x43, 0x35, 0x25]),
   right: Object.freeze([0x44, 0x36, 0x26]),
 });
 
-// Abscisses des trois pouces de chaque côté, de l'intérieur vers l'extérieur (relevées dans NayaFlow).
+// x of the three thumb keys on each side, from inner to outer (measured in NayaFlow).
 const THUMB_X = { left: [426, 378, 330], right: [523, 571, 619] };
 const THUMB_Y = 236;
 
@@ -198,9 +197,9 @@ export const KEY_LAYOUT = Object.freeze(buildLayout());
 const BY_INDEX = new Map(KEY_LAYOUT.map((k) => [k.index, k]));
 
 /*
- * Zone centrale : trois colonnes (emplacements gauches, libellés, emplacements
- * droits) sur quatre rangées touch / track / tune / float, comme dans NayaFlow.
- * Positions approchées d'après la capture (voir l'en-tête).
+ * Central area: three columns (left slots, labels, right slots) over four
+ * rows touch / track / tune / float, as in NayaFlow. Positions approximated
+ * from the screenshot (see the header).
  */
 const MODULE_NAMES = [
   ['touch', 'Touch'],
@@ -221,7 +220,7 @@ export const MODULE_SLOTS = Object.freeze(
         y: SLOT.top + r * SLOT.pitch,
         w: SLOT.w,
         h: SLOT.h,
-        // 0x50 / 0x51 : rangée « float » grisée de NayaFlow, emplacements dits inutilisés.
+        // 0x50 / 0x51: NayaFlow's greyed-out "float" row, slots said to be unused.
         hypothesis: module === 'float',
       }),
     ),
@@ -234,14 +233,14 @@ export const MODULE_ROWS = Object.freeze(
   ),
 );
 
-/** Géométrie et place d'une touche (0x00-0x49), ou `null` hors grille. */
+/** Geometry and place of a key (0x00-0x49), or `null` off grid. */
 export function keyPosition(index) {
   return BY_INDEX.get(index) ?? null;
 }
 
 const THUMB_PLACES = ['inner', 'middle', 'outer'];
 
-/** « moitié droite, rangée 2 », « pouce gauche, extérieur » ; « hors grille » sinon. */
+/** "right half, row 2", "left thumb, outer"; "off grid" otherwise (translated). */
 export function describePosition(index) {
   const k = keyPosition(index);
   if (!k) return t('layout.offGrid');
@@ -252,9 +251,9 @@ export function describePosition(index) {
 }
 
 /**
- * Place complète, pour le mode normal : rangée et colonne, la colonne comptée
- * depuis le bord extérieur (« moitié gauche, rangée 2, colonne 3 depuis le bord ») ;
- * pouces comme `describePosition`. Une touche y est identifiée sans ambiguïté.
+ * Full place, for normal mode: row and column, the column counted from the
+ * outer edge ("left half, row 2, column 3 from the edge"); thumb keys as in
+ * `describePosition`. It identifies a key unambiguously.
  */
 export function describePlace(index) {
   const k = keyPosition(index);
@@ -266,9 +265,10 @@ const center = (k) => [k.x + k.w / 2, k.y + k.h / 2];
 const DIRECTIONS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 
 /**
- * Touche voisine : parmi les touches dont le centre est dans la direction
- * demandée (à plus de 8 unités) et pas trop de biais (écart latéral au plus
- * 2 × distance + 30), celle qui minimise distance + 2 × écart. `null` au bord.
+ * Neighbouring key: among the keys whose centre lies in the requested
+ * direction (more than 8 units away) and not too far off-axis (lateral offset
+ * at most 2 × distance + 30), the one minimising distance + 2 × offset.
+ * `null` at the edge.
  */
 export function neighborKey(index, direction) {
   const from = keyPosition(index);
@@ -294,8 +294,8 @@ export function neighborKey(index, direction) {
 }
 
 /**
- * Tracé SVG fermé d'un polygone aux coins arrondis (rayon borné par la moitié
- * des côtés adjacents).
+ * Closed SVG path of a polygon with rounded corners (radius capped at half
+ * of the adjacent sides).
  */
 export function roundedOutlinePath(outline, radius = 7) {
   const n = outline.length;

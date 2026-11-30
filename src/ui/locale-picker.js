@@ -1,15 +1,15 @@
 /**
  * @module ui/locale-picker
  *
- * Sélecteur de langue du pied de page : deux petits boutons texte (EN, FR) en
- * `role="radiogroup"` / `role="radio"`, sur le modèle de `theme-picker.js` :
- * tabulation itinérante (un seul arrêt : la langue active), flèches, Début et
- * Fin. Le nom accessible de chaque bouton est la langue dans sa propre langue
- * (« English », « Français »), avec l'attribut `lang` correspondant.
+ * Footer locale picker: two small text buttons (EN, FR) as
+ * `role="radiogroup"` / `role="radio"`, modelled on `theme-picker.js`:
+ * roving tabindex (a single tab stop: the active locale), arrows, Home and
+ * End. Each button's accessible name is the language in its own language
+ * ("English", "Français"), with the matching `lang` attribute.
  *
- * - `localePickerView(locale, onChoose) → HTMLButtonElement[]` ;
- * - `syncLocalePicker(group, locale)` : met à jour `aria-checked` et `tabindex` ;
- * - `nextLocaleChoice(current, key) → langue | null`.
+ * - `localePickerView(locale, onChoose) → HTMLButtonElement[]`;
+ * - `syncLocalePicker(group, locale)`: updates `aria-checked` and `tabindex`;
+ * - `nextLocaleChoice(current, key) → locale | null`.
  */
 
 import { h } from './dom.js';
@@ -17,7 +17,7 @@ import { LOCALE_NAMES, availableLocales } from '../i18n/index.js';
 
 const shown = (locale) => (availableLocales.includes(locale) ? locale : availableLocales[0]);
 
-/** Boutons du groupe ; le conteneur (`role="radiogroup"`) est dans le HTML. */
+/** The group's buttons; the container (`role="radiogroup"`) is in the HTML. */
 export function localePickerView(locale, onChoose) {
   const active = shown(locale);
   return availableLocales.map((l) =>
@@ -40,7 +40,7 @@ export function localePickerView(locale, onChoose) {
   );
 }
 
-/** Met le groupe à jour sans le reconstruire (le focus reste en place). */
+/** Updates the group without rebuilding it (focus stays in place). */
 export function syncLocalePicker(group, locale) {
   const active = shown(locale);
   for (const b of group.querySelectorAll('[role="radio"]')) {
@@ -50,7 +50,7 @@ export function syncLocalePicker(group, locale) {
   }
 }
 
-/** Langue atteinte par une touche (flèches en boucle, Début, Fin), ou null si la touche ne sert pas. */
+/** Locale reached by a key (wrapping arrows, Home, End), or null if the key is not handled. */
 export function nextLocaleChoice(current, key) {
   const values = [...availableLocales];
   const i = values.indexOf(shown(current));

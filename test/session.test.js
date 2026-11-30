@@ -1,6 +1,6 @@
-// Robustesse de la session : relecture finale en échec (B1), trames reçues
-// avant l'envoi (I2), SET ACTIVITY TIMEOUTS armé (I4), écriture série sans fin
-// (I5), écho MEDIA ID tardif (M3), VID USB et double fermeture (M8).
+// Session robustness: failed final readback (B1), frames received before
+// sending (I2), SET ACTIVITY TIMEOUTS with write armed (I4), never-ending serial
+// write (I5), late MEDIA ID echo (M3), USB VID and double close (M8).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -15,7 +15,7 @@ import { FAST_TIMING, LEFT_USB } from './helpers/replay-transport.js';
 import { setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
@@ -39,28 +39,28 @@ function twoCommandTarget(profile) {
 // --- B1 ---------------------------------------------------------------------
 
 const READBACK_FAULTS = [
-  ['pas de réponse à READ LAYER LIST', { kind: 'no-response', type: 0x30, cmd: 0x1001 }, /délai/],
-  ['STATUS d’erreur sur READ LAYER DATA', { kind: 'status', type: 0x30, cmd: 0x1003, status: 0x15 }, /Save Failed/],
+  ['no response to READ LAYER LIST', { kind: 'no-response', type: 0x30, cmd: 0x1001 }, /délai/],
+  ['error STATUS on READ LAYER DATA', { kind: 'status', type: 0x30, cmd: 0x1003, status: 0x15 }, /Save Failed/],
 ];
 
 for (const [name, fault, reason] of READBACK_FAULTS) {
-  test(`B1 : relecture finale en échec (${name}) → rapport d’échec, profil oublié, écriture verrouillée`, async () => {
+  test(`B1: failed final readback (${name}) → failure report, profile dropped, write-locked`, async () => {
     const { fake, session } = await connected({ timing: { ...FAST_TIMING, responseTimeoutMs: 60 } });
     const target = twoCommandTarget(session.profile);
     const plan = diffToWritePlan(session.profile, target);
     fake.injectFault(fault);
     const before = fake.received.length;
 
-    const report = await session.flash(plan, { target }); // ne lève pas
+    const report = await session.flash(plan, { target }); // does not throw
     assert.equal(report.ok, false);
     assert.equal(report.failure, null);
-    assert.equal(report.written.length, 2, 'les deux écritures ont été accusées');
+    assert.equal(report.written.length, 2, 'both writes were acknowledged');
     assert.equal(report.verification.identical, false);
     assert.equal(report.verification.differences, null);
     assert.match(String(report.verification.error), reason);
     assert.match(String(report.verification.problems[0]), /état du clavier inconnu/);
     assert.equal(report.activityTimeouts, null);
-    assert.ok(!fake.received.slice(before).some(isSet), 'pas de SET ACTIVITY TIMEOUTS');
+    assert.ok(!fake.received.slice(before).some(isSet), 'no SET ACTIVITY TIMEOUTS');
 
     assert.equal(session.profile, null);
     assert.equal(session.writeLocked, true);
@@ -74,25 +74,25 @@ for (const [name, fault, reason] of READBACK_FAULTS) {
 
 // --- I2 ---------------------------------------------------------------------
 
-test('I2 : une trame de même TYPE/CMD reçue avant l’envoi n’est pas prise pour la réponse', async () => {
+test('I2: a frame with the same TYPE/CMD received before sending is not taken as the reply', async () => {
   const fake = new FakeKeyboard({ profile: original });
   const stale = encodeFrame({ src: 0x50, dst: 0x00, id: 0, type: 0xfe, cmd: 0x1002, status: 0, data: Uint8Array.of(0, 0, 0, 1) });
   let calls = 0;
-  // Le 2e délai avant écriture est celui de GET FW VERSION : la trame périmée
-  // arrive pendant ce délai, avant l'envoi.
+  // The 2nd pre-write delay is GET FW VERSION's: the stale frame arrives during
+  // that delay, before sending.
   const sleep = async () => {
     if (++calls === 2) fake._onData(stale);
   };
   const session = new Session(fake, { usbInfo: LEFT_USB, timing: { ...FAST_TIMING, preWriteMs: 1 }, sleep });
   const { fw } = await session.detect();
-  assert.equal(fw, '0.3.41.0', 'la vraie réponse est retenue, pas la trame périmée 0.0.0.1');
+  assert.equal(fw, '0.3.41.0', 'the real reply is kept, not the stale 0.0.0.1 frame');
   assert.equal(session.stats.unexpectedFrames, 1);
   await session.readProfile();
-  assert.equal(session.canWrite(), false, 'un incident avant envoi rend la session impropre à l’écriture');
+  assert.equal(session.canWrite(), false, 'an incident before sending makes the session unfit for writing');
   await session.close();
 });
 
-test('I2 : pendant un flash, une trame stricte reçue avant l’envoi arrête tout sans rien écrire', async () => {
+test('I2: during a flash, a strict frame received before sending stops everything without writing', async () => {
   let armed = false;
   let fake;
   const sleep = async () => {
@@ -112,21 +112,21 @@ test('I2 : pendant un flash, une trame stricte reçue avant l’envoi arrête to
   assert.equal(report.ok, false);
   assert.equal(report.failure.command, 0);
   assert.match(String(report.failure.reason), /avant l'envoi/);
-  assert.equal(fake.received.slice(before).filter(isRemapWrite).length, 0, 'aucune écriture envoyée');
+  assert.equal(fake.received.slice(before).filter(isRemapWrite).length, 0, 'no write sent');
   assert.equal(session.writeLocked, true);
   await session.close();
 });
 
 // --- I3, I4 -----------------------------------------------------------------
 
-test('I3/I4 : la simulation annonce SET ACTIVITY TIMEOUTS ; le flash l’envoie écriture armée puis désarmée', async () => {
+test('I3/I4: the simulation announces SET ACTIVITY TIMEOUTS; the flash sends it with write armed, then disarms', async () => {
   const { fake, session } = await connected();
   const target = twoCommandTarget(session.profile);
   const plan = diffToWritePlan(session.profile, target);
   const sim = await session.flash(plan, { simulate: true });
   assert.equal(sim.followUp.description, FOLLOW_UP_DESCRIPTION);
   assert.equal(sim.followUp.frame, 'aa 00 50 00 fe 0f 10 0a 00 90 5f 01 00 e0 93 04 00 30 75 00 00 e6 04');
-  assert.equal((await session.flash([], { simulate: true })).followUp, null, 'plan vide : rien après');
+  assert.equal((await session.flash([], { simulate: true })).followUp, null, 'empty plan: nothing after');
 
   const before = fake.received.length;
   const report = await session.flash(plan, { target });
@@ -134,14 +134,14 @@ test('I3/I4 : la simulation annonce SET ACTIVITY TIMEOUTS ; le flash l’envoie 
   const set = fake.received.slice(before).filter(isSet);
   assert.equal(set.length, 1);
   assert.equal(toHex(set[0].raw), sim.followUp.frame);
-  assert.equal(session._writeEnabled, false, 'écriture désarmée après le flash');
+  assert.equal(session._writeEnabled, false, 'write disarmed after the flash');
   await session.close();
 });
 
-test('I3 : simulation sans délais lus → trame annoncée mais indisponible', async () => {
+test('I3: simulation without read timeouts → frame announced but unavailable', async () => {
   const session = new Session(new FakeKeyboard({ profile: original }), { timing: FAST_TIMING });
-  // Plan sans config de module : sans lecture, la liste blanche ne connaît pas
-  // le type des configs et refuserait leur écriture.
+  // Plan without a module config: without a read, the whitelist does not know
+  // the config types and would refuse writing them.
   const plan = diffToWritePlan(original, setKey(original, 2, 16, encodeKey({ usage: 0x0e, mods: 0x03 })));
   const sim = await session.flash(plan, { simulate: true });
   assert.equal(sim.followUp.frame, null);
@@ -150,7 +150,7 @@ test('I3 : simulation sans délais lus → trame annoncée mais indisponible', a
 
 // --- I5 ---------------------------------------------------------------------
 
-test('I5 : transport.write sans fin → session non fiable, écriture verrouillée, close() aboutit', async () => {
+test('I5: never-ending transport.write → unreliable session, write-locked, close() completes', async () => {
   let closed = false;
   const transport = {
     write: () => new Promise(() => {}),
@@ -168,14 +168,14 @@ test('I5 : transport.write sans fin → session non fiable, écriture verrouill�
   assert.equal(closed, true);
 });
 
-test('I5 : close() aboutit même si transport.close ne se termine jamais', async () => {
+test('I5: close() completes even if transport.close never finishes', async () => {
   const transport = { write: () => new Promise(() => {}), setOnData() {}, close: () => new Promise(() => {}) };
   const session = new Session(transport, { timing: { ...FAST_TIMING, writeTimeoutMs: 30 } });
   await assert.rejects(session.detect(), fr(/sans fin/));
   await session.close();
 });
 
-test('I5 : écriture bloquée pendant un flash → échec, pas de relecture, profil oublié', async () => {
+test('I5: write stuck during a flash → failure, no readback, profile dropped', async () => {
   const { fake, session } = await connected({ timing: { ...FAST_TIMING, writeTimeoutMs: 40 } });
   const target = twoCommandTarget(session.profile);
   const plan = diffToWritePlan(session.profile, target);
@@ -186,7 +186,7 @@ test('I5 : écriture bloquée pendant un flash → échec, pas de relecture, pro
   assert.equal(report.ok, false);
   assert.match(String(report.failure.reason), /sans fin/);
   assert.match(String(report.readback.error), /non fiable/);
-  assert.equal(fake.received.length, before, 'plus rien n’est envoyé');
+  assert.equal(fake.received.length, before, 'nothing more is sent');
   assert.equal(session.profile, null);
   assert.equal(session.canWrite(), false);
   await session.close();
@@ -194,7 +194,7 @@ test('I5 : écriture bloquée pendant un flash → échec, pas de relecture, pro
 
 // --- M3 ---------------------------------------------------------------------
 
-test('M3 : écho MEDIA ID tardif jeté par la purge avant le nouvel essai', async () => {
+test('M3: late MEDIA ID echo discarded by the drain before the retry', async () => {
   const timing = { ...FAST_TIMING, responseTimeoutMs: 40, drainMs: 60 };
   const fake = new FakeKeyboard({ profile: original });
   let cb = null;
@@ -207,7 +207,7 @@ test('M3 : écho MEDIA ID tardif jeté par la purge avant le nouvel essai', asyn
     close: () => fake.close(),
     async write(raw) {
       if (toHex(raw) === MEDIA_ID_REQUEST && ++media === 1) {
-        // Le premier écho arrive après le délai de réponse, pendant la purge.
+        // The first echo arrives after the response timeout, during the drain.
         setTimeout(() => cb(MEDIA_ID_ECHO), timing.responseTimeoutMs + 10);
         return;
       }
@@ -227,7 +227,7 @@ test('M3 : écho MEDIA ID tardif jeté par la purge avant le nouvel essai', asyn
 
 // --- M8 ---------------------------------------------------------------------
 
-test('M8 : VID USB vérifié quand usbInfo le fournit', async () => {
+test('M8: USB VID checked when usbInfo provides it', async () => {
   const run = async (usbInfo) => {
     const s = new Session(new FakeKeyboard({ profile: original }), { usbInfo, timing: FAST_TIMING });
     await s.detect();
@@ -240,7 +240,7 @@ test('M8 : VID USB vérifié quand usbInfo le fournit', async () => {
   assert.deepEqual(good.writeBlockers(), []);
 });
 
-test('M8 : deux close() en parallèle renvoient la même promesse', async () => {
+test('M8: two concurrent close() calls return the same promise', async () => {
   const fake = new FakeKeyboard({ profile: original });
   let n = 0;
   const close = fake.close.bind(fake);

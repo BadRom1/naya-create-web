@@ -1,39 +1,39 @@
 /**
  * @module device/fake-keyboard
  *
- * Faux clavier Left en mémoire : implémente le côté clavier du transport de
- * `Session` (`write`, `setOnData`, `close`). Sert aux tests et au mode démo
- * de l'interface. Il reproduit le comportement capturé :
- * - MEDIA ID REQUEST → écho exact ; GET FW VERSION → 4 octets ;
- *   GET KB BATTERY LEVEL → 2 octets ; GET/SET ACTIVITY TIMEOUTS ;
- * - lectures REMAP découpées en paquets de 242 octets de DATA au plus (index +
- *   241 octets de flux), ID décroissant, STATUS 01 puis 00 ;
- * - WRITE LAYER LIST : chaque entrée remplace celle de même index de la liste
- *   des couches, qui doit exister avec le même order_id, la même longueur et le
- *   même nom, et l'effet doit valoir 0 à 3 (sinon INVALID FORMAT, rien n'est
- *   appliqué), puis accusé `00` ;
- * - écritures WRITE LAYER / MODULE CONFIG / LED MAP DATA : chaque
- *   enregistrement remplace celui de même index (sa longueur peut changer) ou
- *   s'insère à sa place, puis accusé `[index]` ; une écriture de config de
- *   module est refusée (INVALID FORMAT) si un index dépasse 0x27 (comme
- *   NayaCore) ; les réglages écrits sont relus tels quels ;
- * - réponses livrées en morceaux de taille aléatoire (PRNG à graine) pour
- *   exercer le réassemblage.
+ * In-memory fake Left keyboard: implements the keyboard side of the `Session`
+ * transport (`write`, `setOnData`, `close`). Used by the tests and the UI demo
+ * mode. It reproduces the captured behaviour:
+ * - MEDIA ID REQUEST → exact echo; GET FW VERSION → 4 bytes;
+ *   GET KB BATTERY LEVEL → 2 bytes; GET/SET ACTIVITY TIMEOUTS;
+ * - REMAP reads split into packets of at most 242 DATA bytes (index + 241
+ *   stream bytes), decreasing ID, STATUS 01 then 00;
+ * - WRITE LAYER LIST: each entry replaces the layer-list entry with the same
+ *   index, which must exist with the same order_id and the same name, and the
+ *   effect must be 0 to 3 (otherwise INVALID FORMAT, nothing is applied), then
+ *   ack `00`;
+ * - WRITE LAYER / MODULE CONFIG / LED MAP DATA writes: each record replaces
+ *   the one with the same index (its length may change) or is inserted in
+ *   order, then ack `[index]`; a module config write is refused
+ *   (INVALID FORMAT) if an index exceeds 0x27 (like NayaCore); written
+ *   settings are read back as is;
+ * - responses delivered in randomly sized chunks (seeded PRNG) to exercise
+ *   reassembly.
  *
- * API publique :
+ * Public API:
  * - `new FakeKeyboard({ profile, fw = '0.3.41.0', activityTimeouts?, battery?, seed = 1, maxChunk = 24, delayMs = 0 })`
- *   (`profile` : un `Profile` ; ses délais d'activité servent par défaut).
- * - Transport : `write(bytes)`, `setOnData(cb)`, `close()`, `closed`.
- * - `received` : trames reçues de l'hôte (objets `Frame`), dans l'ordre.
- * - `injectFault({ kind, type?, cmd?, status?, data?, apply = false, times = 1 })` :
- *   la prochaine requête qui correspond (`type`/`cmd` facultatifs) reçoit une
- *   réponse fautive. `kind` : `'status'` (STATUS donné, ex. 0x12 Busy),
- *   `'wrong-id'`, `'bad-ack-data'` (DATA donné, par défaut `[index, 0]`),
- *   `'wrong-cmd'` (CMD `respondCmd`, par défaut CMD ^ 1), `'wrong-src'` (réponse émise par 0x51), `'no-response'`,
- *   `'garbage'` (octets parasites `data` avant une réponse normale).
- *   `apply` : appliquer quand même l'écriture demandée.
- * - `sendNoise(bytes)` : émet des octets spontanés vers l'hôte.
- * - `currentProfile() → Profile` : état courant (copie).
+ *   (`profile`: a `Profile`; its activity timeouts are the default).
+ * - Transport: `write(bytes)`, `setOnData(cb)`, `close()`, `closed`.
+ * - `received`: frames received from the host (`Frame` objects), in order.
+ * - `injectFault({ kind, type?, cmd?, status?, data?, apply = false, times = 1 })`:
+ *   the next matching request (`type`/`cmd` optional) gets a faulty response.
+ *   `kind`: `'status'` (given STATUS, e.g. 0x12 Busy), `'wrong-id'`,
+ *   `'bad-ack-data'` (given DATA, default `[index, 0]`), `'wrong-cmd'` (CMD
+ *   `respondCmd`, default CMD ^ 1), `'wrong-src'` (response sent by 0x51),
+ *   `'no-response'`, `'garbage'` (stray bytes `data` before a normal response).
+ *   `apply`: apply the requested write anyway.
+ * - `sendNoise(bytes)`: emits unsolicited bytes towards the host.
+ * - `currentProfile() → Profile`: current state (copy).
  */
 
 import { bytesEqual, concatBytes } from '../protocol/bytes.js';
@@ -48,7 +48,7 @@ const R = CMD.REMAP;
 const S = CMD.SYSTEM;
 const DEFAULT_TIMEOUTS = new Uint8Array([0x90, 0x5f, 0x01, 0x00, 0xe0, 0x93, 0x04, 0x00, 0x30, 0x75, 0x00, 0x00]);
 
-/** PRNG déterministe (mulberry32). */
+/** Deterministic PRNG (mulberry32). */
 function prng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -94,10 +94,6 @@ export class FakeKeyboard {
     this._parser = new FrameParser({ onFrame: (f) => this._handle(f) });
   }
 
-  // -------------------------------------------------------------------------
-  // Transport
-  // -------------------------------------------------------------------------
-
   setOnData(cb) {
     this._onData = cb;
   }
@@ -110,10 +106,6 @@ export class FakeKeyboard {
   async close() {
     this.closed = true;
   }
-
-  // -------------------------------------------------------------------------
-  // Outils de test
-  // -------------------------------------------------------------------------
 
   injectFault(fault) {
     this.faults.push({ times: 1, apply: false, ...fault });
@@ -129,10 +121,6 @@ export class FakeKeyboard {
     p.activityTimeouts = this.timeouts.slice();
     return p;
   }
-
-  // -------------------------------------------------------------------------
-  // Émission en morceaux aléatoires
-  // -------------------------------------------------------------------------
 
   _emit(bytes) {
     let i = 0;
@@ -158,10 +146,6 @@ export class FakeKeyboard {
     this._emit(encodeFrame({ src, dst: ADDR.HOST, id, type: req.type, cmd, status, data: Uint8Array.from(data) }));
   }
 
-  // -------------------------------------------------------------------------
-  // Traitement des requêtes
-  // -------------------------------------------------------------------------
-
   _takeFault(f) {
     const i = this.faults.findIndex((x) => (x.type === undefined || x.type === f.type) && (x.cmd === undefined || x.cmd === f.cmd));
     if (i < 0) return null;
@@ -172,7 +156,7 @@ export class FakeKeyboard {
 
   _handle(f) {
     this.received.push(f);
-    if (f.src !== ADDR.HOST || f.dst !== ADDR.LEFT) return; // pas pour nous
+    if (f.src !== ADDR.HOST || f.dst !== ADDR.LEFT) return; // not for us
     const fault = this._takeFault(f);
     if (fault) {
       if (fault.kind === 'garbage') {
@@ -201,7 +185,7 @@ export class FakeKeyboard {
     this._process(f, false);
   }
 
-  /** Traite une requête ; `silent` : appliquer sans répondre. */
+  /** `silent`: apply without replying. */
   _process(f, silent) {
     const reply = (opts) => {
       if (!silent) this._reply(f, opts);
@@ -269,7 +253,7 @@ export class FakeKeyboard {
     if (f.status === STATUS.OK) {
       const stream = this._stream(f.cmd, index);
       if (!stream) return reply({ status: STATUS.INVALID_ID, data: [index] });
-      const size = MAX_DATA - 1; // 1 octet d'index + 241 octets de flux
+      const size = MAX_DATA - 1; // 1 index byte + 241 stream bytes
       const chunks = [];
       for (let i = 0; i < stream.length; i += size) chunks.push(stream.slice(i, i + size));
       if (chunks.length === 0) chunks.push(new Uint8Array(0));
@@ -284,7 +268,7 @@ export class FakeKeyboard {
     return reply({ id: remaining, status: remaining ? STATUS.CONTINUE : STATUS.OK, data: concatBytes(index, chunk) });
   }
 
-  /** WRITE LAYER LIST : seul l'effet d'une entrée existante change (comme l'usage de NayaFlow). */
+  /** WRITE LAYER LIST: only the effect of an existing entry changes (as NayaFlow uses it). */
   _writeLayerList(f, reply) {
     let incoming;
     try {

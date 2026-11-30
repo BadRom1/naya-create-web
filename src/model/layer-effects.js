@@ -1,24 +1,24 @@
 /**
  * @module model/layer-effects
  *
- * Effet LED de chaque couche : troisième octet d'une entrée de la liste des
- * couches (READ / WRITE LAYER LIST, `[index][order_id][effet][len][nom × len]`).
- * Valeurs confirmées au clavier (essai NayaFlow du 30/11/2026) : 0 Solid,
- * 1 Breathe, 2 Spectrum, 3 Swirl ; toute autre valeur est indéfinie et n'est
- * jamais écrite.
+ * Per-layer LED effect: third byte of a layer list entry (READ / WRITE LAYER
+ * LIST, `[index][order_id][effect][len][name × len]`). Values confirmed on the
+ * keyboard (NayaFlow test of 30/11/2026): 0 Solid, 1 Breathe, 2 Spectrum,
+ * 3 Swirl; any other value is undefined and never written.
  *
- * Attention : ce n'est PAS l'ordre des effets de l'action LED_EFFECT_SELECT
- * (`RGB_EFFECTS` de `protocol/records`, où 2 = SWIRL et 3 = SPEC). Les deux
- * tables restent séparées.
+ * Caution: this is NOT the effect order of the LED_EFFECT_SELECT action
+ * (`RGB_EFFECTS` in `protocol/records`, where 2 = SWIRL and 3 = SPEC). The two
+ * tables stay separate.
  *
- * La vitesse et la luminosité ne sont pas des réglages de couche : elles se
- * règlent depuis le clavier, par les actions LED (rgb_ug).
+ * Speed and brightness are not layer settings: they are adjusted from the
+ * keyboard, through LED actions (rgb_ug).
  *
- * API publique :
- * - `LAYER_EFFECTS` : `[{ value, name, help }]`, dans l'ordre des valeurs.
+ * Public API:
+ * - `LAYER_EFFECTS`: `[{ value, name, help }]`, in value order.
  * - `LAYER_EFFECT_MAX` (3).
- * - `layerEffectName(value) → string` : nom de l'effet, ou « inconnu (n) ».
- * - `layerEffectProblems(value) → string[]` : vide si `value` est un effet défini (entier 0..3).
+ * - `layerEffectName(value) → string`: effect name, or the
+ *   `model.layerEffects.unknown` text for an undefined value.
+ * - `layerEffectProblems(value) → msg[]` (deferred i18n messages): empty if `value` is a defined effect (integer 0..3).
  */
 
 import { msg, t } from '../i18n/index.js';
@@ -45,7 +45,7 @@ export function layerEffectName(value) {
   return String(layerEffectNameMsg(value));
 }
 
-/** Nom de l'effet, ou message différé « inconnu (n) » (paramètre d'un autre message). */
+/** Effect name, or a deferred `model.layerEffects.unknown` message (usable as a parameter of another message). */
 export function layerEffectNameMsg(value) {
   return LAYER_EFFECTS.find((e) => e.value === value)?.name ?? msg('model.layerEffects.unknown', { value: String(value) });
 }

@@ -1,9 +1,9 @@
 /**
  * @module ui/format
  *
- * Mise en forme pour l'interface, sans DOM : libellés courts des touches,
- * catégories d'actions, regroupement des cartes LED, noms des modules, nom du fichier de sauvegarde, copie locale des sauvegardes.
- * Tout est pur (ou prend le stockage en paramètre) : testé sous Node.
+ * UI formatting, DOM-free: short key labels, action categories, LED map
+ * grouping, module names, backup file name, local copy of backups, stored settings.
+ * Everything is pure (or takes the storage as a parameter): tested under Node.
  */
 
 import { hex2, readU32le } from '../protocol/bytes.js';
@@ -13,19 +13,19 @@ import { MODULE_TYPE, moduleRecordName as moduleRecordNameFromTable, moduleTypeI
 import { ledValueToHex } from '../model/led-colors.js';
 import { errorMessage, hasKey, msg, normalizeLocale, render, t } from '../i18n/index.js';
 
-/** Erreur traduite au moment de l'affichage (`String(x)`, `${x}`). */
+/** Error translated at display time (`String(x)`, `${x}`). */
 const errorLabel = (e) => ({ toString: () => errorMessage(e) });
 
 export { hex2 };
 export const hexIndex = (n) => `0x${hex2(n)}`;
 
 // ---------------------------------------------------------------------------
-// Sauvegardes
+// Backups
 // ---------------------------------------------------------------------------
 
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 
-/** `naya-create-backup-AAAAMMJJ-HHMMSS.json`, en heure locale. */
+/** `naya-create-backup-YYYYMMDD-HHMMSS.json`, local time. */
 export function backupFileName(date = new Date(), prefix = 'naya-create-backup') {
   const d = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
   const hms = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
@@ -36,9 +36,9 @@ export const LOCAL_BACKUPS_KEY = 'naya-create-web:backups-before-flash';
 export const LOCAL_BACKUPS_MAX = 5;
 
 /**
- * Garde une copie d'une sauvegarde dans `storage` (localStorage), datée, en
- * ne conservant que les `max` plus récentes. Renvoie `{ ok, count, error? }` :
- * ne lève jamais (stockage plein, refusé ou absent).
+ * Keeps a dated copy of a backup in `storage` (localStorage), retaining only
+ * the `max` most recent ones. Returns `{ ok, count, error? }`: never throws
+ * (storage full, denied or missing).
  */
 export function storeLocalBackup(storage, backup, date = new Date(), max = LOCAL_BACKUPS_MAX) {
   try {
@@ -57,7 +57,7 @@ export function storeLocalBackup(storage, backup, date = new Date(), max = LOCAL
         storage.setItem(LOCAL_BACKUPS_KEY, JSON.stringify(list));
         return { ok: true, count: list.length };
       } catch (e) {
-        // Quota dépassé : on retire la plus ancienne tant qu'il en reste une autre.
+        // Quota exceeded: drop the oldest one as long as another one remains.
         if (list.length <= 1) return { ok: false, count: 0, error: errorLabel(e) };
         list = list.slice(1);
       }
@@ -68,13 +68,13 @@ export function storeLocalBackup(storage, backup, date = new Date(), max = LOCAL
 }
 
 // ---------------------------------------------------------------------------
-// Réglages booléens mémorisés dans le stockage local (mode debug, sauvegarde avant flash)
+// Boolean settings stored in local storage (debug mode, backup before flash)
 // ---------------------------------------------------------------------------
 
 export const DEBUG_SETTING_KEY = 'naya-create-web:debug';
 export const AUTO_BACKUP_SETTING_KEY = 'naya-create-web:auto-backup';
 
-/** Réglage booléen mémorisé ? Faux par défaut, et si le stockage est absent ou refuse la lecture. */
+/** Stored boolean setting? False by default, and when the storage is missing or denies the read. */
 export function loadBoolSetting(storage, key) {
   try {
     return storage?.getItem(key) === '1';
@@ -83,7 +83,7 @@ export function loadBoolSetting(storage, key) {
   }
 }
 
-/** Mémorise un réglage booléen (« 1 », ou clé retirée). Renvoie false si le stockage est absent ou refuse l'écriture. */
+/** Stores a boolean setting (`'1'`, or key removed). Returns false when the storage is missing or denies the write. */
 export function saveBoolSetting(storage, key, on) {
   try {
     if (!storage) return false;
@@ -95,27 +95,26 @@ export function saveBoolSetting(storage, key, on) {
   }
 }
 
-/** Mode debug mémorisé (désactivé par défaut). */
 export const loadDebugSetting = (storage) => loadBoolSetting(storage, DEBUG_SETTING_KEY);
 export const saveDebugSetting = (storage, on) => saveBoolSetting(storage, DEBUG_SETTING_KEY, on);
 
-/** Option « Télécharger une sauvegarde avant d'écrire » mémorisée (désactivée par défaut). */
+/** Stored "download a backup before writing" option (off by default). */
 export const loadAutoBackupSetting = (storage) => loadBoolSetting(storage, AUTO_BACKUP_SETTING_KEY);
 export const saveAutoBackupSetting = (storage, on) => saveBoolSetting(storage, AUTO_BACKUP_SETTING_KEY, on);
 
 // ---------------------------------------------------------------------------
-// Thème : « system » (suit prefers-color-scheme), « light » ou « dark »
+// Theme: `system` (follows prefers-color-scheme), `light` or `dark`
 // ---------------------------------------------------------------------------
 
 /**
- * Clé du thème mémorisé. Le petit script en ligne du <head> d'index.html la
- * lit aussi, avant le rendu, pour éviter un flash : les deux doivent rester
- * d'accord (vérifié par test/theme.test.js).
+ * Stored theme key. The small inline script in the <head> of index.html also
+ * reads it, before rendering, to avoid a flash: both must stay in sync
+ * (checked by test/theme.test.js).
  */
 export const THEME_SETTING_KEY = 'naya-create-web:theme';
 export const THEME_CHOICES = Object.freeze(['system', 'light', 'dark']);
 
-/** Thème mémorisé ; « system » par défaut, pour une valeur inconnue, ou si le stockage est absent ou refuse la lecture. */
+/** Stored theme; `system` by default, for an unknown value, or when the storage is missing or denies the read. */
 export function loadThemeSetting(storage) {
   try {
     const v = storage?.getItem(THEME_SETTING_KEY);
@@ -126,8 +125,8 @@ export function loadThemeSetting(storage) {
 }
 
 /**
- * Mémorise le thème (« system » retire la clé). Renvoie false pour une valeur
- * inconnue (rien n'est écrit) ou si le stockage est absent ou refuse l'écriture.
+ * Stores the theme (`system` removes the key). Returns false for an unknown
+ * value (nothing is written) or when the storage is missing or denies the write.
  */
 export function saveThemeSetting(storage, choice) {
   if (!THEME_CHOICES.includes(choice)) return false;
@@ -142,12 +141,12 @@ export function saveThemeSetting(storage, choice) {
 }
 
 // ---------------------------------------------------------------------------
-// Langue de l'interface (« en » ou « fr ») ; sans réglage : langues du navigateur
+// UI locale (`en` or `fr`); without a setting: the browser languages
 // ---------------------------------------------------------------------------
 
 export const LOCALE_SETTING_KEY = 'naya-create-web:locale';
 
-/** Langue mémorisée, ou null (aucune, inconnue, ou stockage absent ou refusant la lecture). */
+/** Stored locale, or null (none, unknown, or storage missing or denying the read). */
 export function loadLocaleSetting(storage) {
   try {
     return normalizeLocale(storage?.getItem(LOCALE_SETTING_KEY) ?? null);
@@ -156,7 +155,7 @@ export function loadLocaleSetting(storage) {
   }
 }
 
-/** Mémorise la langue. Renvoie false pour une langue inconnue, ou si le stockage est absent ou refuse l'écriture. */
+/** Stores the locale. Returns false for an unknown or non-normalised locale, or when the storage is missing or denies the write. */
 export function saveLocaleSetting(storage, locale) {
   const l = normalizeLocale(locale);
   if (!l || l !== locale) return false;
@@ -169,27 +168,27 @@ export function saveLocaleSetting(storage, locale) {
   }
 }
 
-/** Valeur de l'attribut `data-theme` de <html> : « light », « dark », ou null (attribut absent : thème du système). */
+/** Value of the `data-theme` attribute of <html>: `light`, `dark`, or null (no attribute: system theme). */
 export function themeAttribute(choice) {
   return choice === 'light' || choice === 'dark' ? choice : null;
 }
 
 /**
- * Simulation active ? Seulement en mode debug, case cochée : hors du mode
- * debug, la case est cachée et une simulation ne doit jamais rester active.
+ * Only in debug mode with the box checked: outside debug mode the box is
+ * hidden and a simulation must never stay active.
  */
 export const simulationActive = ({ debug, checked }) => Boolean(debug && checked);
 
 /**
- * État des options d'écriture après un événement de la page :
- * - `{ type: 'init', storedAutoBackup }` : simulation décochée, sauvegarde
- *   selon le réglage mémorisé (le navigateur a pu restaurer d'autres valeurs) ;
- * - `{ type: 'debug', debug }` : en quittant le mode debug, la simulation se
- *   décoche ; la sauvegarde ne change pas ;
- * - `{ type: 'open-dialog' }` : rien n'est réinitialisé ; le bloc « Options »
- *   s'ouvre si la sauvegarde est cochée, pour que le téléchargement soit visible.
- * `current` : `{ simulate, autoBackup }` (cases actuelles). Renvoie
- * `{ simulate, autoBackup, optionsOpen }` (`optionsOpen` : null = inchangé).
+ * State of the write options after a page event:
+ * - `{ type: 'init', storedAutoBackup }`: simulation unchecked, backup per the
+ *   stored setting (the browser may have restored other values);
+ * - `{ type: 'debug', debug }`: leaving debug mode unchecks the simulation;
+ *   the backup does not change;
+ * - `{ type: 'open-dialog' }`: nothing is reset; the « Options » block opens
+ *   if the backup is checked, so that the download is visible.
+ * `current`: `{ simulate, autoBackup }` (current checkboxes). Returns
+ * `{ simulate, autoBackup, optionsOpen }` (`optionsOpen`: null = unchanged).
  */
 export function nextFlashOptions(current, event) {
   const simulate = Boolean(current.simulate);
@@ -207,10 +206,10 @@ export function nextFlashOptions(current, event) {
 }
 
 // ---------------------------------------------------------------------------
-// Actions : catégorie et libellé court
+// Actions: category and short label
 // ---------------------------------------------------------------------------
 
-/** Catégorie d'affichage d'une action décodée (`decodeAction`). */
+/** Display category of a decoded action (`decodeAction`). */
 export function actionCategory(decoded) {
   if (!decoded || decoded.behaviour === 'unknown' || !decoded.known) return 'unknown';
   switch (decoded.type) {
@@ -246,10 +245,10 @@ export const CATEGORY_NAMES = Object.freeze(
 );
 
 /*
- * Libellés des usages HID : nom → [court, simple]. Le court sert au mode debug
- * (plateau d'origine, `shortActionLabel`) ; le simple au mode normal, en
- * français sans jargon. Une seule valeur : la même dans les deux modes ; `null`
- * en court : le nom HID brut en mode debug.
+ * Language-independent HID usage labels: name → [short, plain]. Short is for
+ * debug mode (original board, `shortActionLabel`); plain for normal mode,
+ * jargon-free. A single value: the same in both modes; `null` as short: the
+ * raw HID name in debug mode.
  */
 const USAGE_LABELS = {
   ESCAPE: ['Esc'],
@@ -284,10 +283,10 @@ const USAGE_LABELS = {
   C_VOL_UP: ['Vol+'],
   C_VOL_DOWN: ['Vol−'],
 };
-// Les autres libellés dépendent de la langue : i18n keys.short.* et keys.plain.*.
+// Other labels depend on the locale: i18n keys.short.* and keys.plain.*.
 
 
-/** Modificateurs d'une combinaison : [court, simple] (« d. » : touche de droite). */
+/** Modifiers of a combination: [short, plain]; the others come from i18n `keys.mod.*`. */
 const MOD_LABELS = {
   LCTRL: ['Ctrl', 'Ctrl'],
   LALT: ['Alt', 'Alt'],
@@ -296,7 +295,7 @@ const MOD_LABELS = {
 };
 const MOD_KEYS = ['keys.mod.short', 'keys.mod.plain'];
 
-/** Touches du pavé numérique (« KP_… ») dans le mode normal : « Pavé * ». */
+/** Keypad keys (`KP_…`) in normal mode; the others come from i18n `keys.keypad.*`. */
 const KEYPAD = {
   ASTERISK: '*', PLUS: '+', MINUS: '−', SLASH: '/', DOT: '.', EQUAL: '=', COMMA: ',', EQUAL_AS400: '=',
   LEFT_PAREN: '(', RIGHT_PAREN: ')', LEFT_BRACE: '{', RIGHT_BRACE: '}', TAB: 'Tab', BACKSPACE: '⌫', XOR: 'XOR', CARET: '^',
@@ -304,21 +303,21 @@ const KEYPAD = {
   HASH: '#', AT: '@', EXCLAMATION: '!', MEM_ADD: 'M+', MEM_SUBTRACT: 'M−', MEM_MULTIPLY: 'M×', MEM_DIVIDE: 'M÷', PLUS_MINUS: '±',
 };
 
-// Libellé traduit s'il existe (anglais complet : il sert de référence), sinon null.
+// Translated label if it exists (English is complete: it is the reference), otherwise null.
 const tOrNull = (key) => (hasKey(key, 'en') ? t(key) : null);
 
 function keypadName(k) {
   return KEYPAD[k] ?? tOrNull(`keys.keypad.${k}`) ?? k;
 }
 
-/** Nom court d'un usage HID (« ESCAPE » → « Esc », « KP_1 » → « KP_1 »). */
+/** Short name of a HID usage (`ESCAPE` → `Esc`, `KP_1` → `KP_1`). */
 export function shortUsageName(name) {
   const entry = USAGE_LABELS[name];
   if (entry) return entry[0] ?? name;
   return tOrNull(`keys.short.${name}`) ?? name;
 }
 
-/** Nom simple d'un usage HID, pour le mode normal (« KP_7 » → « Pavé 7 », « RSHIFT » → « Maj d. »). */
+/** Plain name of a HID usage, for normal mode (e.g. `KP_7` → keypad 7, `RSHIFT` → right Shift, translated). */
 export function plainUsageName(name) {
   const entry = USAGE_LABELS[name];
   if (entry) return entry[1] ?? entry[0];
@@ -339,19 +338,19 @@ function keyLabelWith(params, column) {
   return [...mods, column ? plainUsageName(params.name) : shortUsageName(params.name)].join('+');
 }
 
-/** Libellé court d'une touche HID décodée (TYPE 0x01). */
+/** Short label of a decoded HID key (TYPE 0x01). */
 export function shortKeyLabel(params) {
   return keyLabelWith(params, 0);
 }
 
-/** Libellé d'une touche HID décodée, pour le mode normal (« Ctrl+Maj+K », « Maj d. », « ⌫ »). */
+/** Label of a decoded HID key, for normal mode (e.g. `Ctrl+Shift+K`, `⌫`). */
 export function plainKeyLabel(params) {
   return keyLabelWith(params, 1);
 }
 
 /**
- * Libellé de la grille : `{ main, sub }` (sub peut être vide). Le libellé
- * complet reste `decoded.label`.
+ * Board label: `{ main, sub }` (sub may be empty). The full label remains
+ * `decoded.label`.
  */
 export function shortActionLabel(decoded) {
   const cat = actionCategory(decoded);
@@ -390,13 +389,9 @@ export function shortActionLabel(decoded) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Différences
-// ---------------------------------------------------------------------------
-
 /**
- * Enregistrements modifiés par couche, d'après `compareProfiles(reference, cible)` :
- * `Map<indexCouche, Set<indexEnregistrement>>`.
+ * Changed records per area index, from `compareProfiles(reference, target)`:
+ * `Map<areaIndex, Set<recordIndex>>`.
  */
 export function changedRecordsByArea(differences, area) {
   const out = new Map();
@@ -408,7 +403,7 @@ export function changedRecordsByArea(differences, area) {
   return out;
 }
 
-/** Plages d'index : « 0x00-0x0f, 0x11, 0x1f-0x87 ». */
+/** Index ranges: `0x00-0x0f, 0x11, 0x1f-0x87`. */
 export function formatRanges(indices) {
   const sorted = [...new Set(indices)].sort((a, b) => a - b);
   const parts = [];
@@ -422,14 +417,13 @@ export function formatRanges(indices) {
 }
 
 // ---------------------------------------------------------------------------
-// LED : [teinte u16 LE][saturation] (model/led-colors)
+// LED: [hue u16 LE][saturation] (model/led-colors)
 // ---------------------------------------------------------------------------
 
 /**
- * Regroupe les enregistrements d'une carte LED par valeur de 3 octets, du
- * groupe le plus grand au plus petit. `hue` = octets 1-2 en u16 LE (degrés),
- * `saturation` = octet 3 (0-100), `hex` = couleur affichée à
- * pleine luminosité (la luminosité n'est pas transmise).
+ * Groups the records of an LED map by 3-byte value, largest group first.
+ * `hue` = bytes 1-2 as u16 LE (degrees), `saturation` = byte 3 (0-100),
+ * `hex` = colour shown at full brightness (brightness is not transmitted).
  */
 export function ledGroups(records) {
   const groups = new Map();
@@ -455,7 +449,7 @@ export function ledGroups(records) {
 // Modules (§9.2, §9.4, §9.5)
 // ---------------------------------------------------------------------------
 
-/** Type d'une config d'après le 3e octet de l'entrée de liste (confirmé par la capture des réglages). */
+/** Config type from the 3rd byte of the list entry (confirmed by the settings capture). */
 export function moduleTypeName(typeByte) {
   if (typeByte === MODULE_TYPE.EMPTY) return t('format.module.empty');
   return moduleTypeInfo(typeByte)?.name.toUpperCase() ?? `type 0x${hex2(typeByte)}`;
@@ -477,7 +471,7 @@ export function moduleSlotName(index) {
   return MODULE_SLOT_NAMES[index] ?? '?';
 }
 
-/** Valeur d'un emplacement de module : config 1-3, aucun (0) ou non assigné (0x78). */
+/** Module slot value: config 1-3, none (0) or unassigned (0x78). */
 export function moduleSlotValue(value) {
   if (value === 0) return t('format.module.noModule');
   if (value === 0x78) return t('format.module.unassigned');
@@ -485,15 +479,15 @@ export function moduleSlotValue(value) {
 }
 
 /**
- * Nom NayaCore d'un enregistrement de config (réglage ou geste), d'après la
- * table de `model/module-settings`.
+ * NayaCore name of a config record (setting or gesture), from the
+ * `model/module-settings` table.
  */
 export function moduleRecordName(typeByte, index) {
   return moduleRecordNameFromTable(typeByte, index);
 }
 
 // ---------------------------------------------------------------------------
-// Délais d'activité (hypothèse H : trois u32 LE en millisecondes)
+// Activity timeouts (hypothesis H: three u32 LE in milliseconds)
 // ---------------------------------------------------------------------------
 
 export function activityTimeoutsMs(bytes) {
@@ -507,18 +501,14 @@ export function formatMs(ms) {
   return `${ms} ms`;
 }
 
-// ---------------------------------------------------------------------------
-// Divers
-// ---------------------------------------------------------------------------
-
-/** Nom d'une entrée de liste : UUID si 16 octets, sinon hexadécimal. */
+/** List entry name: UUID if 16 bytes, hexadecimal otherwise. */
 export function formatListName(bytes) {
   const h = Array.from(bytes, hex2).join('');
   if (bytes.length === 16) return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
   return bytes.length ? Array.from(bytes, hex2).join(' ') : t('format.listEmpty');
 }
 
-/** Une ligne de journal : « 12:34:56.789  H>K  aa 00 … » ou « … [warn] message ». */
+/** A log line: `12:34:56.789  H>K  aa 00 …` or `… [warn] message`. */
 export function formatLogEntry(entry) {
   const d = new Date(entry.time ?? 0);
   const stamp = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
@@ -527,10 +517,10 @@ export function formatLogEntry(entry) {
 }
 
 // ---------------------------------------------------------------------------
-// Libellés du mode normal (sans jargon) et état de l'appareil
+// Normal-mode labels (jargon-free) and device state
 // ---------------------------------------------------------------------------
 
-/** Actions LED (TYPE RGB) du mode normal. */
+/** LED actions (TYPE RGB) with a normal-mode label. */
 const PLAIN_LED = new Set([
   'LED_EFFECT_ON_OFF',
   'LED_BRIGHTNESS_UP',
@@ -544,17 +534,16 @@ const PLAIN_LED = new Set([
 const PLAIN_LED_DETAIL = { SOLID: 'Solid', BREATHE: 'Breathe', SWIRL: 'Swirl', SPEC: 'Spectrum' };
 const PLAIN_LED_COLORS = new Set(['WHITE', 'RED', 'GREEN', 'BLUE']);
 
-/** Souris, hors boutons : sous-types connus (libellé court et phrase traduits). */
+/** Mouse, buttons excluded: known subtypes (translated short label and phrase). */
 const PLAIN_MOUSE_MOVES = new Set([0, 1, 2, 4, 5, 6, 7, 8]);
 
 const PLAIN_MOUSE_BUTTONS = new Set(['M1', 'M2', 'M3', 'M4', 'M5']);
 
 /**
- * Libellé lisible d'une action décodée, pour le mode normal :
- * `{ main, hold, full }`. `main` : texte de la touche (vide pour une touche
- * transparente ou sans action) ; `hold` : action de l'appui long d'une touche
- * à double action (sinon null) ; `full` : phrase complète (infobulle, détails).
- * Aucun index, octet ni nom de commande.
+ * Readable label of a decoded action, for normal mode: `{ main, hold, full }`.
+ * `main`: key text (empty for a transparent key or no action); `hold`: long
+ * press action of a dual-action key (null otherwise); `full`: full sentence
+ * (tooltip, details). No index, byte or command name.
  */
 export function plainActionLabel(decoded) {
   const cat = actionCategory(decoded);
@@ -628,10 +617,10 @@ export function plainActionLabel(decoded) {
 }
 
 /**
- * État de l'appareil en un mot, pour la barre du haut en mode normal :
- * `{ tone: 'ok'|'warn'|'bad', label, reasons }`. « problème » si le clavier
- * est déconnecté ou si la lecture est impropre ; sinon « lecture seule » si
- * l'écriture est bloquée ; sinon « prêt ».
+ * Device state in one word, for the top bar in normal mode:
+ * `{ tone: 'ok'|'warn'|'bad', label, reasons }`. "problem" if the keyboard is
+ * disconnected, not read, or the read is unsound; otherwise "read-only" if
+ * writing is blocked; otherwise "ready".
  */
 export function deviceHealth({ session, disconnected = false }) {
   const problem = () => t('format.health.problem');

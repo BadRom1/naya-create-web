@@ -1,4 +1,4 @@
-// 5. Accusés, 6. Bout en bout avec le faux clavier, et rejeu des flashs capturés.
+// 5. Acks, 6. End to end with the fake keyboard, and replay of the captured flashes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,7 +12,7 @@ import { FAST_TIMING, LEFT_USB, ReplayTransport } from './helpers/replay-transpo
 import { setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
@@ -34,7 +34,7 @@ function twoCommandTarget(profile) {
   return t;
 }
 
-test('6. bout en bout : détection → lecture → édition → plan → flash → relecture → délais', async () => {
+test('6. end to end: detect → read → edit → plan → flash → readback → timeouts', async () => {
   const { fake, session } = await connected(11);
   let target = twoCommandTarget(session.profile);
   target = setKey(target, 1, 8, encodeHoldTap({ layer: 2, tap: { usage: 0x2a } }));
@@ -44,7 +44,7 @@ test('6. bout en bout : détection → lecture → édition → plan → flash �
 
   const before = fake.received.length;
   const sim = await session.flash(plan, { simulate: true });
-  assert.equal(fake.received.length, before, 'la simulation n’envoie rien');
+  assert.equal(fake.received.length, before, 'the simulation sends nothing');
   assert.equal(sim.simulated, true);
 
   const report = await session.flash(plan, { target });
@@ -54,15 +54,15 @@ test('6. bout en bout : détection → lecture → édition → plan → flash �
 
   const sent = fake.received.slice(before);
   const writes = sent.filter(isWrite).map((f) => toHex(f.raw));
-  assert.deepEqual(writes.slice(0, 3), sim.frames, 'la simulation donne les trames réellement envoyées');
+  assert.deepEqual(writes.slice(0, 3), sim.frames, 'the simulation gives the frames actually sent');
   assert.equal(writes[3], 'aa 00 50 00 fe 0f 10 0a 00 90 5f 01 00 e0 93 04 00 30 75 00 00 e6 04');
-  // I3 : la simulation annonce aussi la trame SET ACTIVITY TIMEOUTS de fin de flash.
+  // I3: the simulation also announces the end-of-flash SET ACTIVITY TIMEOUTS frame.
   assert.equal(sim.followUp.frame, writes[3]);
   assert.match(String(sim.followUp.description), /après relecture identique/);
   assert.equal(writes.length, 4);
-  // Ordre : écritures, relecture complète, SET puis GET ACTIVITY TIMEOUTS.
+  // Order: writes, full readback, SET then GET ACTIVITY TIMEOUTS.
   const kinds = sent.map((f) => `${f.type.toString(16)}:${f.cmd.toString(16)}`);
-  assert.deepEqual(kinds.slice(0, 4), ['30:1004', '30:1004', '30:100c', '30:1001'], 'écritures puis relecture');
+  assert.deepEqual(kinds.slice(0, 4), ['30:1004', '30:1004', '30:100c', '30:1001'], 'writes then readback');
   assert.deepEqual(
     plan.map((c) => [c.cmd, c.index]),
     [
@@ -84,15 +84,15 @@ const FAULTS = [
   ['ID ≠ 00', { kind: 'wrong-id' }, /ID 0x1/],
   ['STATUS Busy', { kind: 'status', status: 0x12 }, /Busy/],
   ['STATUS Save Failed', { kind: 'status', status: 0x15 }, /Save Failed/],
-  ['DATA avec un octet de trop', { kind: 'bad-ack-data', data: [2, 0] }, /DATA 02 00/],
-  ['DATA d’un autre index', { kind: 'bad-ack-data', data: [1] }, /DATA 01/],
-  ['CMD différente', { kind: 'wrong-cmd', respondCmd: 0x1003 }, /inattendue/],
-  ['SRC différente', { kind: 'wrong-src' }, /inattendue/],
-  ['pas de réponse', { kind: 'no-response' }, /délai/],
+  ['DATA with one extra byte', { kind: 'bad-ack-data', data: [2, 0] }, /DATA 02 00/],
+  ['DATA of another index', { kind: 'bad-ack-data', data: [1] }, /DATA 01/],
+  ['different CMD', { kind: 'wrong-cmd', respondCmd: 0x1003 }, /inattendue/],
+  ['different SRC', { kind: 'wrong-src' }, /inattendue/],
+  ['no response', { kind: 'no-response' }, /délai/],
 ];
 
 for (const [name, fault, reason] of FAULTS) {
-  test(`5. accusé rejeté (${name}) : arrêt immédiat, plus aucune écriture, relecture`, async () => {
+  test(`5. ack rejected (${name}): immediate stop, no further write, readback`, async () => {
     const { fake, session } = await connected(21, { ...FAST_TIMING, responseTimeoutMs: 60 });
     const target = twoCommandTarget(session.profile);
     const plan = diffToWritePlan(session.profile, target);
@@ -108,10 +108,10 @@ for (const [name, fault, reason] of FAULTS) {
     assert.equal(report.failure.command, 0);
     assert.match(String(report.failure.reason), reason);
     const sent = fake.received.slice(before);
-    assert.equal(sent.filter(isWrite).length, 1, 'une seule écriture envoyée');
-    assert.ok(sent.slice(1).some((f) => f.type === 0x30 && f.cmd === 0x1001), 'relecture effectuée');
-    assert.ok(!sent.some((f) => f.type === 0xfe && f.cmd === 0x100a), 'pas de SET ACTIVITY TIMEOUTS');
-    // L'écriture n'a pas été appliquée : la relecture diffère de la cible.
+    assert.equal(sent.filter(isWrite).length, 1, 'a single write sent');
+    assert.ok(sent.slice(1).some((f) => f.type === 0x30 && f.cmd === 0x1001), 'readback done');
+    assert.ok(!sent.some((f) => f.type === 0xfe && f.cmd === 0x100a), 'no SET ACTIVITY TIMEOUTS');
+    // The write was not applied: the readback differs from the target.
     assert.ok(report.readback.differences.length >= 2);
     assert.equal(session.writeLocked, true);
     assert.equal(session.canWrite(), false);
@@ -119,11 +119,11 @@ for (const [name, fault, reason] of FAULTS) {
   });
 }
 
-test('relecture différente de la cible après accusés corrects : pas de SET, verrouillage', async () => {
+test('readback differs from target after correct acks: no SET, write lock', async () => {
   const { fake, session } = await connected(31);
   const target = twoCommandTarget(session.profile);
   const plan = diffToWritePlan(session.profile, target);
-  // Le faux clavier accuse la config sans l'appliquer.
+  // The fake keyboard acks the config without applying it.
   fake.injectFault({ kind: 'status', type: 0x30, cmd: 0x100c, status: 0x00 });
   const before = fake.received.length;
   const report = await session.flash(plan, { target });
@@ -138,7 +138,7 @@ test('relecture différente de la cible après accusés corrects : pas de SET, v
   assert.equal(session.canWrite(), false);
 });
 
-test('flash réel refusé : sans cible, plan périmé, lecture seule', async () => {
+test('real flash rejected: no target, stale plan, read-only', async () => {
   const { session } = await connected(41);
   const target = twoCommandTarget(session.profile);
   const plan = diffToWritePlan(session.profile, target);
@@ -150,11 +150,11 @@ test('flash réel refusé : sans cible, plan périmé, lecture seule', async () 
   await ro.detect();
   await ro.readProfile();
   await assert.rejects(ro.flash(plan, { target }), fr(/PID USB/));
-  // La simulation reste possible en lecture seule.
+  // Simulation is still allowed in read-only mode.
   assert.equal((await ro.flash(plan, { simulate: true })).frames.length, 2);
 });
 
-test('close() attend la fin de l’opération en cours ; busy pendant ce temps', async () => {
+test('close() waits for the running operation to end; busy meanwhile', async () => {
   const fake = new FakeKeyboard({ profile: original });
   const s = new Session(fake, { usbInfo: LEFT_USB, timing: FAST_TIMING });
   await s.detect();
@@ -168,7 +168,7 @@ test('close() attend la fin de l’opération en cours ; busy pendant ce temps',
 });
 
 for (const name of ['ecriture', 'retour']) {
-  test(`rejeu de strace-${name} : la session émet exactement les trames de NayaFlow`, async () => {
+  test(`replay of strace-${name}: the session sends exactly NayaFlow's frames`, async () => {
     const frames = loadFixture(name);
     const transport = new ReplayTransport(frames);
     const session = new Session(transport, { usbInfo: LEFT_USB, timing: FAST_TIMING });
@@ -176,15 +176,15 @@ for (const name of ['ecriture', 'retour']) {
     await session.readProfile();
     const reads = readEpisodes(name);
     const targets = name === 'retour' ? [original] : reads.slice(1).map((r) => r.profile);
-    // Flash 3 de strace-ecriture : couleur 00 00 64 jamais lue avant, écrite
-    // depuis que l'encodage des couleurs est établi : la capture est rejouée en entier.
+    // Flash 3 of strace-ecriture: colour 00 00 64, never read before, is written
+    // now that the colour encoding is established, so the whole capture is replayed.
     for (const target of targets) {
       const plan = diffToWritePlan(session.profile, target);
       const report = await session.flash(plan, { target });
       assert.equal(report.ok, true, JSON.stringify(report));
     }
     const rest = frames.slice(transport.cursor).filter((f) => f.dir === 'H>K' && !(f.frame.type === 0xfe && f.frame.cmd === 0x1006));
-    // Il ne reste dans la capture que des requêtes de batterie (non émises par la session).
+    // Only battery requests (not sent by the session) remain in the capture.
     assert.equal(rest.length, 0);
     assert.equal(session.canWrite(), true);
   });

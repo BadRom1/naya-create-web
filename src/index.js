@@ -1,6 +1,6 @@
 /**
- * Point d'entrée du noyau protocole : réexporte l'API publique de chaque module.
- * Voir l'en-tête de chaque module pour le détail.
+ * Entry point of the protocol core: re-exports the public API of each module.
+ * See each module's header for details.
  */
 export * from './protocol/bytes.js';
 export * from './protocol/frame.js';

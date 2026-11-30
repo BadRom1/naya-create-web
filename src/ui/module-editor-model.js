@@ -1,53 +1,53 @@
 /**
  * @module ui/module-editor-model
  *
- * Modèle sans DOM de l'éditeur de modules (onglet « Modules ») : liste des
- * configs, lignes de réglages et de gestes, application et remise à la valeur
- * lue. Testé sous Node ; `module-view.js` ne fait que le rendu.
+ * DOM-free model of the module editor (« Modules » tab): config list,
+ * setting and gesture rows, applying and resetting to the read value. Tested
+ * under Node; `module-view.js` only renders.
  *
- * Règles :
- * - le type d'une config vient de son entrée dans la liste (jamais de l'index) ;
- * - une valeur se compare toujours en octet stocké : choisir un nombre de crans
- *   qui donne le même angle ne modifie rien ;
- * - « Reset » recopie l'enregistrement **lu sur le clavier**, sans passer par
- *   les bornes : une valeur lue hors des bornes de NayaFlow reste rétablissable ;
- * - un geste n'est modifiable que s'il l'est dans NayaFlow (table de
- *   `model/module-settings`) ; un emplacement que l'utilisateur ne modifie pas
- *   n'est jamais réencodé : ses octets lus restent tels quels ;
- * - le type de chaque config est lu dans la liste de la **référence** (lecture
- *   du clavier), seule source ; le plan refuse toute cible dont la liste diffère ;
- * - le nombre de crans choisi n'est affiché que tant que la ligne est modifiée
- *   et qu'il donne l'angle de la cible : sinon, l'octet lu fait foi.
+ * Rules:
+ * - a config's type comes from its list entry (never from the index);
+ * - a value is always compared as the stored byte: choosing a tick count that
+ *   gives the same angle changes nothing;
+ * - « Reset » copies back the record **read from the keyboard**, bypassing the
+ *   bounds: a read value outside NayaFlow's bounds can still be restored;
+ * - a gesture is editable only if it is in NayaFlow (table of
+ *   `model/module-settings`); a slot the user does not edit is never
+ *   re-encoded: its read bytes stay as is;
+ * - each config's type is read from the **reference** list (keyboard read),
+ *   the only source; the plan rejects any target whose list differs;
+ * - the chosen tick count is displayed only while the row is modified and it
+ *   gives the target's angle: otherwise the read byte is authoritative.
  *
- * API publique :
+ * Public API:
  * - `moduleConfigEntries(reference) → [{ index, typeByte, info, label, listName }]`
- *   (Touch, Track, Tune, puis les autres ; `info` null pour une config vide).
- * - `defaultModuleConfig(profile) → index | null` (première config réglable).
+ *   (Touch, Track, Tune, then the others; `info` null for an empty config).
+ * - `defaultModuleConfig(profile) → index | null` (first configurable config).
  * - `settingRows({ reference, target, configIndex, chosenTicks? }) → SettingRow[]`.
- * - `gestureModel({ reference, target, configIndex }) → { groups, hidden }` : onglets
- *   de NayaFlow, gestes et moitiés (action lue / cible, modifiable ou non, valeur
- *   combinée reconnue) ; `hidden` = emplacements masqués (non affichés).
+ * - `gestureModel({ reference, target, configIndex }) → { groups, hidden }`: NayaFlow
+ *   tabs, gestures and halves (read / target action, editable or not, recognised
+ *   combined value); `hidden` = hidden slots (not displayed). Each gesture
+ *   also has `problems`: plan rejections specific to it (half of a combined
+ *   value modified alone).
  * - `gestureEditorState(target, configIndex, slot)`.
- * - `applySetting(reference, target, configIndex, index, valeurInterface) → Profile`
- *   (lève `RangeError`).
- * - `applyGestureEdit(reference, target, configIndex, slot, étatFormulaire, { initial }) → Profile` :
- *   rien ne change si le formulaire équivaut à l'action actuelle, ou à l'état
- *   du formulaire à son ouverture (`initial`, cas d'une action non représentable).
- * - `applyCombinedValue(reference, target, configIndex, gestureKey, valeur) → Profile` :
- *   `valeur` = clé du catalogue `COMBINED_VALUES` (tout axe combinable les
- *   propose toutes) ou `COMBINED_NONE` (« aucune action » sur les deux moitiés) ;
- *   écrite dans le sens de NayaFlow ; un sens inversé est reconnu à la lecture,
- *   jamais écrit (pas de case « Inverser »).
- * - `COMBINED_NONE` (`'none'`), `combinedOptions() → [{ key, label }]` : choix du
- *   sélecteur « Valeur combinée » (aucune action, puis le catalogue).
- * - `openGestureEditor(target, configIndex, slot) → { config, slot, ed, initial, query, error, notice }`
- *   et `applyGestureEditor(reference, target, edit) → { target, changed }` : chemin
- *   de l'interface (formulaire ouvert puis appliqué).
- * - `gestureModel` donne aussi, par geste, `problems` : refus du plan propres à ce
- *   geste (moitié d'une valeur combinée modifiée seule).
+ * - `applySetting(reference, target, configIndex, index, uiValue) → Profile`
+ *   (throws `RangeError`).
+ * - `applyGestureEdit(reference, target, configIndex, slot, formState, { initial }) → Profile`:
+ *   nothing changes if the form is equivalent to the current action, or to the
+ *   form state when opened (`initial`, for a non-representable action).
+ * - `applyCombinedValue(reference, target, configIndex, gestureKey, value) → Profile`:
+ *   `value` = key of the `COMBINED_VALUES` catalogue (every combinable axis
+ *   offers all of them) or `COMBINED_NONE` ("no action" on both halves);
+ *   written in NayaFlow's direction; an inverted direction is recognised on
+ *   read, never written (no « Invert » checkbox).
+ * - `COMBINED_NONE` (`'none'`), `combinedOptions() → [{ key, label }]`: choices of
+ *   the « Combined value » selector (no action, then the catalogue).
+ * - `openGestureEditor(target, configIndex, slot) → { config, slot, ed, initial, query, error, notice } | null`
+ *   and `applyGestureEditor(reference, target, edit) → { target, changed }`: UI
+ *   path (form opened then applied).
  * - `clearGesture(reference, target, configIndex, slot) → Profile` (`07 00`).
- * - `resetRecord(reference, target, configIndex, index) → Profile` : réglage ou
- *   geste, octets lus sur le clavier.
+ * - `resetRecord(reference, target, configIndex, index) → Profile`: setting or
+ *   gesture, bytes read from the keyboard.
  */
 
 import { localizedError, msg, t } from '../i18n/index.js';
@@ -79,10 +79,10 @@ import {
 
 const TYPE_ORDER = [MODULE_TYPE.TOUCH, MODULE_TYPE.TRACK, MODULE_TYPE.TUNE];
 
-/** Choix « Aucune action » du sélecteur de valeur combinée (`07 00` sur les deux moitiés). */
+/** « No action » choice of the combined value selector (`07 00` on both halves). */
 export const COMBINED_NONE = 'none';
 
-/** Choix du sélecteur « Valeur combinée » : aucune action, puis le catalogue de NayaFlow. */
+/** « Combined value » selector choices: no action, then NayaFlow's catalogue. */
 export function combinedOptions() {
   return [
     { key: COMBINED_NONE, label: t('modules.combined.none') },
@@ -98,7 +98,7 @@ function recordOf(profile, configIndex, index) {
   return profile?.moduleConfig(configIndex)?.records.find((r) => r.index === index) ?? null;
 }
 
-/** Configs de la liste, Touch, Track, Tune d'abord (ordre de NayaFlow), puis les autres. */
+/** List configs, Touch, Track, Tune first (NayaFlow order), then the others. */
 export function moduleConfigEntries(profile) {
   const rank = (t) => {
     const i = TYPE_ORDER.indexOf(t);
@@ -126,7 +126,7 @@ export function defaultModuleConfig(profile) {
   return moduleConfigEntries(profile).find((e) => e.info)?.index ?? null;
 }
 
-/** Problème d'affichage d'un octet lu (hors bornes de NayaFlow, angle non convertible), sinon null. */
+/** Display warning for a read byte (outside NayaFlow's bounds, unconvertible angle), else null. */
 function readValueWarning(def, byte) {
   if (!Number.isInteger(byte)) return null;
   if (def.index === TICK_ANGLE_INDEX) {
@@ -139,11 +139,11 @@ function readValueWarning(def, byte) {
 }
 
 /**
- * Lignes de réglages d'une config, dans l'ordre de NayaFlow, MODE en dernier.
+ * Setting rows of a config, in NayaFlow order, MODE last.
  * `SettingRow = { index, def, control, editable, byte, readByte, value, readValue,
- * modified, angle, readAngle, warning, readWarning, problem }` ; `value`/`readValue`
- * en unités de l'interface (crans pour 0x05). `chosenTicks` : nombre de crans
- * choisi dans l'interface ; il est affiché tant qu'il donne l'angle de la cible.
+ * modified, angle, readAngle, warning, readWarning, problem }`; `value`/`readValue`
+ * in UI units (ticks for 0x05). `chosenTicks`: tick count chosen in the UI;
+ * displayed as long as it gives the target's angle.
  */
 export function settingRows({ reference, target, configIndex, chosenTicks = null }) {
   const typeByte = typeOf(reference, configIndex);
@@ -156,7 +156,7 @@ export function settingRows({ reference, target, configIndex, chosenTicks = null
     const isTicks = def.index === TICK_ANGLE_INDEX;
     const modified = Boolean(rec && refRec) && toHex(rec.raw) !== toHex(refRec.raw);
     let value = byte === null ? null : decodeSetting(typeByte, def.index, byte);
-    // Crans choisis : seulement pour une valeur modifiée, non écrite, qui donne cet angle.
+    // Chosen ticks: only for a modified, unwritten value that gives this angle.
     if (isTicks && modified && Number.isInteger(chosenTicks) && byte !== null && ticksToAngle(chosenTicks) === byte) value = chosenTicks;
     const readValue = readByte === null ? null : decodeSetting(typeByte, def.index, readByte);
     return {
@@ -181,22 +181,22 @@ export function settingRows({ reference, target, configIndex, chosenTicks = null
 function actionInfo(rec) {
   if (!rec) return { action: t('modules.action.absent'), plain: t('modules.action.absent'), hex: '', empty: false };
   const d = decodeAction(actionOf(rec));
-  // `[i] 00 00` : emplacement vide, pas une liaison bluetooth.
+  // `[i] 00 00`: empty slot, not a bluetooth binding.
   const empty = d.behaviour === 'empty';
   const emptyText = t('modules.action.emptySlot');
   return { action: empty ? emptyText : d.label, plain: empty ? emptyText : plainActionLabel(d).full, hex: toHex(rec.raw), empty };
 }
 
 /**
- * Gestes d'une config, regroupés comme dans NayaFlow. Chaque moitié :
+ * Gestures of a config, grouped as in NayaFlow. Each half:
  * `{ slot, name, label, editable, readonly, combinedOnly, action, plainAction, hex, readAction,
- * readPlainAction, readHex, modified }` (`plain…` : libellés du mode normal, sans jargon).
- * Un geste porte `combined` (valeur combinée reconnue dans la cible, éventuellement
- * inversée, sinon null), `combinable` (le sélecteur propose `combinedOptions()`)
- * et `combinedSelected` : choix à présélectionner (clé du catalogue si les deux
- * moitiés forment une valeur dans le sens de NayaFlow, `COMBINED_NONE` si les
- * deux sont sans action, sinon null = « moitiés séparées »). `hidden` : index
- * des emplacements de gestes masqués par NayaFlow (non affichés).
+ * readPlainAction, readHex, modified }` (`plain…`: normal-mode labels, without jargon).
+ * A gesture carries `combined` (combined value recognised in the target, possibly
+ * inverted, else null), `combinable` (the selector offers `combinedOptions()`)
+ * and `combinedSelected`: choice to preselect (catalogue key if both halves
+ * form a value in NayaFlow's direction, `COMBINED_NONE` if both have no
+ * action, else null = "separate halves"). `hidden`: indices of the gesture
+ * slots hidden by NayaFlow (not displayed).
  */
 export function gestureModel({ reference, target, configIndex }) {
   const typeByte = typeOf(reference, configIndex);
@@ -206,9 +206,9 @@ export function gestureModel({ reference, target, configIndex }) {
   const changed = new Set(
     cfgRecords.filter((r) => toHex(r.raw) !== toHex(recordOf(reference, configIndex, r.index)?.raw ?? new Uint8Array())).map((r) => r.index),
   );
-  // Refus du plan propres à un geste : moitié de valeur combinée modifiée seule.
-  // Mêmes emplacements contrôlés que par le plan : moitiés modifiées, plus l'autre
-  // moitié quand la valeur doit partir entière (`combinedPartnerSlots`).
+  // Plan rejections specific to a gesture: half of a combined value modified alone.
+  // Same slots checked as by the plan: modified halves, plus the other half
+  // when the value must be sent whole (`combinedPartnerSlots`).
   const problemsOf = (g) => {
     if (!g.combinable) return [];
     const set = new Set([g.first, g.second].filter((slot) => changed.has(slot)));
@@ -272,18 +272,17 @@ export function gestureModel({ reference, target, configIndex }) {
   return { groups, hidden };
 }
 
-/** État du formulaire d'action d'un emplacement de geste, d'après la cible. */
+/** Action form state of a gesture slot, from the target. */
 export function gestureEditorState(target, configIndex, slot) {
   const rec = recordOf(target, configIndex, slot);
   return rec ? editorStateFromAction(actionOf(rec), { gesture: true }) : null;
 }
 
 /**
- * Applique le formulaire d'action à un emplacement de geste. Si le formulaire
- * équivaut à l'action actuelle, ou n'a pas changé depuis son ouverture
- * (`initial` : l'action lue peut ne pas être représentable, une moitié de
- * valeur combinée par exemple), la cible est renvoyée telle quelle : un
- * emplacement non modifié n'est jamais réencodé.
+ * Applies the action form to a gesture slot. If the form is equivalent to the
+ * current action, or has not changed since it was opened (`initial`: the read
+ * action may not be representable, e.g. half of a combined value), the target
+ * is returned as is: an unmodified slot is never re-encoded.
  */
 export function applyGestureEdit(reference, target, configIndex, slot, state, { initial = null } = {}) {
   const current = gestureEditorState(target, configIndex, slot);
@@ -293,7 +292,7 @@ export function applyGestureEdit(reference, target, configIndex, slot, state, { 
   return setModuleGesture(target, configIndex, slot, buildAction(state, { gesture: true }));
 }
 
-/** Refuse un emplacement non affiché, ou qui ne s'écrit qu'en valeur combinée (Tune 0x14). */
+/** Rejects a slot that is not displayed, or that can only be written as a combined value (Tune 0x14). */
 function checkSeparatelyEditable(reference, configIndex, slot) {
   const found = gestureOfSlot(typeOf(reference, configIndex), slot);
   if (!found) throw localizedError(RangeError, 'modules.errors.slotNotEditable', { slot: slot.toString(16) });
@@ -303,11 +302,12 @@ function checkSeparatelyEditable(reference, configIndex, slot) {
 }
 
 /**
- * Écrit une valeur combinée (clé du catalogue) ou `COMBINED_NONE` sur les deux
- * emplacements d'un axe combinable (octet bas du code NayaCore = 1re action),
- * dans le sens de NayaFlow : le sens inversé (`module_bindings.invert` de
- * NayaFlow) n'a jamais été vu écrit. Une moitié déjà à la bonne valeur n'est
- * pas réencodée (le plan l'ajoute si la valeur doit partir entière).
+ * Writes a combined value (catalogue key) or `COMBINED_NONE` to both slots of
+ * a combinable axis (low byte of the NayaCore code = 1st action), in
+ * NayaFlow's direction: the inverted direction (NayaFlow's
+ * `module_bindings.invert`) has never been seen written. A half already at
+ * the right value is not re-encoded (the plan adds it if the value must be
+ * sent whole).
  */
 export function applyCombinedValue(reference, target, configIndex, gestureKey, valueKey) {
   const typeByte = typeOf(reference, configIndex);
@@ -328,7 +328,7 @@ export function applyCombinedValue(reference, target, configIndex, gestureKey, v
   return next;
 }
 
-/** Ouvre le formulaire d'un emplacement de geste ; `initial` garde l'état d'ouverture. */
+/** Opens the form of a gesture slot; `initial` keeps the opening state. */
 export function openGestureEditor(target, configIndex, slot) {
   const ed = gestureEditorState(target, configIndex, slot);
   if (!ed) return null;
@@ -336,15 +336,15 @@ export function openGestureEditor(target, configIndex, slot) {
 }
 
 /**
- * Applique un formulaire ouvert par `openGestureEditor`. `changed` faux : le
- * formulaire n'a rien changé (même action, ou état d'ouverture), rien n'est écrit.
+ * Applies a form opened by `openGestureEditor`. `changed` false: the form
+ * changed nothing (same action, or opening state), nothing is written.
  */
 export function applyGestureEditor(reference, target, edit) {
   const next = applyGestureEdit(reference, target, edit.config, edit.slot, edit.ed, { initial: edit.initial });
   return { target: next, changed: next !== target };
 }
 
-/** Efface un geste (`07 00`) ; rien ne change s'il est déjà sans action. */
+/** Clears a gesture (`07 00`); nothing changes if it already has no action. */
 export function clearGesture(reference, target, configIndex, slot) {
   const rec = recordOf(target, configIndex, slot);
   if (rec && isNoneAction(actionOf(rec))) return target;
@@ -353,15 +353,15 @@ export function clearGesture(reference, target, configIndex, slot) {
 }
 
 /**
- * Applique une valeur de l'interface (encodée d'après le type lu dans la
- * référence, puis validée par `setModuleSetting`).
+ * Applies a UI value (encoded from the type read in the reference, then
+ * validated by `setModuleSetting`).
  */
 export function applySetting(reference, target, configIndex, index, value) {
   const typeByte = typeOf(reference, configIndex);
   return setModuleSetting(target, configIndex, index, encodeSetting(typeByte, index, value));
 }
 
-/** Remet l'enregistrement lu sur le clavier, réglage ou geste (sans contrôle : c'est la lecture). */
+/** Restores the record read from the keyboard, setting or gesture (no check: it is the read). */
 export function resetRecord(reference, target, configIndex, index) {
   const refRec = recordOf(reference, configIndex, index);
   if (!refRec) throw localizedError(RangeError, 'modules.errors.recordNotRead', { config: configIndex, index: index.toString(16) });

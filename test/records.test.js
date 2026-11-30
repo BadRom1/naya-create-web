@@ -1,5 +1,5 @@
-// Encodeurs de l'éditeur v1, décodage de tous les TYPE de §9.3, usages HID,
-// découpage strict des flux.
+// v1 editor encoders, decoding of every TYPE of §9.3, HID usages, strict
+// stream splitting.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -23,16 +23,16 @@ import {
 import { setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const d = (hex) => decodeAction(fromHex(hex));
 
-test('encodeurs : formats exacts de §9.3 et §10.5', () => {
+test('encoders: exact formats of §9.3 and §10.5', () => {
   assert.equal(toHex(encodeKey({ usage: 0x0e, page: 0x07, mods: 0x03 })), '01 04 0e 00 07 03');
   assert.equal(toHex(encodeKey({ usage: 0x29 })), '01 04 29 00 07 00');
   assert.equal(toHex(encodeKey({ usage: 0xe9, page: 0x0c })), '01 04 e9 00 0c 00');
-  assert.equal(toHex(encodeKey({ usage: 0xe5 })), '01 04 e5 00 07 00', 'usage autonome RSHIFT permis');
+  assert.equal(toHex(encodeKey({ usage: 0xe5 })), '01 04 e5 00 07 00', 'standalone RSHIFT usage allowed');
   assert.equal(toHex(encodeMo(2)), '05 04 02 00 00 00');
   assert.equal(toHex(encodeTrans()), '0e 00');
   assert.equal(toHex(encodeNone()), '07 00');
@@ -46,7 +46,7 @@ test('encodeurs : formats exacts de §9.3 et §10.5', () => {
   );
 });
 
-test('encodeurs : refus', () => {
+test('encoders: refusals', () => {
   for (const mods of [0x10, 0x20, 0x40, 0x80, 0x11]) assert.throws(() => encodeKey({ usage: 4, mods }), fr(/droits/));
   assert.throws(() => encodeKey({ usage: 4, page: 0x01 }), fr(/page/));
   assert.throws(() => encodeKey({ usage: 0xa5 }), fr(/inconnu/));
@@ -56,7 +56,7 @@ test('encodeurs : refus', () => {
   assert.throws(() => encodeMo(-1), RangeError);
 });
 
-test('decodeAction : tous les TYPE de §9.3', () => {
+test('decodeAction: every TYPE of §9.3', () => {
   assert.equal(d('00 08 03 00 00 00 02 00 00 00').label, 'Bluetooth : BT_DEVICE_2');
   assert.equal(d('00 08 00 00 00 00 00 00 00 00').params.name, 'BT_CLEAR');
   assert.equal(d('00 00').behaviour, 'empty');
@@ -92,7 +92,7 @@ test('decodeAction : tous les TYPE de §9.3', () => {
   assert.equal(d('0f 08 08 00 00 00 01 00 00 00').params.subtypeName, 'zoom');
 });
 
-test('decodeAction : inconnu sans planter', () => {
+test('decodeAction: unknown without crashing', () => {
   for (const hex of ['10 00', '01 03 00 00 00', '05 02 00 00', '01', '', 'ff 01 00']) {
     const r = d(hex);
     assert.equal(r.behaviour, 'unknown');
@@ -100,7 +100,7 @@ test('decodeAction : inconnu sans planter', () => {
   }
 });
 
-test('writableKeyActionProblems : valeurs observées seulement', () => {
+test('writableKeyActionProblems: observed values only', () => {
   const ctx = { layer: 2, layerIndices: [0, 1, 2] };
   const ok = (hex) => assert.deepEqual(writableKeyActionProblems(fromHex(hex), ctx), [], hex);
   const ko = (hex) => assert.notDeepEqual(writableKeyActionProblems(fromHex(hex), ctx), [], hex);
@@ -109,17 +109,17 @@ test('writableKeyActionProblems : valeurs observées seulement', () => {
   ok('09 08 0f 00 00 00 64 64 f0 00');
   ok('06 04 91 01 00 00');
   ok('0d 04 01 00 00 00');
-  ko('0f 08 03 00 00 00 03 00 00 00'); // masque de boutons jamais vu
-  ko('0f 08 08 00 00 00 01 00 00 00'); // zoom : jamais vu
+  ko('0f 08 03 00 00 00 03 00 00 00'); // button mask never seen
+  ko('0f 08 08 00 00 00 01 00 00 00'); // zoom: never seen
   ko('00 08 03 00 00 00 05 00 00 00');
-  ko('09 08 0f 00 00 00 64 32 10 01'); // couleur jamais vue
+  ko('09 08 0f 00 00 00 64 32 10 01'); // colour never seen
   ko('08 04 03 00 00 00');
   ko('02 00');
   ko('03 15 0c 01 00 c8 00 02 00 00 00 00 00 00 00 28 00 07 00 00 00 00 00'); // hold = TO
-  ko('0c 04 05 00 00 00'); // couche inexistante
+  ko('0c 04 05 00 00 00'); // non-existent layer
 });
 
-test('flux : découpage exact ou erreur', () => {
+test('streams: exact split or error', () => {
   assert.deepEqual(
     parseLayerStream(fromHex('00 07 00 4a 01 00 52 0e 00')).map((r) => [r.index, r.kind]),
     [
@@ -140,18 +140,18 @@ test('flux : découpage exact ou erreur', () => {
   assert.throws(() => parseList(fromHex('00 00 80 05 00 00')), MalformedStreamError);
 });
 
-test('joinPackets : ID N-1…0, index répété, STATUS 01 puis 00', () => {
+test('joinPackets: ID N-1…0, repeated index, STATUS 01 then 00', () => {
   const pk = (id, status, ...data) => ({ id, status, data: Uint8Array.from(data) });
   const good = joinPackets([pk(2, 1, 5, 1, 2), pk(1, 1, 5, 3), pk(0, 0, 5, 4)], 5);
   assert.deepEqual(good.problems, []);
   assert.equal(toHex(good.stream), '01 02 03 04');
-  assert.ok(joinPackets([pk(2, 1, 5, 1), pk(0, 0, 5, 4)], 5).problems.length > 0, 'paquet perdu');
-  assert.ok(joinPackets([pk(1, 1, 5, 1), pk(0, 0, 6, 4)], 5).problems.length > 0, 'index différent');
+  assert.ok(joinPackets([pk(2, 1, 5, 1), pk(0, 0, 5, 4)], 5).problems.length > 0, 'lost packet');
+  assert.ok(joinPackets([pk(1, 1, 5, 1), pk(0, 0, 6, 4)], 5).problems.length > 0, 'different index');
   assert.ok(joinPackets([pk(1, 0, 5, 1), pk(0, 0, 5, 4)], 5).problems.length > 0, 'STATUS');
   assert.ok(joinPackets([], 5).problems.length > 0);
 });
 
-test('HID : page clavier complète 0x04-0xE7 (hors réservés), sélection consumer', () => {
+test('HID: complete keyboard page 0x04-0xE7 (reserved excluded), consumer selection', () => {
   for (let u = 0x04; u <= 0xe7; u++) {
     const reserved = (u >= 0xa5 && u <= 0xaf) || u === 0xde || u === 0xdf;
     assert.equal(u in KEYBOARD_USAGES, !reserved, `usage 0x${u.toString(16)}`);
@@ -164,7 +164,7 @@ test('HID : page clavier complète 0x04-0xE7 (hors réservés), sélection consu
   assert.equal(usageName(7, 0xe7), 'RGUI');
   assert.deepEqual(
     Object.keys(CONSUMER_USAGES).map(Number).sort((a, b) => a - b),
-    // 0xB3 et 0xB4 : vus dans la config Tune des captures (avance et retour rapides).
+    // 0xB3 and 0xB4: seen in the Tune config of the captures (fast forward and rewind).
     [0x30, 0x6f, 0x70, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xcd, 0xe2, 0xe9, 0xea],
   );
   assert.equal(usageName(0x0c, 0x01), 'page 0x0c usage 0x0001');

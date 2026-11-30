@@ -1,20 +1,20 @@
 /**
  * @module ui/theme-picker
  *
- * Sélecteur de thème du pied de page : groupe de trois boutons-icônes
- * (Système, Clair, Sombre), en `role="radiogroup"` / `role="radio"`, avec
- * tabulation itinérante (un seul arrêt de tabulation : le choix actif) et
- * flèches qui choisissent le thème voisin, comme un groupe de boutons radio.
+ * Footer theme picker: a group of three icon buttons (System, Light, Dark)
+ * as `role="radiogroup"` / `role="radio"`, with roving tabindex (a single tab
+ * stop: the active choice) and arrows that pick the neighbouring theme, like
+ * a radio button group.
  *
- * Icônes dessinées pour le projet dans le style de `action-icons.js` : grille
- * 24×24, trait `currentColor` de 1,75, bouts et angles arrondis ; construites
- * avec `strokeIconSpec` / `iconSvg` de `icons.js`.
+ * Icons drawn for the project in the style of `action-icons.js`: 24×24 grid,
+ * 1.75 `currentColor` stroke, round caps and joins; built with
+ * `strokeIconSpec` / `iconSvg` from `icons.js`.
  *
- * - `THEME_OPTIONS` : `{ value, label, title, icon }` dans l'ordre d'affichage ;
- * - `themeIconSpec(name) → { attrs, shapes } | null` (pur, testable) ;
- * - `themePickerView(choice, onChoose) → HTMLButtonElement[]` ;
- * - `syncThemePicker(group, choice)` : met à jour `aria-checked` et `tabindex` ;
- * - `nextThemeChoice(current, key) → choix | null` : flèches, Début, Fin.
+ * - `THEME_OPTIONS`: `{ value, label, title, icon }` in display order;
+ * - `themeIconSpec(name) → { attrs, shapes } | null` (pure, testable);
+ * - `themePickerView(choice, onChoose) → HTMLButtonElement[]`;
+ * - `syncThemePicker(group, choice)`: updates `aria-checked`, `tabindex` and the labels;
+ * - `nextThemeChoice(current, key) → choice | null`: arrows, Home, End.
  */
 
 import { h } from './dom.js';
@@ -23,7 +23,7 @@ import { THEME_CHOICES } from './format.js';
 import { t } from '../i18n/index.js';
 
 
-/** Écran (système), soleil (clair), croissant de lune (sombre). */
+/** Screen (system), sun (light), crescent moon (dark). */
 export const THEME_ICON_SHAPES = Object.freeze({
   system: [rect(3, 4, 18, 12.5, 2), p('M8.5 20.5h7M12 16.5v4')],
   light: [
@@ -58,10 +58,10 @@ function themeIcon(name) {
   return spec ? iconSvg(spec.attrs, spec.shapes) : null;
 }
 
-/** Choix affiché : un choix inconnu revient à « system ». */
+/** Displayed choice: an unknown choice falls back to `system`. */
 const shown = (choice) => (THEME_CHOICES.includes(choice) ? choice : 'system');
 
-/** Boutons du groupe ; le conteneur (`role="radiogroup"`, `aria-label="Thème"`) est dans le HTML. */
+/** The group's buttons; the container (`role="radiogroup"` with its label) is in the HTML. */
 export function themePickerView(choice, onChoose) {
   const active = shown(choice);
   return THEME_OPTIONS.map((o) =>
@@ -83,7 +83,7 @@ export function themePickerView(choice, onChoose) {
   );
 }
 
-/** Met le groupe à jour sans le reconstruire (le focus reste en place). */
+/** Updates the group without rebuilding it (focus stays in place). */
 export function syncThemePicker(group, choice) {
   const active = shown(choice);
   for (const b of group.querySelectorAll('[role="radio"]')) {
@@ -98,7 +98,7 @@ export function syncThemePicker(group, choice) {
   }
 }
 
-/** Choix atteint par une touche (flèches en boucle, Début, Fin), ou null si la touche ne sert pas. */
+/** Choice reached by a key (wrapping arrows, Home, End), or null if the key is not handled. */
 export function nextThemeChoice(current, key) {
   const values = THEME_OPTIONS.map((o) => o.value);
   const i = values.indexOf(shown(current));

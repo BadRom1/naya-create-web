@@ -1,4 +1,4 @@
-// Sélecteur d'action, bibliothèque et éditeur d'action : rendu en anglais, sans français restant.
+// Action picker, library and action editor: English rendering, no French left.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,7 +12,7 @@ import { actionEditorView } from '../src/ui/action-editor.js';
 
 installFakeDom();
 
-// Clé absente du dictionnaire : `t()` avertit en console ; on le relève.
+// Key missing from the dictionary: `t()` warns on the console; collect those warnings.
 const missing = [];
 const warn = console.warn;
 console.warn = (...args) => {
@@ -24,7 +24,7 @@ const FRENCH_LETTERS = /[àâäçéèêëîïôöùûüÿœæÀÂÇÉÈÊËÎÏ�
 const FRENCH_WORDS =
   /\b(Couches?|couches?|Appui|appui|Touches?|touches?|Aucune?|aucune?|Rechercher|Vider|Maj|Pavé|Choisissez|choisissez|résultats?|vide|Vide|Raccourcis|Transparente|Bouton|Combinaison|Modificateurs|indisponible|actuelle|Lettres|Chiffres|Verrous|Système|Copier|Coller|Annuler|Lecture|Muet|Effacer|Entrée|Espace|Échap|Suppr|souris|clic|masque|emplacement)\b/;
 
-/** Textes visibles d'un arbre : nœuds texte et attributs lus (aria-label, title, placeholder, label). */
+/** Visible texts of a tree: text nodes and read attributes (aria-label, title, placeholder, label). */
 function texts(node, out = []) {
   if (!node) return out;
   if (node.tagName === '#text') {
@@ -41,9 +41,9 @@ function texts(node, out = []) {
 
 function assertEnglish(strings, where) {
   for (const s of strings) {
-    assert.doesNotMatch(s, FRENCH_LETTERS, `${where} : « ${s} »`);
-    assert.doesNotMatch(s, FRENCH_WORDS, `${where} : « ${s} »`);
-    assert.doesNotMatch(s, /\b(picker|editor)\.[a-zA-Z]/, `${where} : clé brute « ${s} »`);
+    assert.doesNotMatch(s, FRENCH_LETTERS, `${where}: "${s}"`);
+    assert.doesNotMatch(s, FRENCH_WORDS, `${where}: "${s}"`);
+    assert.doesNotMatch(s, /\b(picker|editor)\.[a-zA-Z]/, `${where}: raw key "${s}"`);
   }
 }
 
@@ -66,7 +66,7 @@ function samplePickers(catalog) {
   };
 }
 
-test('anglais : panneau de la touche sans français (normal et debug)', () => {
+test('English: key panel without French (normal and debug)', () => {
   setLocale('en');
   const catalog = pickerCatalog({ layerIndices });
   for (const debug of [false, true]) {
@@ -86,14 +86,14 @@ test('anglais : panneau de la touche sans français (normal et debug)', () => {
           onSpecial: noop,
           onRevert: noop,
         });
-        assertEnglish(texts(view), `panneau ${name}/${activeSlot}/${debug}`);
+        assertEnglish(texts(view), `panel ${name}/${activeSlot}/${debug}`);
       }
     }
   }
   assert.deepEqual(missing, []);
 });
 
-test('anglais : bibliothèque (onglets, groupes, tuiles, recherche) sans français', () => {
+test('English: library (tabs, groups, tiles, search) without French', () => {
   setLocale('en');
   const catalog = pickerCatalog({ layerIndices });
   const picker = samplePickers(catalog).combo;
@@ -101,7 +101,7 @@ test('anglais : bibliothèque (onglets, groupes, tuiles, recherche) sans frança
     for (const [tab, query] of [['basic', ''], ['extended', ''], ['layers', ''], ['shortcuts', ''], ['basic', 'copy'], ['basic', 'zzzz'], ['basic', 'a']]) {
       for (const activeSlot of ['tap', 'hold']) {
         const view = actionLibraryView({ catalog, tab, query, closed: new Set(), picker, activeSlot, ctx, disabledReason: null, debug, onTab: noop, onQuery: noop, onTile: noop, onToggleGroup: noop });
-        assertEnglish(texts(view), `bibliothèque ${tab}/${query}/${activeSlot}/${debug}`);
+        assertEnglish(texts(view), `library ${tab}/${query}/${activeSlot}/${debug}`);
       }
     }
   }
@@ -110,7 +110,7 @@ test('anglais : bibliothèque (onglets, groupes, tuiles, recherche) sans frança
   assert.deepEqual(missing, []);
 });
 
-test('anglais : éditeur d’action (touche, geste) sans français', () => {
+test('English: action editor (key, gesture) without French', () => {
   setLocale('en');
   const eds = [
     { kind: 'combo', page: 7, usage: 4, mods: ['LCTRL'], layer: 1, supported: true },
@@ -123,14 +123,14 @@ test('anglais : éditeur d’action (touche, geste) sans français', () => {
     for (const ed of eds) {
       for (const query of ['', 'zzzz']) {
         const view = actionEditorView({ ed, kinds: ed.kind === 'mouse' ? GESTURE_KINDS : kindsForLayer(1), layerIndices: [0, 1, 2], query, title: 'Key', submitLabel: 'Apply', debug, onUpdate: noop, onPatch: noop, onQuery: noop, onSubmit: noop });
-        assertEnglish(texts(view), `éditeur ${ed.kind}/${query}/${debug}`);
+        assertEnglish(texts(view), `editor ${ed.kind}/${query}/${debug}`);
       }
     }
   }
   assert.deepEqual(missing, []);
 });
 
-test('anglais : erreurs et raisons traduisibles (message anglais, code)', () => {
+test('English: translatable errors and reasons (English message, code)', () => {
   setLocale('en');
   const cases = [
     () => buildAction({ kind: 'mo', layer: 1 }, { gesture: true }),
@@ -165,7 +165,7 @@ function catchError(f) {
   return null;
 }
 
-test('changement de langue à chaud : catalogue, tables et recherche suivent la langue', () => {
+test('live language switch: catalogue, tables and search follow the language', () => {
   setLocale('en');
   const enCat = pickerCatalog({ layerIndices });
   assert.deepEqual(enCat.tabs.map((t) => t.label), ['Basic', 'Extended', 'Layers', 'Shortcuts']);
@@ -179,7 +179,7 @@ test('changement de langue à chaud : catalogue, tables et recherche suivent la 
   assert.equal(MOUSE_BUTTONS[0].label, 'M1 (left click)');
   assert.equal(usageOptions().find((o) => o.page === 0x0c).group, 'Consumer (media)');
   assert.equal(slotView({ supported: true, tap: { type: 'layer', layer: 1 }, mods: [], hold: null }, 'tap').title, 'Layer 1 while the key is held');
-  // Recherche en anglais : libellés et mots-clés anglais, noms HID bruts.
+  // English search: English labels and keywords, raw HID names.
   assert.ok(searchTiles(enCat, 'copy').some((t) => t.id === 's-copy'));
   assert.ok(searchTiles(enCat, 'layer 2').some((t) => t.id === 'l-2'));
   assert.ok(searchTiles(enCat, 'page_up').some((t) => t.raw === 'PAGE_UP'));
@@ -194,7 +194,7 @@ test('changement de langue à chaud : catalogue, tables et recherche suivent la 
   assert.equal(GESTURE_KINDS[3].label, 'Aucune action (effacer)');
   assert.ok(searchTiles(frCat, 'couche 2').some((t) => t.id === 'l-2'));
 
-  // Retour à l'anglais : le cache par langue rend de nouveau les libellés anglais.
+  // Back to English: the per-language cache returns English labels again.
   setLocale('en');
   assert.equal(pickerCatalog({ layerIndices }).tabs[1].groups[0].label, 'Navigation');
   assert.equal(pickerCatalog({ layerIndices }).tabs[1].groups[2].label, 'Numeric keypad');

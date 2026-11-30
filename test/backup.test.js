@@ -1,4 +1,4 @@
-// 9. Sauvegarde JSON : aller-retour identique, JSON corrompu refusé.
+// 9. JSON backup: identical round trip, corrupted JSON rejected.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -7,13 +7,13 @@ import { encodeMo } from '../src/protocol/records.js';
 import { readEpisodes } from './helpers/fixtures.js';
 import { setLocale } from '../src/i18n/index.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
 const modified = readEpisodes('retour')[0].profile;
 
-test('aller-retour toBackup / fromBackup identique (objet et texte)', () => {
+test('toBackup / fromBackup round trip is identical (object and text)', () => {
   const backup = toBackup(original, { createdAt: '2026-11-25T12:00:00.000Z', note: 'test' });
   assert.equal(backup.format, 'naya-create-web-backup');
   assert.equal(backup.version, 1);
@@ -32,13 +32,13 @@ test('aller-retour toBackup / fromBackup identique (objet et texte)', () => {
   }
 });
 
-test('un import sert de cible à diffToWritePlan (restauration)', () => {
+test('an import serves as the diffToWritePlan target (restore)', () => {
   const restored = fromBackup(JSON.stringify(toBackup(original)));
   const plan = diffToWritePlan(modified, restored);
   assert.equal(plan.length, 3);
 });
 
-test('seule la partie raw fait foi', () => {
+test('only the raw part is authoritative', () => {
   const backup = toBackup(original);
   backup.decoded = { layers: 'n’importe quoi' };
   assert.deepEqual(fromBackup(backup).streams(), original.streams());
@@ -51,32 +51,32 @@ function corrupt(mutate) {
 }
 
 const CORRUPTED = [
-  ['texte non JSON', '{"format": "naya-create-web-backup", '],
-  ['format inconnu', corrupt((b) => (b.format = 'autre'))],
-  ['version inconnue', corrupt((b) => (b.version = 2))],
-  ['firmware absent', corrupt((b) => delete b.device.fw)],
-  ['firmware mal formé', corrupt((b) => (b.device.fw = '0.3.41'))],
-  ['raw absent', corrupt((b) => delete b.raw)],
-  ['hexadécimal invalide', corrupt((b) => (b.raw.layers[0].hex = 'zz'))],
-  ['flux de couche tronqué', corrupt((b) => (b.raw.layers[0].hex = b.raw.layers[0].hex.slice(0, -3)))],
-  ['carte LED de longueur non multiple de 4', corrupt((b) => (b.raw.ledMaps[1].hex += ' 00'))],
-  ['couche manquante', corrupt((b) => b.raw.layers.pop())],
-  ['couche en double', corrupt((b) => (b.raw.layers[1].index = 0))],
-  ['carte LED manquante', corrupt((b) => b.raw.ledMaps.pop())],
-  ['config manquante', corrupt((b) => b.raw.moduleConfigs.pop())],
-  ['délais d’activité absents', corrupt((b) => (b.raw.activityTimeouts = null))],
-  ['délais d’activité de 11 octets', corrupt((b) => (b.raw.activityTimeouts = b.raw.activityTimeouts.slice(0, -3)))],
-  ['touche manquante', corrupt((b) => (b.raw.layers[0].hex = b.raw.layers[0].hex.slice(21)))],
-  ['liste des couches incohérente', corrupt((b) => (b.raw.layerList = b.raw.layerList.slice(0, 120) + '05' + b.raw.layerList.slice(122)))],
+  ['non-JSON text', '{"format": "naya-create-web-backup", '],
+  ['unknown format', corrupt((b) => (b.format = 'autre'))],
+  ['unknown version', corrupt((b) => (b.version = 2))],
+  ['missing firmware', corrupt((b) => delete b.device.fw)],
+  ['malformed firmware', corrupt((b) => (b.device.fw = '0.3.41'))],
+  ['missing raw', corrupt((b) => delete b.raw)],
+  ['invalid hexadecimal', corrupt((b) => (b.raw.layers[0].hex = 'zz'))],
+  ['truncated layer stream', corrupt((b) => (b.raw.layers[0].hex = b.raw.layers[0].hex.slice(0, -3)))],
+  ['LED map length not a multiple of 4', corrupt((b) => (b.raw.ledMaps[1].hex += ' 00'))],
+  ['missing layer', corrupt((b) => b.raw.layers.pop())],
+  ['duplicate layer', corrupt((b) => (b.raw.layers[1].index = 0))],
+  ['missing LED map', corrupt((b) => b.raw.ledMaps.pop())],
+  ['missing config', corrupt((b) => b.raw.moduleConfigs.pop())],
+  ['missing activity timeouts', corrupt((b) => (b.raw.activityTimeouts = null))],
+  ['11-byte activity timeouts', corrupt((b) => (b.raw.activityTimeouts = b.raw.activityTimeouts.slice(0, -3)))],
+  ['missing key', corrupt((b) => (b.raw.layers[0].hex = b.raw.layers[0].hex.slice(21)))],
+  ['inconsistent layer list', corrupt((b) => (b.raw.layerList = b.raw.layerList.slice(0, 120) + '05' + b.raw.layerList.slice(122)))],
 ];
 
 for (const [name, json] of CORRUPTED) {
-  test(`sauvegarde refusée : ${name}`, () => {
+  test(`backup rejected: ${name}`, () => {
     assert.throws(() => fromBackup(json), BackupError);
   });
 }
 
-test('une sauvegarde modifiée mais valide reste importable', () => {
+test('a modified but valid backup can still be imported', () => {
   const edited = setKey(original, 1, 5, encodeMo(2));
   const restored = fromBackup(toBackup(edited));
   assert.deepEqual(restored.streams(), edited.streams());

@@ -1,34 +1,33 @@
 /**
  * @module ui/effect-picker
  *
- * Effet LED de la couche (onglet LED) : groupe de quatre boutons-radio
- * graphiques (Solid, Breathe, Spectrum, Swirl), une grande icône et le nom
- * dessous, la description courte en infobulle et en description accessible.
+ * Layer LED effect (LED tab): a group of four graphical radio buttons
+ * (Solid, Breathe, Spectrum, Swirl), a large icon with the name below, the
+ * short description as tooltip and accessible description.
  *
- * Accessibilité, comme `theme-picker.js` : `role="radiogroup"` / `role="radio"`,
- * `aria-checked`, tabulation itinérante (un seul arrêt : l'effet choisi, ou le
- * premier si l'effet lu est inconnu) ; flèches, Début et Fin choisissent
- * l'effet voisin. Alt, Ctrl ou Meta enfoncée : touche laissée au navigateur
- * (Alt+← = page précédente). L'effet actif a une bordure épaisse et une
- * coche, pas seulement une couleur.
+ * Accessibility, as in `theme-picker.js`: `role="radiogroup"` / `role="radio"`,
+ * `aria-checked`, roving tabindex (a single tab stop: the chosen effect, or
+ * the first one if the read effect is unknown); arrows, Home and End pick the
+ * neighbouring effect. With Alt, Ctrl or Meta held the key is left to the
+ * browser (Alt+← = previous page). The active effect has a thick border and
+ * a check mark, not just a colour.
  *
- * Lecture seule : radios `aria-disabled="true"`, toujours atteignables au
- * clavier (tabulation itinérante gardée, le focus n'est pas perdu) ; le clic
- * et les flèches ne font rien.
+ * Read-only: radios are `aria-disabled="true"` but still keyboard-reachable
+ * (roving tabindex kept, focus is not lost); click and arrows do nothing.
  *
- * Valeur lue hors 0..3 : aucun radio n'est coché et un message « inconnu (n) »
- * décrit le groupe ; elle n'est jamais proposée à l'écriture. Les flèches
- * partent alors du radio qui a le focus.
+ * Read value outside 0..3: no radio is checked and an "unknown (n)" message
+ * describes the group; that value is never offered for writing. Arrows then
+ * start from the focused radio.
  *
- * Le choix passe d'abord par `onChoose(valeur)` ; le focus ne va au nouveau
- * radio que si `onChoose` renvoie `true` (effet accepté et appliqué).
+ * The choice goes through `onChoose(value)` first; focus moves to the new
+ * radio only if `onChoose` returns `true` (effect accepted and applied).
  *
- * Icônes : `EFFECT_ICONS` et tracés de `button-icons.js` (en `currentColor`).
+ * Icons: `EFFECT_ICONS` and paths from `button-icons.js` (`currentColor`).
  *
- * - `nextEffectValue(current, key, values?) → valeur | null` ;
- * - `effectPickerView({ effect, editable, debug, onChoose })` : `effect` =
- *   `layerEffectModel(…)` de `led-editor-model.js`. Identifiants stables :
- *   `led-effect` (groupe), `led-effect-N` (radios), `led-effect-unknown`.
+ * - `nextEffectValue(current, key, values?) → value | null`;
+ * - `effectPickerView({ effect, editable, debug, onChoose })`: `effect` =
+ *   `layerEffectModel(…)` from `led-editor-model.js`. Stable ids:
+ *   `led-effect` (group), `led-effect-N` (radios), `led-effect-unknown`.
  */
 
 import { t } from '../i18n/index.js';
@@ -36,8 +35,8 @@ import { h, hasCommandModifier } from './dom.js';
 import { EFFECT_ICONS, buttonIcon } from './button-icons.js';
 
 /**
- * Effet atteint par une touche (flèches en boucle, Début, Fin), ou null si la
- * touche ne sert pas. Effet courant inconnu : → et ↓ vont au premier, ← et ↑ au dernier.
+ * Effect reached by a key (wrapping arrows, Home, End), or null if the key is
+ * not handled. Unknown current effect: → and ↓ go to the first, ← and ↑ to the last.
  */
 export function nextEffectValue(current, key, values = [0, 1, 2, 3]) {
   const i = values.indexOf(current);
@@ -49,7 +48,7 @@ export function nextEffectValue(current, key, values = [0, 1, 2, 3]) {
   return null;
 }
 
-/** Valeur du radio qui porte l'évènement (focus), ou null. */
+/** Value of the radio the event targets (focus), or null. */
 function focusedEffect(e) {
   const radio = e.target?.closest?.('[role="radio"]');
   const v = radio ? Number(radio.dataset.effect) : NaN;
@@ -60,7 +59,7 @@ export function effectPickerView({ effect, editable, debug = false, onChoose }) 
   const values = effect.options.map((o) => o.value);
   const checked = effect.known ? effect.value : null;
   const tabStop = checked ?? values[0];
-  /** Applique l'effet ; le focus ne suit que s'il est accepté. */
+  /** Focus follows only if the effect is accepted. */
   const choose = (value, { moveFocus }) => {
     if (!editable) return;
     const accepted = onChoose(value) === true;
@@ -107,7 +106,7 @@ export function effectPickerView({ effect, editable, debug = false, onChoose }) 
         );
       }),
     ),
-    // Descriptions des radios (lues par les lecteurs d'écran, montrées en infobulle).
+    // Radio descriptions (read by screen readers, also shown as tooltips).
     h(
       'div',
       { class: 'visually-hidden' },

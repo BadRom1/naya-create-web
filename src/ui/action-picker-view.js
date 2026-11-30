@@ -1,31 +1,30 @@
 /**
  * @module ui/action-picker-view
  *
- * Rendu du sélecteur graphique d'action (vue Keymap) : panneau de la touche
- * choisie (emplacements « Appui » et « Appui long », pastilles de
- * modificateurs, boutons) et bibliothèque d'actions (recherche, onglets,
- * groupes repliables, tuiles). Aucune règle ici : tout vient de
- * `action-picker-model.js` ; les rappels (`on…`) sont fournis par `app.js`.
+ * Rendering of the graphical action picker (Keymap view): panel of the chosen
+ * key (« Tap » and « Hold » slots, modifier chips, buttons) and action library
+ * (search, tabs, collapsible groups, tiles). No rule here: everything comes
+ * from `action-picker-model.js`; the callbacks (`on…`) are provided by `app.js`.
  *
- * API publique :
- * - `keyPickerView(props) → HTMLElement` avec `props = { picker, activeSlot,
+ * Public API:
+ * - `keyPickerView(props) → HTMLElement` with `props = { picker, activeSlot,
  *   layer, currentLabel, modified, locked, error, debug, onSelectSlot(slot),
  *   onClearSlot(slot), onToggleModifier(mod), onSpecial(kind), onRevert() }`.
- * - `actionLibraryView(props) → HTMLElement` et `libraryBodyView(props)` (le
- *   corps seul, redessiné pendant la saisie de la recherche sans toucher au
- *   champ) avec `props = { catalog, tab, query, closed: Set<'tab:groupe'>,
- *   picker, activeSlot, ctx, disabledReason, debug, onTab(key), onQuery(texte),
- *   onTile(tuile), onToggleGroup(clé, ouvert) }`. `disabledReason` non nul :
- *   toutes les tuiles sont désactivées avec cette raison.
+ * - `actionLibraryView(props) → HTMLElement` and `libraryBodyView(props)` (the
+ *   body alone, re-rendered while typing the search without touching the
+ *   field) with `props = { catalog, tab, query, closed: Set<'tab:group'>,
+ *   picker, activeSlot, ctx, disabledReason, debug, onTab(key, { focus }), onQuery(text),
+ *   onTile(tile), onToggleGroup(key, open) }`. Non-null `disabledReason`:
+ *   every tile is disabled with this reason.
  *
- * Icônes (`action-icons.js`) : une tuile carrée montre l'icône à la place du
- * texte quand elle existe (le libellé reste en infobulle et en nom accessible) ;
- * un raccourci et les boutons du panneau montrent l'icône à gauche du libellé.
- * En mode debug, aucune icône ne remplace un texte.
+ * Icons (`action-icons.js`): a square tile shows the icon instead of the text
+ * when there is one (the label stays as tooltip and accessible name); a
+ * shortcut and the panel buttons show the icon left of the label. In debug
+ * mode, no icon replaces a text.
  *
- * Accessibilité : tuiles en tabulation itinérante (une seule dans l'ordre de
- * Tab, flèches pour se déplacer, Début/Fin), tuiles incompatibles en
- * `aria-disabled` (focalisables, raison dans le nom et l'infobulle).
+ * Accessibility: tiles use roving tabindex (a single one in the Tab order,
+ * arrows to move, Home/End); incompatible tiles are `aria-disabled`
+ * (focusable, reason in the name and tooltip).
  */
 
 import { h } from './dom.js';
@@ -36,13 +35,13 @@ import { MODIFIER_LABELS, SLOT_NAMES, comboLabel, holdAvailable, modifierStatus,
 import { t } from '../i18n/index.js';
 
 // ---------------------------------------------------------------------------
-// Panneau de la touche choisie
+// Chosen key panel
 // ---------------------------------------------------------------------------
 
-/** Nom HID de la touche de l'appui (pour le libellé d'une combinaison). */
+/** HID name of the tap key (for a combination label). */
 const usageNameOfTap = (picker) => usageName(picker.tap.page, picker.tap.usage);
 
-/** Bouton texte du panneau : icône à gauche, puis le libellé. */
+/** Panel text button: icon on the left, then the label. */
 function iconLabel(iconId, label) {
   return [actionIcon(iconId), h('span', {}, label)];
 }
@@ -54,7 +53,7 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
   const shown = unsupported ? currentLabel : view.label;
   const name = SLOT_NAMES[slot];
   const icon = view.empty || unsupported ? null : pickerSlotIcon(picker, slot, { debug });
-  // Raccourci reconnu (Ctrl+C…) : son nom dans l'infobulle et le nom accessible, « Copier (Ctrl+C) ».
+  // Recognised shortcut (Ctrl+C…): its name goes into the tooltip and the accessible name, e.g. "Copy (Ctrl+C)".
   const described = icon?.shortcut ? t('picker.view.shortcutDescribed', { label: icon.shortcut.label, combo: comboLabel(icon.shortcut.mods, usageNameOfTap(picker)) }) : unsupported ? currentLabel : view.title;
   const length = [...(shown ?? '')].length;
   const size = icon ? ' has-icon' : length > 9 ? ' tile-long2' : length > 4 ? ' tile-long' : '';
@@ -194,7 +193,7 @@ export function keyPickerView({
 }
 
 // ---------------------------------------------------------------------------
-// Bibliothèque d'actions
+// Action library
 // ---------------------------------------------------------------------------
 
 function sameTap(picker, activeSlot, t) {
@@ -210,8 +209,8 @@ function sameTap(picker, activeSlot, t) {
 function tileButton(tile, { picker, activeSlot, ctx, disabledReason, debug, onTile, groupLabel = null }) {
   const s = disabledReason ? { ok: false, reason: disabledReason } : tileStatus(picker, tile, activeSlot, ctx);
   const current = !disabledReason && sameTap(picker, activeSlot, tile);
-  // Tuile carrée : l'icône remplace le texte (le libellé reste en infobulle et en nom accessible) ;
-  // raccourci (tuile large) : icône à gauche, puis le libellé et la combinaison.
+  // Square tile: the icon replaces the text (the label stays as tooltip and accessible name);
+  // shortcut (wide tile): icon on the left, then the label and the combination.
   const icon = tileIcon(tile, { debug });
   const length = [...tile.label].length;
   const size = tile.type === 'shortcut' ? '' : icon ? ' has-icon' : length > 11 ? ' tile-long3' : length > 6 ? ' tile-long2' : length > 3 ? ' tile-long' : '';
@@ -240,7 +239,7 @@ function tileButton(tile, { picker, activeSlot, ctx, disabledReason, debug, onTi
   );
 }
 
-/** Déplacement au clavier entre tuiles visibles (flèches, Début, Fin). */
+/** Keyboard navigation between visible tiles (arrows, Home, End). */
 function onTilesKeydown(e) {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = e.target?.closest?.('button.tile[data-tile]');
@@ -255,7 +254,7 @@ function onTilesKeydown(e) {
   else if (e.key === 'Home') next = tiles[0];
   else if (e.key === 'End') next = tiles[tiles.length - 1];
   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    // Rangée voisine : la tuile dont le centre est le plus proche horizontalement.
+    // Adjacent row: the tile whose centre is horizontally closest.
     const r = from.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const down = e.key === 'ArrowDown';
@@ -293,7 +292,7 @@ function grid(tiles, opts, extra = {}) {
   return h('div', { class: 'tile-grid', role: 'group', ...extra }, tiles.map((t) => tileButton(t, { ...opts, groupLabel: opts.showGroup ? opts.groupOf(t) : null })));
 }
 
-/** Corps de la bibliothèque : groupes de l'onglet, ou résultats de la recherche. */
+/** Library body: the tab's groups, or the search results. */
 export function libraryBodyView(props) {
   const { catalog, tab, query, closed, onToggleGroup } = props;
   const results = searchTiles(catalog, query);
@@ -319,7 +318,7 @@ export function libraryBodyView(props) {
   );
   body.addEventListener('keydown', onTilesKeydown);
   body.addEventListener('focusin', onTilesFocusin);
-  // Un seul arrêt de tabulation : la tuile actuelle, sinon la première utilisable, sinon la première.
+  // Single tab stop: the current tile, else the first usable one, else the first.
   const tiles = [...body.querySelectorAll('button.tile[data-tile]')];
   const first = tiles.find((b) => b.classList.contains('current')) ?? tiles.find((b) => !b.hasAttribute('aria-disabled')) ?? tiles[0];
   if (first) first.setAttribute('tabindex', '0');

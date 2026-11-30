@@ -1,18 +1,17 @@
 /**
  * @module protocol/bytes
  *
- * Petits utilitaires sur les octets, communs à tout le noyau. Uniquement
- * des Uint8Array, aucun type propre à Node : le code tourne tel quel dans le navigateur
- * et sous Node.
+ * Small byte utilities shared by the whole core. Uint8Array only, no
+ * Node-specific type: the code runs unchanged in the browser and under Node.
  *
- * API publique :
- * - `toHex(bytes, sep = ' ') → string` : « aa 00 50 ».
- * - `hex2(n) → string` : un octet en deux chiffres hexadécimaux minuscules (« 0a »).
- * - `fromHex(text) → Uint8Array` : accepte espaces, tirets et deux-points ;
- *   lève une erreur sur un texte qui n'est pas de l'hexadécimal à octets entiers.
+ * Public API:
+ * - `toHex(bytes, sep = ' ') → string`: "aa 00 50", lowercase.
+ * - `hex2(n) → string`: one byte as two lowercase hex digits ("0a").
+ * - `fromHex(text) → Uint8Array`: accepts spaces, dashes and colons; throws
+ *   on text that is not hexadecimal made of whole bytes.
  * - `bytesEqual(a, b) → boolean`.
- * - `concatBytes(...parts) → Uint8Array` : chaque partie est un Uint8Array,
- *   un tableau d'entiers 0-255 ou un entier seul.
+ * - `concatBytes(...parts) → Uint8Array`: each part is a Uint8Array, an array
+ *   of integers 0-255 or a single integer; throws RangeError on a non-byte.
  * - `u16le(n)`, `u32le(n)`, `readU16le(bytes, off)`, `readU32le(bytes, off)`,
  *   `readI32le(bytes, off)`.
  */
@@ -21,17 +20,14 @@ import { localizedError } from '../i18n/index.js';
 
 const HEX = '0123456789abcdef';
 
-/** Un octet → deux chiffres hexadécimaux minuscules. */
 export const hex2 = (n) => n.toString(16).padStart(2, '0');
 
-/** Octets → texte hexadécimal minuscule, séparé par `sep`. */
 export function toHex(bytes, sep = ' ') {
   const out = [];
   for (const b of bytes) out.push(HEX[b >> 4] + HEX[b & 15]);
   return out.join(sep);
 }
 
-/** Texte hexadécimal → octets. Lève une erreur si le texte est invalide. */
 export function fromHex(text) {
   if (typeof text !== 'string') throw localizedError(TypeError, 'errors.bytes.textExpected');
   const clean = text.replace(/[\s:-]/g, '');
@@ -43,7 +39,6 @@ export function fromHex(text) {
   return out;
 }
 
-/** Égalité octet pour octet. */
 export function bytesEqual(a, b) {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
@@ -51,7 +46,6 @@ export function bytesEqual(a, b) {
   return true;
 }
 
-/** Concatène des Uint8Array, des tableaux d'octets ou des entiers. */
 export function concatBytes(...parts) {
   let n = 0;
   const norm = parts.map((p) => {

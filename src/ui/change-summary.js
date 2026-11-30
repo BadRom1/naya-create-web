@@ -1,10 +1,10 @@
 /**
  * @module ui/change-summary
  *
- * Liste lisible des modifications (mode normal du tiroir « Modifications ») :
- * une ligne par touche changée, puis une ligne par zone (module, carte LED,
- * effets des couches). Pur : calculé à partir de `compareProfiles(lecture, cible)`.
- * Aucun index, octet ni nom de commande.
+ * Human-readable list of changes (normal mode of the « Modifications » drawer):
+ * one line per changed key, then one line per area (module, LED map, layer
+ * effects). Pure: computed from `compareProfiles(read, target)`.
+ * No index, byte or command name.
  */
 
 import { actionOf, decodeAction } from '../protocol/records.js';
@@ -23,11 +23,11 @@ function keyText(profile, layer, index) {
 
 /**
  * `changeSummary(differences, { reference, target, moduleName })` → `string[]`.
- * `moduleName(index)` : nom du module d'une config (« Touch »…), facultatif.
+ * `moduleName(index)`: optional, module name of a config (« Touch »…).
  */
 export function changeSummary(differences, { reference, target, moduleName = (i) => `config ${i}` } = {}) {
   const keys = [];
-  const groups = new Map(); // clé → { text(n), n }
+  const groups = new Map(); // key → { text(n), n }
   const count = (key, text) => {
     if (!groups.has(key)) groups.set(key, { text, n: 0 });
     groups.get(key).n++;

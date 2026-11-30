@@ -1,4 +1,4 @@
-// 2. Lecture : rejouer strace-lecture et reconstruire le profil.
+// 2. Read: replay strace-lecture and rebuild the profile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,13 +12,13 @@ import { FAST_TIMING, LEFT_USB, ReplayTransport } from './helpers/replay-transpo
 import { setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const [lecture] = readEpisodes('lecture');
 const profile = lecture.profile;
 
-test('profil de strace-lecture : 3 couches × 74 touches, 4 configs, 3 cartes LED', () => {
+test('strace-lecture profile: 3 layers × 74 keys, 4 configs, 3 LED maps', () => {
   assert.equal(profile.fw, '0.3.41.0');
   assert.deepEqual(profile.layerIndices, [0, 1, 2]);
   for (const l of profile.layers) assert.equal(l.records.filter((r) => r.kind === 'key').length, KEY_COUNT);
@@ -46,7 +46,7 @@ test('profil de strace-lecture : 3 couches × 74 touches, 4 configs, 3 cartes LE
   assert.deepEqual(checkCleanRead(profile, cleanStats(lecture)), []);
 });
 
-test('listes anonymisées (§9.1, §9.4)', () => {
+test('anonymised lists (§9.1, §9.4)', () => {
   assert.deepEqual(
     profile.layerList.entries.map((e) => [e.index, e.b1, e.b2, toHex(e.name, '')]),
     [
@@ -68,8 +68,8 @@ test('listes anonymisées (§9.1, §9.4)', () => {
 
 const key = (layer, index) => profile.layer(layer).records.find((r) => r.index === index);
 
-test('décodages ponctuels de PROTOCOL.md', () => {
-  // Touche 7, couche 0 : hold-tap MO 2 / RETURN, 200 ms (§9.3).
+test('spot decodings from PROTOCOL.md', () => {
+  // Key 7, layer 0: hold-tap MO 2 / RETURN, 200 ms (§9.3).
   const k7 = key(0, 7);
   assert.equal(toHex(k7.raw), '07 03 15 05 01 00 c8 00 02 00 00 00 00 00 00 00 28 00 07 00 00 00 00 00');
   const d = decodeAction(actionOf(k7));
@@ -80,12 +80,12 @@ test('décodages ponctuels de PROTOCOL.md', () => {
   assert.equal(d.params.hold.params.layer, 2);
   assert.equal(d.params.tap.params.usage, 0x28);
   assert.equal(d.params.tap.params.name, 'ENTER');
-  // Touche 0, couche 1 : LALT + F4 ; touche 16 : LCTRL + LSHIFT + TAB ; 28 : « ( ».
+  // Key 0, layer 1: LALT + F4; key 16: LCTRL + LSHIFT + TAB; 28: “(”.
   assert.equal(decodeAction(actionOf(key(1, 0))).label, 'LALT+F4');
   assert.equal(decodeAction(actionOf(key(1, 16))).label, 'LCTRL+LSHIFT+TAB');
   assert.equal(decodeAction(actionOf(key(1, 28))).label, 'LSHIFT+9');
   assert.equal(decodeAction(actionOf(key(1, 30))).label, 'LCTRL+LGUI+LEFT');
-  // Couche 2 : bluetooth, LED, naya, outputs, none.
+  // Layer 2: bluetooth, LED, naya, outputs, none.
   assert.equal(decodeAction(actionOf(key(2, 2))).params.name, 'BT_DEVICE_1');
   assert.equal(decodeAction(actionOf(key(2, 6))).params.name, 'BT_CLEAR');
   assert.equal(decodeAction(actionOf(key(2, 9))).label, 'LED : LED_EFFECT_SELECT SOLID');
@@ -95,25 +95,25 @@ test('décodages ponctuels de PROTOCOL.md', () => {
   assert.equal(decodeAction(actionOf(key(2, 47))).params.name, 'BT_OUT');
   assert.equal(toHex(key(2, 16).raw), '10 07 00');
   assert.equal(toHex(key(2, 30).raw), '1e 07 00');
-  // Emplacements de modules (3 octets, pas du TLV) : couche 0, puis 0x78 ailleurs.
+  // Module slots (3 bytes, not TLV): layer 0, then 0x78 elsewhere.
   const slots = (l) => profile.layer(l).records.filter((r) => r.kind === 'module-slot').map((r) => r.value);
   assert.deepEqual(slots(0), [1, 1, 2, 2, 3, 3, 0, 0]);
   assert.deepEqual(slots(1), Array(8).fill(0x78));
-  // Second jeu d'emplacements : couche 2 seulement, tous none.
+  // Second set of slots: layer 2 only, all none.
   assert.equal(profile.layer(2).records.filter((r) => r.kind === 'second').length, 74);
   assert.equal(profile.layer(0).records.filter((r) => r.kind === 'second').length, 0);
-  // LED : 136 enregistrements `26 00 64` par couche.
+  // LED: 136 `26 00 64` records per layer.
   for (const m of profile.ledMaps) assert.ok(m.records.every((r) => toHex(r.value) === '26 00 64'));
-  // Config 1 (Touch) : réglage 0x01 = 30 ; Touch 0x0D = molette -1.
+  // Config 1 (Touch): setting 0x01 = 30; Touch 0x0D = wheel -1.
   const c1 = profile.moduleConfig(1).records;
   assert.equal(c1.find((r) => r.index === 1).value, 30);
   assert.equal(decodeAction(actionOf(c1.find((r) => r.index === 0x0d))).label, 'Souris : molette verticale -1');
-  // Config 0 : 40 enregistrements vides.
+  // Config 0: 40 empty records.
   assert.ok(profile.moduleConfig(0).records.every((r) => toHex(r.raw.subarray(1)) === '00 00'));
   assert.equal(profile.moduleConfig(0).records.length, 40);
 });
 
-test('la session rejoue strace-lecture : mêmes requêtes, même profil, lecture propre', async () => {
+test('the session replays strace-lecture: same requests, same profile, clean read', async () => {
   const transport = new ReplayTransport(loadFixture('lecture'));
   const s = new Session(transport, { usbInfo: LEFT_USB, timing: FAST_TIMING });
   assert.deepEqual(await s.detect(), { side: 'left', fw: '0.3.41.0' });
@@ -126,7 +126,7 @@ test('la session rejoue strace-lecture : mêmes requêtes, même profil, lecture
   assert.equal(transport.closed, true);
 });
 
-test('sans PID USB confirmé ou avec un autre firmware : lecture seule', async () => {
+test('without a confirmed USB PID or with another firmware: read-only', async () => {
   const s = new Session(new ReplayTransport(loadFixture('lecture')), { timing: FAST_TIMING });
   await s.detect();
   await s.readProfile();
@@ -142,7 +142,7 @@ test('sans PID USB confirmé ou avec un autre firmware : lecture seule', async (
   assert.ok(s2.writeBlockers().some((b) => String(b).includes('0.3.42.0')));
 });
 
-test('le faux clavier répond octet pour octet comme le clavier capturé', async () => {
+test('the fake keyboard answers byte for byte like the captured keyboard', async () => {
   const fake = new FakeKeyboard({ profile, seed: 3 });
   const got = [];
   const s = new Session(fake, {
@@ -159,7 +159,7 @@ test('le faux clavier répond octet pour octet comme le clavier capturé', async
   assert.deepEqual(got, expected);
 });
 
-test('octets parasites pendant la lecture : lecture impropre, écriture interdite', async () => {
+test('stray bytes during the read: unclean read, write forbidden', async () => {
   const fake = new FakeKeyboard({ profile, seed: 5 });
   const s = new Session(fake, { usbInfo: LEFT_USB, timing: FAST_TIMING });
   await s.detect();
@@ -170,7 +170,7 @@ test('octets parasites pendant la lecture : lecture impropre, écriture interdit
   assert.equal(s.canWrite(), false);
 });
 
-test('Busy en lecture : nouvel essai, lecture propre', async () => {
+test('Busy during read: retry, clean read', async () => {
   const fake = new FakeKeyboard({ profile, seed: 9 });
   const s = new Session(fake, { usbInfo: LEFT_USB, timing: FAST_TIMING });
   await s.detect();
@@ -181,7 +181,7 @@ test('Busy en lecture : nouvel essai, lecture propre', async () => {
   assert.deepEqual(s.readProblems, []);
 });
 
-test('erreur de lecture (STATUS ≠ 00/01/12) : échec', async () => {
+test('read error (STATUS ≠ 00/01/12): failure', async () => {
   const fake = new FakeKeyboard({ profile });
   const s = new Session(fake, { usbInfo: LEFT_USB, timing: FAST_TIMING });
   await s.detect();
@@ -190,7 +190,7 @@ test('erreur de lecture (STATUS ≠ 00/01/12) : échec', async () => {
   assert.equal(s.canWrite(), false);
 });
 
-test('détection : écho MEDIA ID exigé, 3 essais', async () => {
+test('detection: MEDIA ID echo required, 3 attempts', async () => {
   const fake = new FakeKeyboard({ profile });
   const sent = [];
   const s = new Session(fake, { timing: { ...FAST_TIMING, responseTimeoutMs: 30 }, onLog: (e) => e.dir === 'H>K' && sent.push(e.hex) });

@@ -1,5 +1,5 @@
-// Traduction des onglets « Modules » et « LED » : rendu en anglais sans
-// français résiduel, changement de langue sans rechargement, erreurs codées.
+// Translation of the « Modules » and « LED » tabs: English rendering with no
+// leftover French, language switch without reload, coded errors.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,7 +32,7 @@ const configs = moduleConfigEntries(reference)
   .map((e) => e.index);
 const gesturesOf = (target, c) => gestureModel({ reference, target, configIndex: c }).groups.flatMap((g) => g.gestures);
 
-/** Cible modifiée : réglages, valeur combinée, geste effacé, moitié seule (problème), formulaire ouvert. */
+/** Modified target: settings, combined value, cleared gesture, lone half (problem), open form. */
 function modifiedModules() {
   let target = reference;
   const edits = new Map();
@@ -47,7 +47,7 @@ function modifiedModules() {
     if (comb) target = applyCombinedValue(reference, target, c, comb.key, 'scroll_vertical');
     const editable = all.flatMap((g) => g.halves).filter((x) => x.editable);
     if (editable.length) target = clearGesture(reference, target, c, editable.at(-1).slot);
-    // Première config : formulaire sur une moitié de valeur combinée (action non représentable).
+    // First config: form on one half of a combined value (action not representable).
     const half = comb?.halves.find((x) => x.editable);
     const slot = c === configs[0] && half ? half.slot : editable[0]?.slot;
     if (slot !== undefined) edits.set(c, openGestureEditor(target, c, slot));
@@ -62,7 +62,7 @@ function modifiedModules() {
   return { target, edits };
 }
 
-/** Textes visibles et attributs lus par l'utilisateur (titres, libellés ARIA). */
+/** Visible texts and user-read attributes (titles, ARIA labels). */
 function texts(node, out = []) {
   if (node.tagName === '#text') {
     out.push(node.text);
@@ -147,7 +147,7 @@ function ledScreens() {
       }
     }
   }
-  // Couche absente de la liste : effet inconnu.
+  // Layer missing from the list: unknown effect.
   out.push(
     ledScreenView({ reference, target: reference, mapIndex: map, selected: null, editable: true, keyLabel, layerName: () => 'X', handlers, debug: true }),
   );
@@ -162,7 +162,7 @@ function frenchLeft(views) {
   return [...all].filter((s) => ACCENTED.test(s) || FRENCH_WORDS.test(s));
 }
 
-test('modules en anglais : aucun texte français dans l’écran', () => {
+test('modules in English: no French text on screen', () => {
   setLocale('en');
   try {
     assert.deepEqual(frenchLeft(moduleScreens()), []);
@@ -171,7 +171,7 @@ test('modules en anglais : aucun texte français dans l’écran', () => {
   }
 });
 
-test('LED en anglais : aucun texte français dans l’écran', () => {
+test('LED in English: no French text on screen', () => {
   setLocale('en');
   try {
     assert.deepEqual(frenchLeft(ledScreens()), []);
@@ -180,7 +180,7 @@ test('LED en anglais : aucun texte français dans l’écran', () => {
   }
 });
 
-test('modèle des modules : libellés calculés dans la langue courante', () => {
+test('modules model: labels computed in the current language', () => {
   setLocale('en');
   try {
     assert.deepEqual(
@@ -189,7 +189,7 @@ test('modèle des modules : libellés calculés dans la langue courante', () => 
     );
     assert.equal(combinedOptions()[0].label, 'No action');
     setLocale('fr');
-    // Changement de langue sans rechargement : rien n'est figé au chargement.
+    // Language switch without reload: nothing is frozen at load time.
     assert.equal(combinedOptions()[0].label, 'Aucune action');
     assert.equal(moduleConfigEntries(reference).at(-1).label, 'Config 0 — vide');
   } finally {
@@ -197,7 +197,7 @@ test('modèle des modules : libellés calculés dans la langue courante', () => 
   }
 });
 
-test('erreurs des modèles : message anglais, texte traduit à l’affichage', () => {
+test('model errors: English message, text translated on display', () => {
   setLocale('fr');
   const c = configs[0];
   const comb = gesturesOf(reference, c).find((g) => g.combinable);

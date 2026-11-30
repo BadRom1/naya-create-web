@@ -1,8 +1,8 @@
-// Effet LED de chaque couche (octet d'effet de la liste des couches) : rejeu
-// de la capture strace-effets.txt (fixture `effets`, 30/11/2026 09:27-09:31 :
-// couche 2 passée en Breathe, Spectrum, Swirl puis Solid dans NayaFlow, chaque
-// WRITE LAYER LIST suivie d'une relecture), plan, liste blanche, flash bout en
-// bout sur le faux clavier et modèle de l'onglet LED.
+// LED effect of each layer (effect byte of the layer list): replay of the
+// strace-effets.txt capture (fixture `effets`, 30/11/2026 09:27-09:31: layer 2
+// switched to Breathe, Spectrum, Swirl then Solid in NayaFlow, each WRITE LAYER
+// LIST followed by a readback), plan, whitelist, end-to-end flash on the fake
+// keyboard and LED tab model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -20,7 +20,7 @@ import { FAST_TIMING, LEFT_USB } from './helpers/replay-transport.js';
 import { errorMessage, setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const base = readEpisodes('lecture')[0].profile;
@@ -29,38 +29,37 @@ const READS = eps.filter((e) => e.kind === 'read').map((e) => withLayerList(base
 const WRITES = eps.filter((e) => e.kind === 'write');
 const frames = (plan, device) => planToFrames(plan, writeContext(device)).map((f) => toHex(f));
 const effects = (p) => p.layerList.entries.map((e) => e.effect);
-// Accusé capturé (identique pour les 4 écritures) : DATA = 00.
+// Captured ack (identical for the 4 writes): DATA = 00.
 const CAPTURED_ACK = 'aa 50 00 00 30 04 10 02 00 00 12 04';
-// Début de la trame capturée jusqu'au nom (l'UUID, anonymisé dans la fixture, suit).
+// Start of the captured frame up to the name (the UUID, anonymised in the fixture, follows).
 const writeHead = (effect) => `aa 00 50 00 30 18 10 02 00 00 02 02 0${effect} 10`;
 
-/** Contexte de liste blanche d'une écriture calculée depuis `device`. */
 const ctxOf = (device) => ({ writeEnabled: true, ...writeContext(device) });
 const listWrite = (data) => ({ src: 0x00, dst: 0x50, id: 0, type: 0x30, cmd: 0x1002, status: 0, data: Uint8Array.from(data) });
 
-// --- Fixture et décodage ----------------------------------------------------------
+// --- Fixture and decoding ---------------------------------------------------------
 
-test('fixture effets : 6 lectures et 4 écritures accusées, en alternance', () => {
+test('effets fixture: 6 reads and 4 acknowledged writes, alternating', () => {
   assert.deepEqual(eps.map((e) => e.kind), ['read', 'read', 'write', 'read', 'write', 'read', 'write', 'read', 'write', 'read']);
   for (const w of WRITES) assert.equal(w.ack, CAPTURED_ACK);
   assert.equal(toHex(encodeFrame({ src: 0x50, dst: 0x00, id: 0, type: 0x30, cmd: 0x1002, status: 0, data: Uint8Array.of(0) })), CAPTURED_ACK);
 });
 
-test('décodage de la liste réelle : index, order_id, effet et nom de 16 octets', () => {
+test('decoding the real list: index, order_id, effect and 16-byte name', () => {
   const [first] = READS;
   assert.deepEqual(
     first.layerList.entries.map((e) => [e.index, e.orderId, e.effect, e.name.length]),
     [[0, 0, 0, 16], [1, 1, 0, 16], [2, 2, 0, 16]],
   );
-  // `orderId` et `effect` sont les octets b1 et b2 de l'entrée.
+  // `orderId` and `effect` are bytes b1 and b2 of the entry.
   for (const e of first.layerList.entries) assert.deepEqual([e.orderId, e.effect], [e.b1, e.b2]);
-  // Couche 2 : Solid → Breathe → Spectrum → Swirl → Solid ; couches 0 et 1 jamais touchées.
+  // Layer 2: Solid → Breathe → Spectrum → Swirl → Solid; layers 0 and 1 never touched.
   assert.deepEqual(READS.map(effects), [[0, 0, 0], [0, 0, 0], [0, 0, 1], [0, 0, 2], [0, 0, 3], [0, 0, 0]]);
 });
 
-test('table des effets : 0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl (≠ ordre de LED_EFFECT_SELECT)', () => {
+test('effect table: 0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl (≠ LED_EFFECT_SELECT order)', () => {
   assert.deepEqual(LAYER_EFFECTS.map((e) => [e.value, e.name]), [[0, 'Solid'], [1, 'Breathe'], [2, 'Spectrum'], [3, 'Swirl']]);
-  // L'action LED_EFFECT_SELECT range les effets autrement : les deux tables ne se confondent pas.
+  // The LED_EFFECT_SELECT action orders effects differently: the two tables must not be mixed up.
   assert.equal(decodeAction(encodeRgb(0x0d, 2)).label, 'LED : LED_EFFECT_SELECT SWIRL');
   assert.equal(decodeAction(encodeRgb(0x0d, 3)).label, 'LED : LED_EFFECT_SELECT SPEC');
   assert.equal(layerEffectName(2), 'Spectrum');
@@ -71,11 +70,11 @@ test('table des effets : 0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl (≠ ordre de L
 
 // --- Plan ---------------------------------------------------------------------------
 
-// Portée : les trames de la fixture portent un UUID anonymisé et un CHK recalculé
-// par encodeFrame. Ce test prouve l'en-tête, l'index, l'order_id, l'effet, le
-// len et le nom (fictif) écrits par NayaFlow, pas le CHK réel de la capture ;
-// seul l'accusé est comparé aux octets réels.
-test('les 4 écritures de NayaFlow reproduites (UUID anonymisé, CHK recalculé) depuis la lecture qui précède', () => {
+// Scope: the fixture frames carry an anonymised UUID and a CHK recomputed by
+// encodeFrame. This test proves the header, index, order_id, effect, len and
+// (fake) name written by NayaFlow, not the real CHK of the capture; only the
+// ack is compared with the real bytes.
+test('the 4 NayaFlow writes reproduced (anonymised UUID, recomputed CHK) from the preceding read', () => {
   const wanted = [1, 2, 3, 0];
   WRITES.forEach((w, i) => {
     const before = READS[i + 1];
@@ -87,14 +86,14 @@ test('les 4 écritures de NayaFlow reproduites (UUID anonymisé, CHK recalculé)
     assert.deepEqual(frames(plan, before), [w.hex]);
     assert.ok(w.hex.startsWith(writeHead(wanted[i])), w.hex);
     assert.match(plan[0].description, new RegExp(`couche 2 ${layerEffectName(effects(before)[2])} → ${layerEffectName(wanted[i])}`));
-    // La relecture capturée est égale à la cible.
+    // The captured readback equals the target.
     assert.deepEqual(compareProfiles(target, after), []);
-    // Et la lecture d'avant en diffère sur la liste des couches seulement.
+    // And the previous read differs from it in the layer list only.
     assert.deepEqual(compareProfiles(target, before).map((d) => d.area), ['layerList']);
   });
 });
 
-test('plan vide si l’effet réappliqué est celui lu', () => {
+test('empty plan when the reapplied effect is the one read', () => {
   for (const r of READS) {
     for (const e of r.layerList.entries) assert.deepEqual(diffToWritePlan(r, setLayerEffect(r, e.index, e.effect)), []);
   }
@@ -105,7 +104,7 @@ test('plan vide si l’effet réappliqué est celui lu', () => {
   assert.deepEqual(diffToWritePlan(before, resetLayerEffect(before, changed, 2)), []);
 });
 
-test('ordre du plan : WRITE LAYER LIST en premier, puis couches, configs et cartes LED', () => {
+test('plan order: WRITE LAYER LIST first, then layers, configs and LED maps', () => {
   const before = READS[1];
   let t = setLedValues(before, 0, [0x05], [0x0e, 0x01, 0x64]);
   t = setKey(t, 1, 0x04, encodeKey({ usage: 0x05 }));
@@ -113,14 +112,14 @@ test('ordre du plan : WRITE LAYER LIST en premier, puis couches, configs et cart
   t = setLayerEffect(t, 0, 3);
   const plan = diffToWritePlan(before, t);
   assert.deepEqual(plan.map((c) => [c.cmd, c.index]), [[0x1002, 0], [0x1004, 1], [0x100e, 0]]);
-  // Une seule commande pour deux couches, entrées dans l'ordre de la liste.
+  // A single command for two layers, entries in list order.
   const list = plan[0].data;
   assert.equal(list.length, 1 + 2 * 20);
   assert.deepEqual([list[0], list[1], list[3], list[21], list[23]], [0, 0, 3, 2, 1]);
   assert.equal(frames(plan, before).length, 3);
 });
 
-test('plan refusé : effet non défini, order_id ou nom changé, couche ajoutée ou supprimée', () => {
+test('plan refused: undefined effect, changed order_id or name, layer added or removed', () => {
   const before = READS[1];
   const raw = before.layerList.raw;
   const patched = (fn) => {
@@ -136,20 +135,20 @@ test('plan refusé : effet non défini, order_id ou nom changé, couche ajoutée
   refuses(withLayerList(before, concatBytes(raw.slice(0, 40), [2, 0, 0, 0])), /seul l'effet est inscriptible/);
 });
 
-test('valeur d’effet inconnue lue : affichée, jamais écrite, sans bloquer les autres couches', () => {
+test('unknown effect value read: displayed, never written, without blocking other layers', () => {
   const l = READS[1].layerList.raw.slice();
-  l[42] = 7; // couche 2 : effet 7 lu sur le clavier
+  l[42] = 7; // layer 2: effect 7 read from the keyboard
   const device = withLayerList(base, l);
   const m = layerEffectModel({ reference: device, target: device, layer: 2 });
   assert.deepEqual([m.value, m.label, m.known, m.modified, m.readLabel], [7, 'inconnu (7)', false, false, 'inconnu (7)']);
   assert.throws(() => setLayerEffect(device, 2, 7), RangeError);
-  // Une autre couche change : seule son entrée part.
+  // Another layer changes: only its entry is sent.
   const t = applyLayerEffect(device, device, 0, 1);
   const plan = diffToWritePlan(device, t);
   assert.deepEqual(toHex(plan[0].data.subarray(0, 5)), '00 00 00 01 10');
   assert.equal(plan[0].data.length, 21);
   assert.doesNotThrow(() => frames(plan, device));
-  // Couche 2 passée en Solid puis rétablie : la valeur lue (7) revient, plan vide.
+  // Layer 2 set to Solid then reset: the read value (7) comes back, empty plan.
   const solid = applyLayerEffect(device, device, 2, 0);
   assert.equal(layerEffectModel({ reference: device, target: solid, layer: 2 }).modified, true);
   const back = resetLayerEffect(device, solid, 2);
@@ -157,19 +156,19 @@ test('valeur d’effet inconnue lue : affichée, jamais écrite, sans bloquer le
   assert.deepEqual(diffToWritePlan(device, back), []);
 });
 
-test('setLayerEffect refuse un effet hors 0..3 et une couche absente de la liste', () => {
+test('setLayerEffect refuses an effect outside 0..3 and a layer missing from the list', () => {
   const p = READS[1];
   for (const v of [4, -1, 1.5, '1']) assert.throws(() => setLayerEffect(p, 2, v), fr(/effet de couche refusé/));
   assert.throws(() => setLayerEffect(p, 5, 1), fr(/couche 5 absente/));
-  // order_id et nom gardés tels que lus.
+  // order_id and name kept as read.
   const t = setLayerEffect(p, 1, 2);
   const [a, b] = [p.layerList.entries[1], t.layerList.entries[1]];
   assert.deepEqual([b.index, b.orderId, toHex(b.name), b.effect], [a.index, a.orderId, toHex(a.name), 2]);
 });
 
-// --- Modèle de l'onglet LED -----------------------------------------------------------
+// --- LED tab model -------------------------------------------------------------------
 
-test('modèle de l’onglet LED : effet, valeur lue, modification et options', () => {
+test('LED tab model: effect, read value, modification and options', () => {
   const ref = READS[1];
   const m0 = layerEffectModel({ reference: ref, target: ref, layer: 2 });
   assert.deepEqual([m0.value, m0.label, m0.known, m0.modified, m0.readValue], [0, 'Solid', true, false, 0]);
@@ -183,9 +182,9 @@ test('modèle de l’onglet LED : effet, valeur lue, modification et options', (
   assert.equal(resetLayerEffect(ref, ref, 2), ref);
 });
 
-// --- Liste blanche ----------------------------------------------------------------------
+// --- Whitelist --------------------------------------------------------------------------
 
-test('fixture effets : toutes les trames H>K passent la liste blanche avec la lecture qui précède', () => {
+test('effets fixture: every H>K frame passes the whitelist with the preceding read', () => {
   let device = null;
   let reads = 0;
   let n = 0;
@@ -198,7 +197,7 @@ test('fixture effets : toutes les trames H>K passent la liste blanche avec la le
   assert.equal(n, 10);
 });
 
-test('liste blanche : WRITE LAYER LIST refusée hors des entrées lues ou avec un effet indéfini', () => {
+test('whitelist: WRITE LAYER LIST refused outside the read entries or with an undefined effect', () => {
   const device = READS[1];
   const ctx = ctxOf(device);
   const entry = (i) => device.layerList.entries[i].raw;
@@ -225,15 +224,15 @@ test('liste blanche : WRITE LAYER LIST refusée hors des entrées lues ou avec u
   deny(concatBytes(0, withEffect(2, 1), withEffect(2, 2)), /couche 2 en double/);
   deny(concatBytes(0, withEffect(2, 1).subarray(0, 12)), /tronquée/);
   deny(concatBytes(1, withEffect(2, 1)), /DATA\[0\]/);
-  // Suppression d'une couche ([i] 00 00 00) : longueur différente de celle lue.
+  // Layer deletion ([i] 00 00 00): length differs from the one read.
   deny([0, 0, 0, 0, 0], /len 0 au lieu de 16/);
   deny(ok, /liste des couches non lue/, { writeEnabled: true });
   deny(ok, /écriture non activée/, { ...ctx, writeEnabled: false });
 });
 
-// --- Flash bout en bout ------------------------------------------------------------------
+// --- End-to-end flash ---------------------------------------------------------------------
 
-test('flash de l’effet sur le faux clavier : trame capturée, accusé 00, relecture identique', async () => {
+test('effect flash on the fake keyboard: captured frame, ack 00, identical readback', async () => {
   const fake = new FakeKeyboard({ profile: READS[1], seed: 11 });
   const session = new Session(fake, { usbInfo: LEFT_USB, timing: FAST_TIMING });
   await session.detect();
@@ -250,14 +249,14 @@ test('flash de l’effet sur le faux clavier : trame capturée, accusé 00, rele
   assert.deepEqual(report.written.map((w) => [w.frame, w.ack]), [[WRITES[0].hex, CAPTURED_ACK]]);
   const sent = fake.received.slice(before);
   assert.equal(toHex(sent[0].raw), WRITES[0].hex);
-  assert.ok(sent.slice(1).some((f) => f.type === 0x30 && f.cmd === 0x1001), 'liste des couches relue');
+  assert.ok(sent.slice(1).some((f) => f.type === 0x30 && f.cmd === 0x1001), 'layer list re-read');
   assert.deepEqual(effects(session.profile), [0, 0, 1]);
   assert.deepEqual(effects(fake.currentProfile()), [0, 0, 1]);
 });
 
-test('flash : une relecture qui n’a pas le nouvel effet est un échec (l’effet est comparé)', async () => {
+test('flash: a readback without the new effect is a failure (the effect is compared)', async () => {
   const fake = new FakeKeyboard({ profile: READS[1], seed: 12 });
-  // Le faux clavier accuse sans appliquer : la relecture garde Solid.
+  // The fake keyboard acks without applying: the readback keeps Solid.
   fake.injectFault({ kind: 'bad-ack-data', type: 0x30, cmd: 0x1002, data: [0] });
   const session = new Session(fake, { usbInfo: LEFT_USB, timing: FAST_TIMING });
   await session.detect();
@@ -270,8 +269,8 @@ test('flash : une relecture qui n’a pas le nouvel effet est un échec (l’eff
   assert.equal(session.canWrite(), false);
 });
 
-test('faux clavier : WRITE LAYER LIST avec un effet 9 refusée (INVALID FORMAT), rien n’est appliqué', async () => {
-  // La liste blanche de Session ne peut pas être contournée proprement : on parle au faux clavier directement.
+test('fake keyboard: WRITE LAYER LIST with effect 9 refused (INVALID FORMAT), nothing applied', async () => {
+  // Session's whitelist cannot be bypassed cleanly: talk to the fake keyboard directly.
   const fake = new FakeKeyboard({ profile: READS[1], seed: 14 });
   const replies = [];
   fake.setOnData((c) => replies.push(...c));
@@ -283,7 +282,7 @@ test('faux clavier : WRITE LAYER LIST avec un effet 9 refusée (INVALID FORMAT),
   assert.deepEqual(effects(fake.currentProfile()), [0, 0, 0]);
 });
 
-test('faux clavier : WRITE LAYER LIST qui renomme une couche refusée (INVALID FORMAT)', async () => {
+test('fake keyboard: WRITE LAYER LIST renaming a layer refused (INVALID FORMAT)', async () => {
   const fake = new FakeKeyboard({ profile: READS[1], seed: 13 });
   const replies = [];
   fake.setOnData((c) => replies.push(...c));
@@ -296,9 +295,9 @@ test('faux clavier : WRITE LAYER LIST qui renomme une couche refusée (INVALID F
   assert.deepEqual(effects(fake.currentProfile()), [0, 0, 0]);
 });
 
-test('fixture : trame d’écriture cohérente avec sa lecture (UUID anonymisé, CHK recalculé, pas le CHK réel)', () => {
-  // Contrôle indépendant du plan : même DATA que la fixture, cadrée par encodeFrame.
-  // Le CHK comparé est celui recalculé par l'extracteur, pas celui de la capture.
+test('fixture: write frame consistent with its read (anonymised UUID, recomputed CHK, not the real CHK)', () => {
+  // Check independent of the plan: same DATA as the fixture, framed by encodeFrame.
+  // The CHK compared is the one recomputed by the extractor, not the capture's.
   const w = WRITES[0];
   const data = concatBytes(0, READS[1].layerList.entries[2].raw.slice(0, 2), 1, READS[1].layerList.entries[2].raw.slice(3));
   assert.equal(toHex(encodeFrame(listWrite(data))), w.hex);

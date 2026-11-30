@@ -1,4 +1,4 @@
-// Traduction du HTML statique (index.html) et des textes du contrôleur (src/ui/app.js).
+// Translation of the static HTML (index.html) and of the controller texts (src/ui/app.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,12 +14,11 @@ const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const html = read('index.html');
 const appSource = read('src/ui/app.js');
 
-// Lettres accentuées et guillemets français : absents du texte anglais.
+// Accented letters and French quotes: absent from English text.
 const FRENCH = /[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ«»]/;
 
 const collapse = (s) => s.replace(/\s+/g, ' ').trim();
 
-/** HTML sans commentaires, scripts ni styles. */
 const visibleHtml = html
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/<script\b[\s\S]*?<\/script>/g, '')
@@ -35,20 +34,20 @@ const i18nAttrs = [...html.matchAll(/<\w+\b[^>]*\sdata-i18n-attr="([^"]+)"[^>]*>
   pairs: parseI18nAttr(m[1]),
 }));
 
-test('index.html : langue par défaut anglaise (lang="en")', () => {
+test('index.html: default language is English (lang="en")', () => {
   assert.match(html, /<html lang="en">/);
 });
 
-test('index.html : chaque clé data-i18n / data-i18n-attr existe en anglais et en français', () => {
+test('index.html: every data-i18n / data-i18n-attr key exists in English and French', () => {
   const keys = [...i18nElements.map((e) => e.key), ...i18nAttrs.flatMap((a) => a.pairs.map(([, key]) => key))];
-  assert.ok(keys.length > 50, `clés trouvées : ${keys.length}`);
+  assert.ok(keys.length > 50, `keys found: ${keys.length}`);
   for (const key of keys) {
-    assert.ok(hasKey(key, 'en'), `en : ${key}`);
-    assert.ok(hasKey(key, 'fr'), `fr : ${key}`);
+    assert.ok(hasKey(key, 'en'), `en: ${key}`);
+    assert.ok(hasKey(key, 'fr'), `fr: ${key}`);
   }
 });
 
-test('index.html : le texte anglais du HTML est celui du dictionnaire (page sans JS = page traduite)', () => {
+test('index.html: the HTML English text is the dictionary text (page without JS = translated page)', () => {
   for (const { key, content } of i18nElements) {
     assert.equal(collapse(content), collapse(translate('en', key)), key);
   }
@@ -60,7 +59,7 @@ test('index.html : le texte anglais du HTML est celui du dictionnaire (page sans
   }
 });
 
-test('index.html : data-i18n seulement sur des éléments sans enfant autre que <code>, <strong>, <em>, <kbd>', () => {
+test('index.html: data-i18n only on elements with no child other than <code>, <strong>, <em>, <kbd>', () => {
   for (const { key, content } of i18nElements) {
     const tags = [...content.matchAll(/<\/?(\w+)/g)].map((m) => m[1]);
     assert.deepEqual(
@@ -69,13 +68,13 @@ test('index.html : data-i18n seulement sur des éléments sans enfant autre que 
       key,
     );
   }
-  // Éléments remplis par app.js : jamais traduits par le HTML statique.
+  // Elements filled by app.js: never translated by the static HTML.
   for (const id of ['status', 'error', 'log', 'find-status', 'changes-count', 'backup-status', 'log-status', 'picker-status', 'btn-flash', 'flash-dialog-summary']) {
     assert.doesNotMatch(html, new RegExp(`<\\w+[^>]*id="${id}"[^>]*data-i18n=`), id);
   }
 });
 
-test('index.html : aucun mot français dans le texte visible ni dans les attributs lisibles (hors noms propres)', () => {
+test('index.html: no French word in visible text or readable attributes (proper nouns aside)', () => {
   const text = visibleHtml.replace(/<[^>]*>/g, ' ');
   const words = text.split(/\s+/).filter((w) => FRENCH.test(w));
   assert.deepEqual(words, []);
@@ -84,27 +83,27 @@ test('index.html : aucun mot français dans le texte visible ni dans les attribu
   assert.match(visibleHtml, /<title[^>]*>Naya Create — open-source configurator<\/title>/);
 });
 
-/** Feuilles (chaînes) d'un sous-arbre du dictionnaire, avec leur clé. */
+/** Leaves (strings) of a dictionary subtree, with their key. */
 function leaves(node, prefix) {
   if (typeof node === 'string') return [[prefix, node]];
   return Object.entries(node).flatMap(([k, v]) => leaves(v, `${prefix}.${k}`));
 }
 
-test('dictionnaire anglais (page, app) : aucun texte français', () => {
+test('English dictionary (page, app): no French text', () => {
   const bad = [...leaves(en.page, 'page'), ...leaves(en.app, 'app')].filter(([, v]) => FRENCH.test(v));
   assert.deepEqual(bad, []);
 });
 
-test('app.js : chaque clé « app.… » / « page.… » citée existe en anglais et en français', () => {
+test('app.js: every quoted "app.…" / "page.…" key exists in English and French', () => {
   const keys = new Set([...appSource.matchAll(/'((?:app|page)\.[\w.]+)'/g)].map((m) => m[1]));
-  assert.ok(keys.size > 60, `clés trouvées : ${keys.size}`);
+  assert.ok(keys.size > 60, `keys found: ${keys.size}`);
   for (const key of keys) {
-    assert.ok(hasKey(key, 'en'), `en : ${key}`);
-    assert.ok(hasKey(key, 'fr'), `fr : ${key}`);
+    assert.ok(hasKey(key, 'en'), `en: ${key}`);
+    assert.ok(hasKey(key, 'fr'), `fr: ${key}`);
   }
 });
 
-test('app.js : plus aucun texte français en dur dans le code (hors commentaires)', () => {
+test('app.js: no hard-coded French text left in the code (comments aside)', () => {
   const code = appSource
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .split('\n')
@@ -114,10 +113,10 @@ test('app.js : plus aucun texte français en dur dans le code (hors commentaires
   assert.deepEqual(literals, []);
 });
 
-test('textes du contrôleur : français identique à l’existant, anglais au pluriel', () => {
+test('controller texts: French unchanged from before, English with plurals', () => {
   const fr = (key, params) => translate('fr', key, params);
   const enT = (key, params) => translate('en', key, params);
-  // Français : « (s) » quel que soit le nombre, 0 compris.
+  // French: « (s) » whatever the count, 0 included.
   assert.equal(fr('app.log.copied', { count: 0 }), '0 ligne(s) copiée(s).');
   assert.equal(fr('app.log.copied', { count: 1 }), '1 ligne(s) copiée(s).');
   assert.equal(fr('app.backup.imported', { name: 'a.json', count: 2 }), '« a.json » importé : 2 différence(s) avec la lecture du clavier.');
@@ -128,7 +127,7 @@ test('textes du contrôleur : français identique à l’existant, anglais au pl
     '3 modification(s) à écrire sur le Create Left, puis relecture complète.',
   );
   assert.equal(fr('app.log.interface', { message: fr('app.log.portDisconnected') }), '[interface] port série déconnecté');
-  // Anglais : vrais pluriels.
+  // English: real plurals.
   assert.equal(enT('app.log.copied', { count: 1 }), '1 line copied.');
   assert.equal(enT('app.log.copied', { count: 0 }), '0 lines copied.');
   assert.equal(enT('app.keymap.layerChanges', { count: 3 }), '(3 changes)');

@@ -1,28 +1,26 @@
 /**
  * @module ui/module-view
  *
- * Rendu de l'onglet « Modules » : écran repris de NayaFlow (liste des
- * configurations à gauche, éditeur au centre avec les onglets « Gestes » et
- * « Réglages », un bloc « Réglages du Touchpad / Track / Tune » : curseurs,
- * valeur et bouton Reset à droite, interrupteurs). Aucune logique ici : les
- * valeurs viennent de `module-editor-model.js`, les actions remontent par
- * `handlers`.
+ * Rendering of the Modules tab: screen modelled on NayaFlow (config list on
+ * the left, editor in the centre with the Gestures and Settings tabs, a
+ * "Touchpad / Track / Tune settings" block: sliders with value and Reset
+ * button on the right, toggles). No logic here: values come from
+ * `module-editor-model.js`, actions go up through `handlers`.
  *
- * API publique : `moduleScreenView(props) → HTMLElement` avec
+ * Public API: `moduleScreenView(props) → HTMLElement` with
  * `props = { reference, target, configIndex, tab: 'settings'|'gestures', editable,
  * busy, chosenTicks, error, changed: Map<config, Set<index>>, rawView, rawOpen,
- * gestureGroup, gestureEdit: { slot, ed, query, error } | null, handlers, debug }` ;
- * `debug` faux (mode normal) : ni index, ni octets, ni aides longues ; `rawView`
- * null : pas de données brutes.
- * `handlers = { onSelectConfig(i), onTab(t), onSetValue(config, index, valeur),
- * onReset(config, index), onRawToggle(open), onGestureGroup(clé),
+ * gestureGroup, gestureEdit: { slot, ed, query, error } | null, handlers, debug }`;
+ * `debug` false (normal mode): no indices, bytes or long help texts; `rawView`
+ * null: no raw data.
+ * `handlers = { onSelectConfig(i), onTab(t), onSetValue(config, index, value),
+ * onReset(config, index), onRawToggle(open), onGestureGroup(key),
  * onGestureEdit(config, slot), onGestureClose(), onGestureApply(),
- * onGestureEditorUpdate(patch), onGestureEditorPatch(patch), onGestureEditorQuery(texte),
- * onGestureClear(config, slot), onCombined(config, gestureKey, valeur) }`.
- * Les gestes reprennent l'onglet « bindings » de NayaFlow : sous-onglets par
- * nombre de doigts (ou axes et boutons), une ligne par emplacement, sélecteur
- * « Valeur combinée » (catalogue de NayaFlow) sur un axe combinable, et le
- * sélecteur d'action de l'éditeur de touche.
+ * onGestureEditorUpdate(patch), onGestureEditorPatch(patch), onGestureEditorQuery(text),
+ * onGestureClear(config, slot), onCombined(config, gestureKey, value) }`.
+ * Gestures follow NayaFlow's "bindings" tab: sub-tabs per finger count (or
+ * axes and buttons), one row per slot, a "combined value" picker (NayaFlow
+ * catalogue) on a combinable axis, and the key editor's action picker.
  */
 
 import { t } from '../i18n/index.js';
@@ -46,7 +44,7 @@ function configList({ entries, configIndex, changed, onSelectConfig, debug }) {
     h(
       'ul',
       {},
-      // Mode normal : les configs vides (rien à régler) ne sont pas listées.
+      // Normal mode: empty configs (nothing to set) are not listed.
       entries.filter((e) => debug || e.info).map((e) => {
         const n = changed.get(e.index)?.size ?? 0;
         return h(
@@ -78,14 +76,14 @@ function configList({ entries, configIndex, changed, onSelectConfig, debug }) {
   );
 }
 
-/** Mode normal : « valeur combinée » se dit « action des deux sens » (une action pour l'axe entier). */
+/** Normal mode: "combined value" is called "both-direction action" (one action for the whole axis). */
 const combinedName = (debug) => t(debug ? 'gestures.combined.debugName' : 'gestures.combined.plainName');
 
-/** Notes de NayaFlow sur les gestes verrouillés, en clair pour le mode normal. */
+/** NayaFlow notes on locked gestures, in plain words for normal mode. */
 function plainGestureNote(g) {
   if (g.nayaflow === 'M1') return t('gestures.plainNote.leftClick');
   if (g.nayaflow === 'M2') return t('gestures.plainNote.rightClick');
-  // Repérée par la clé du geste : le texte de NayaFlow est traduit.
+  // Matched by gesture key: the NayaFlow text is translated.
   if (g.key === 'vertical:tune:3_fingers') return t('gestures.plainNote.ledBrightness');
   return g.nayaflow;
 }
@@ -169,7 +167,7 @@ function sliderSetting({ row, cfg, disabled, handlers, debug }) {
     disabled: disabled || !row.editable,
     'aria-label': row.def.label,
     'aria-valuetext': row.value === null ? t('modules.slider.unknown') : valueText(row.value),
-    // Pendant le glissement : affichage seulement ; la valeur est appliquée au relâchement.
+    // While dragging: display only; the value is applied on release.
     oninput: (e) => {
       const v = Number(e.target.value);
       numberBox.value = String(v);
@@ -280,7 +278,7 @@ function settingsPanel({ rows, cfg, info, disabled, handlers, debug }) {
             ? toggleSetting({ row, cfg, disabled, handlers, debug })
             : debug
               ? readonlySetting({ row })
-              : null, // réglage non modifiable (MODE…) : mode debug seulement
+              : null, // non-editable setting (MODE…): debug mode only
       ),
     ),
   );

@@ -1,8 +1,8 @@
-// Valeurs combinées des gestes : catalogue de NayaFlow, sélection sur chaque axe
-// combinable, refus, rejeu des captures strace-gestes2.txt (fixture `gestes2`,
-// 3 flashs) et strace-led.txt (fixture `led`, 1 flash), flashs réels depuis la
-// page web (15:07, 18:02) et flash réel de couleurs LED depuis l'onglet LED
-// (26/11, 19:51 : trames du journal de la page).
+// Gesture combined values: NayaFlow's catalog, selection on every combinable
+// axis, rejections, replay of the strace-gestes2.txt (fixture `gestes2`,
+// 3 flashes) and strace-led.txt (fixture `led`, 1 flash) captures, real flashes
+// from the web page (15:07, 18:02) and a real LED colour flash from the LED tab
+// (26/11, 19:51: frames from the page log).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -28,7 +28,7 @@ import { moduleEpisodes, readEpisodes, withModuleRead } from './helpers/fixtures
 import { errorMessage, setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const base = readEpisodes('lecture')[0].profile;
@@ -75,14 +75,14 @@ function whitelist(device) {
   };
 }
 
-// --- Catalogue ---------------------------------------------------------------
+// --- Catalog -----------------------------------------------------------------
 
-test('catalogue : les opérations LED du catalogue sont toutes admises dans un geste (GESTURE_LED_OPERATIONS)', () => {
+test('catalog: every catalog LED operation is allowed in a gesture (GESTURE_LED_OPERATIONS)', () => {
   const leds = Object.values(COMBINED_VALUES).flatMap((v) => [v.first, v.second]).filter((a) => a.led !== undefined).map((a) => a.led);
   assert.deepEqual([...new Set(leds)].sort((x, y) => x - y), [...GESTURE_LED_OPERATIONS].sort((x, y) => x - y));
 });
 
-test('catalogue : les 10 valeurs combinées de NayaFlow, encodage de chaque moitié (1re action = octet bas)', () => {
+test('catalog: the 10 NayaFlow combined values, encoding of each half (1st action = low byte)', () => {
   const expected = {
     scroll_vertical: ['V_SCROLL_VERTICAL', '0f 08 04 00 00 00 01 00 00 00', '0f 08 04 00 00 00 ff ff ff ff'],
     scroll_horizontal: ['V_SCROLL_HORIZONTAL', '0f 08 06 00 00 00 ff ff ff ff', '0f 08 06 00 00 00 01 00 00 00'],
@@ -106,12 +106,12 @@ test('catalogue : les 10 valeurs combinées de NayaFlow, encodage de chaque moit
   assert.equal(COMBINED_VALUES.led_brightness.label, 'Luminosité des LED');
   assert.equal(COMBINED_VALUES.led_speed.label, 'Vitesse d’animation des LED');
   assert.deepEqual(combinedOptions().map((o) => o.key), [COMBINED_NONE, ...Object.keys(expected)]);
-  // Deux « aucune action » ne sont pas une valeur combinée (le badge ne s'affiche pas sur un axe vide).
+  // Two "no action" are not a combined value (no badge on an empty axis).
   assert.equal(combinedValueOf(encodeNone(), encodeNone()), null);
   assert.throws(() => combinedActions('constructor'), fr(/inconnue/));
 });
 
-// --- Axes combinables ---------------------------------------------------------
+// --- Combinable axes ---------------------------------------------------------
 
 const COMBINABLE = {
   [MODULE_TYPE.TOUCH]: [['vertical:touch:2_fingers', 0x0e, 0x0d], ['horizontal:touch:2_fingers', 0x0f, 0x10], ['pinch&spread:touch:2_fingers', 0x11, 0x12]],
@@ -125,7 +125,7 @@ const COMBINABLE = {
 };
 const CONFIG_OF_TYPE = { [MODULE_TYPE.TOUCH]: 1, [MODULE_TYPE.TRACK]: 2, [MODULE_TYPE.TUNE]: 3 };
 
-test('axes combinables : les 8 d’avant plus les deux pincer/écarter, jamais les axes lockedToSplit', () => {
+test('combinable axes: the previous 8 plus both pinch/spread, never the lockedToSplit axes', () => {
   for (const type of [MODULE_TYPE.TOUCH, MODULE_TYPE.TRACK, MODULE_TYPE.TUNE]) {
     const axes = gestureGroups(type)
       .flatMap((g) => g.gestures)
@@ -135,7 +135,7 @@ test('axes combinables : les 8 d’avant plus les deux pincer/écarter, jamais l
   }
 });
 
-test('sélection : chaque valeur du catalogue et « aucune action » sur chaque axe combinable → plan et liste blanche cohérents', () => {
+test('selection: every catalog value and "no action" on every combinable axis → consistent plan and whitelist', () => {
   const r = G2.reads[0];
   const { ok } = whitelist(r);
   let n = 0;
@@ -158,40 +158,40 @@ test('sélection : chaque valeur du catalogue et « aucune action » sur chaque 
         const before = (slot) => toHex(r.moduleConfig(cfg).records.find((x) => x.index === slot).raw.subarray(1));
         const unchanged = halves.every(([slot, bytes]) => before(slot) === toHex(bytes));
         if (unchanged) {
-          assert.deepEqual(plan, [], `${gestureKey} ← ${value} déjà en place`);
+          assert.deepEqual(plan, [], `${gestureKey} ← ${value} already in place`);
           continue;
         }
         assert.equal(plan.length, 1);
-        // Les octets écrits sont ceux du catalogue ; une moitié inchangée ne part que si la valeur doit partir entière.
+        // The written bytes are the catalog ones; an unchanged half is only sent if the value must be sent whole.
         for (const [slot, bytes] of halves) {
           const rec = toHex(concatBytes(slot, bytes));
-          if (before(slot) !== toHex(bytes)) assert.ok(toHex(plan[0].data).includes(rec), `${gestureKey} ← ${value} : ${rec}`);
+          if (before(slot) !== toHex(bytes)) assert.ok(toHex(plan[0].data).includes(rec), `${gestureKey} ← ${value}: ${rec}`);
         }
         ok(plan[0].data);
         n++;
       }
     }
   }
-  assert.ok(n > 90, `${n} sélections écrites`);
+  assert.ok(n > 90, `${n} selections written`);
 });
 
-test('sélection : la moitié inchangée part aussi pour un mouvement, une LED ou le pincer Tune (0x14)', () => {
-  const r = G2.reads[1]; // après le flash 1 : Touch pincer/écarter sans action, Tune pincer/écarter = Volume
+test('selection: the unchanged half is also sent for a movement, an LED or the Tune pinch (0x14)', () => {
+  const r = G2.reads[1]; // after flash 1: Touch pinch/spread without action, Tune pinch/spread = Volume
   const pinch = (cfg, key, value) => toHex(diffToWritePlan(r, applyCombinedValue(r, r, cfg, key, value))[0].data);
-  // Touch : aucune action → Luminosité de l'écran, les deux moitiés changent.
+  // Touch: no action → screen brightness, both halves change.
   assert.equal(pinch(1, 'pinch&spread:touch:2_fingers', 'brightness'), '01 11 01 04 70 00 0c 00 12 01 04 6f 00 0c 00');
-  // Tune : 0x15 déjà C_VOL_UP, seul 0x14 change (vide → C_VOL_DOWN) ; 0x15 part quand même (0x14 jamais seul).
-  const noneFirst = withRecord(r, 3, 0x14, concatBytes(0x14, encodeNone())); // appareil : 0x14 vide, 0x15 = C_VOL_UP
+  // Tune: 0x15 already C_VOL_UP, only 0x14 changes (empty → C_VOL_DOWN); 0x15 is sent anyway (0x14 never alone).
+  const noneFirst = withRecord(r, 3, 0x14, concatBytes(0x14, encodeNone())); // device: 0x14 empty, 0x15 = C_VOL_UP
   assert.equal(
     toHex(diffToWritePlan(noneFirst, applyCombinedValue(noneFirst, noneFirst, 3, 'pinch&spread:tune:2_fingers', 'volume'))[0].data),
     '03 14 01 04 ea 00 0c 00 15 01 04 e9 00 0c 00',
   );
-  // Mouvement : Track rotation, 0x0a déjà MOUSE_RIGHT, seul 0x09 change → les deux partent, trame admise.
+  // Movement: Track rotation, 0x0a already MOUSE_RIGHT, only 0x09 changes → both are sent, frame allowed.
   const right = withRecord(r, 2, 0x09, concatBytes(0x09, encodeNone()));
   const rot = diffToWritePlan(right, applyCombinedValue(right, right, 2, 'rotate:track', 'pointer_horizontal'));
   assert.equal(toHex(rot[0].data), '02 09 0f 08 00 00 00 00 ff ff ff ff 0a 0f 08 00 00 00 00 01 00 00 00');
   whitelist(right).ok(rot[0].data);
-  // 0x15 modifié seul n'entraîne pas 0x14 (capture gestes : 0x15 ← F17 seul) ; l'interface n'y voit aucun problème.
+  // 0x15 changed alone does not drag 0x14 along (gestes capture: 0x15 ← F17 alone); the UI reports no problem.
   const problems = (ref, t) => gestureModel({ reference: ref, target: t, configIndex: 3 }).groups.flatMap((g) => g.gestures).find((g) => g.key === 'pinch&spread:tune:2_fingers').problems;
   for (const ref of [r, G.reads[2]]) {
     const spread = applyGestureEdit(ref, ref, 3, 0x15, key(0x6c));
@@ -199,70 +199,70 @@ test('sélection : la moitié inchangée part aussi pour un mouvement, une LED o
     assert.deepEqual(problems(ref, spread), []);
   }
   assert.equal(toHex(diffToWritePlan(r, applyGestureEdit(r, r, 3, 0x15, key(0x6c)))[0].data), '03 15 01 04 6c 00 07 00');
-  // 0x14 modifié seul (setter) : problème signalé sur le geste, comme le refus du plan.
+  // 0x14 changed alone (setter): problem reported on the gesture, like the plan rejection.
   assert.match(problems(r, setModuleGesture(r, 3, 0x14, encodeKey({ usage: 0x68 }))).join(), /0x14 \(PINCH_IN_2\) ne s'écrit qu'en valeur combinée/);
 });
 
-// --- Refus ------------------------------------------------------------------------
+// --- Rejections -------------------------------------------------------------------
 
-test('refus : moitié isolée d’un mouvement ou d’une LED, Tune 0x14 seul, action LED simple', () => {
+test('rejections: lone half of a movement or LED, Tune 0x14 alone, plain LED action', () => {
   const r = G2.reads[0];
   const { ok, deny } = whitelist(r);
-  // Mouvement ou LED : seulement en paire complète du catalogue, dans le sens de NayaFlow.
+  // Movement or LED: only as a complete catalog pair, in NayaFlow's order.
   refuses(r, setModuleGesture(r, 2, 0x09, encodeMouse(0, -1)), /Rotation \(0x09\/0x0a\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée complète/);
   refuses(r, setModuleGesture(r, 1, 0x11, encodeRgb(8)), /Pincer et écarter \(0x11\/0x12\) : .*valeur combinée complète/);
   const { first, second } = combinedActions('led_brightness');
-  refuses(r, setModuleGesture(setModuleGesture(r, 1, 0x11, second), 1, 0x12, first), /valeur combinée complète/); // sens inversé
+  refuses(r, setModuleGesture(setModuleGesture(r, 1, 0x11, second), 1, 0x12, first), /valeur combinée complète/); // reversed order
   deny([1, 0x11, ...encodeRgb(8)], /valeur combinée complète/);
   deny([1, 0x11, ...encodeRgb(8), 0x12, ...encodeRgb(8)], /valeur combinée complète/);
   deny([1, 0x11, ...encodeRgb(8), 0x12, ...encodeKey({ usage: 0xe9, page: 0x0c })], /valeur combinée complète/);
   ok([1, 0x11, ...encodeRgb(8), 0x12, ...encodeRgb(7)]);
-  // Une LED hors des opérations d'une valeur combinée, ou hors d'un axe combinable : refusée.
+  // An LED outside a combined value's operations, or outside a combinable axis: rejected.
   deny([1, 0x11, ...encodeRgb(0x0b), 0x12, ...encodeRgb(7)], /seules les LED d'une valeur combinée/);
   assert.throws(() => setModuleGesture(r, 1, 0x13, encodeRgb(7)), fr(/LED : seulement en valeur combinée/));
-  assert.throws(() => setModuleGesture(r, 3, 0x22, encodeRgb(9)), fr(/LED : seulement en valeur combinée/)); // molette Tune
+  assert.throws(() => setModuleGesture(r, 3, 0x22, encodeRgb(9)), fr(/LED : seulement en valeur combinée/)); // Tune wheel
   assert.throws(() => setModuleGesture(r, 1, 0x11, encodeRgb(7, 1)), fr(/seules les LED d'une valeur combinée/));
-  // Action LED simple de NayaFlow (touche nulle) : jamais écrite, jamais proposée.
+  // NayaFlow's plain LED action (null key): never written, never offered.
   assert.throws(() => setModuleGesture(r, 3, 0x18, Uint8Array.of(0x01, 4, 0, 0, 0, 0)), fr(/page HID 0x00/));
   deny([3, 0x18, 0x01, 0x04, 0, 0, 0, 0], /page HID 0x00/);
-  // Tune 0x14 : seulement avec 0x15, en valeur du catalogue ou deux « aucune action ».
+  // Tune 0x14: only with 0x15, as a catalog value or two "no action".
   refuses(r, setModuleGesture(r, 3, 0x14, encodeKey({ usage: 0x68 })), /0x14 \(PINCH_IN_2\) ne s'écrit qu'en valeur combinée/);
-  refuses(r, setModuleGesture(r, 3, 0x14, encodeKey({ usage: 0xea, page: 0x0c })), /0x14 \(PINCH_IN_2\)/); // 0x15 sans action : pas Volume
+  refuses(r, setModuleGesture(r, 3, 0x14, encodeKey({ usage: 0xea, page: 0x0c })), /0x14 \(PINCH_IN_2\)/); // 0x15 without action: not Volume
   deny([3, 0x14, ...encodeKey({ usage: 0xea, page: 0x0c })], /0x14 \(PINCH_IN_2\) ne s'écrit qu'en valeur combinée/);
   deny([3, 0x14, ...encodeKey({ usage: 0x68 }), 0x15, ...encodeKey({ usage: 0x69 })], /0x14 \(PINCH_IN_2\)/);
   ok([3, 0x14, ...encodeKey({ usage: 0xea, page: 0x0c }), 0x15, ...encodeKey({ usage: 0xe9, page: 0x0c })]);
   ok([3, 0x14, ...encodeNone(), 0x15, ...encodeNone()]);
-  ok([3, 0x15, ...encodeKey({ usage: 0x6c })]); // 0x15 seul : admis (capture gestes)
-  // Chemin de l'interface : 0x14 n'est pas modifiable seul.
+  ok([3, 0x15, ...encodeKey({ usage: 0x6c })]); // 0x15 alone: allowed (gestes capture)
+  // UI path: 0x14 cannot be edited alone.
   const model = gestureModel({ reference: r, target: r, configIndex: 3 });
   const tunePinch = model.groups.flatMap((g) => g.gestures).find((g) => g.key === 'pinch&spread:tune:2_fingers');
   assert.deepEqual(tunePinch.halves.map((x) => [x.slot, x.editable, x.combinedOnly]), [[0x14, false, true], [0x15, true, false]]);
   assert.throws(() => applyGestureEdit(r, r, 3, 0x14, key(0x68)), fr(/modifiable seulement par la valeur combinée/));
-  assert.equal(clearGesture(r, r, 3, 0x14), r); // déjà sans action : rien
+  assert.equal(clearGesture(r, r, 3, 0x14), r); // already without action: no-op
   assert.throws(() => clearGesture(G2.reads[1], G2.reads[1], 3, 0x14), fr(/modifiable seulement par la valeur combinée/));
 });
 
-// --- Capture strace-gestes2.txt ---------------------------------------------------
+// --- strace-gestes2.txt capture ---------------------------------------------------
 
-test('fixture gestes2 : 4 lectures, 3 flashs, 8 écritures accusées', () => {
+test('gestes2 fixture: 4 reads, 3 flashes, 8 acked writes', () => {
   assert.equal(G2.reads.length, 4);
   assert.deepEqual(G2.flashes.map((f) => f.frames.map((x) => x.frame.data[0])), [[1, 2, 3], [1, 2], [1, 2, 3]]);
   for (const f of G2.flashes.flatMap((x) => x.frames)) assert.equal(f.ack, ackOf(f.frame.data[0]));
 });
 
-/** Flash 3 de gestes2 sans l'écriture LED simple de Tune 0x18 (touche nulle, refusée). */
+/** gestes2 flash 3 without the plain LED write of Tune 0x18 (null key, rejected). */
 const flash3WithoutLed = () => {
   const [a, b, c] = G2.flashes[2].frames;
   assert.equal(toHex(c.frame.data), '03 14 07 00 15 07 00 18 01 04 00 00 00 00');
   return [toHex(a.frame.data), toHex(b.frame.data), '03 14 07 00 15 07 00'];
 };
 
-test('gestes2 : flashs 1 et 2 reproduits à l’octet près par le plan ; flash 3 sans l’action LED simple de 0x18', () => {
+test('gestes2: flashes 1 and 2 reproduced byte for byte by the plan; flash 3 without the plain LED action of 0x18', () => {
   for (const i of [0, 1]) {
     assert.deepEqual(frames(diffToWritePlan(G2.reads[i], G2.reads[i + 1]), G2.reads[i]), G2.flashes[i].frames.map((f) => f.hex), `flash ${i + 1}`);
   }
-  // Flash 3 : NayaFlow écrit LED_BRIGHTNESS_UP sur Tune 0x18 en touche nulle 01 04 00 00 00 00 ;
-  // cette action n'a pas de sens au clavier et n'est jamais écrite : le plan refuse 0x18, et seulement lui.
+  // Flash 3: NayaFlow writes LED_BRIGHTNESS_UP on Tune 0x18 as null key 01 04 00 00 00 00;
+  // that action is meaningless on the keyboard and is never written: the plan rejects 0x18, and only it.
   const [before, after] = [G2.reads[2], G2.reads[3]];
   assert.throws(
     () => diffToWritePlan(before, after),
@@ -274,14 +274,14 @@ test('gestes2 : flashs 1 et 2 reproduits à l’octet près par le plan ; flash 
   assert.deepEqual(frames(plan, before).slice(0, 2), G2.flashes[2].frames.slice(0, 2).map((f) => f.hex));
 });
 
-test('gestes2 : flashs reproduits par l’interface (sélecteur de valeur combinée)', () => {
+test('gestes2: flashes reproduced through the UI (combined value picker)', () => {
   const play = (i, ops) => {
     const ref = G2.reads[i];
     let t = ref;
     for (const op of ops) t = op(ref, t);
     return diffToWritePlan(ref, t);
   };
-  // 14:23 : Touch appui 4 doigts ← TAB ; Track défilement 10 ; Tune pincer/écarter = Volume, 3 doigts haut ← C_VOLUME_UP.
+  // 14:23: Touch 4-finger tap ← TAB; Track scroll 10; Tune pinch/spread = Volume, 3 fingers up ← C_VOLUME_UP.
   let plan = play(0, [
     (r, t) => applyGestureEdit(r, t, 1, 0x19, key(0x2b)),
     (r, t) => applySetting(r, t, 2, 0x01, 10),
@@ -289,21 +289,21 @@ test('gestes2 : flashs reproduits par l’interface (sélecteur de valeur combin
     (r, t) => applyGestureEdit(r, t, 3, 0x18, key(0xe9, 0x0c)),
   ]);
   assert.deepEqual(frames(plan, G2.reads[0]), G2.flashes[0].frames.map((f) => f.hex));
-  // 14:25 : Touch pincer/écarter = Volume ; Track rotation = déplacement horizontal du pointeur.
+  // 14:25: Touch pinch/spread = Volume; Track rotation = horizontal pointer movement.
   plan = play(1, [
     (r, t) => applyCombinedValue(r, t, 1, 'pinch&spread:touch:2_fingers', 'volume'),
     (r, t) => applyCombinedValue(r, t, 2, 'rotate:track', 'pointer_horizontal'),
   ]);
   assert.deepEqual(frames(plan, G2.reads[1]), G2.flashes[1].frames.map((f) => f.hex));
-  // 14:27 : pincer/écarter Touch et Tune sans action ; Track rotation = déplacement vertical ;
-  // Tune 3 doigts haut = action LED simple, non proposée par l'interface (laissée telle quelle).
+  // 14:27: Touch and Tune pinch/spread without action; Track rotation = vertical movement;
+  // Tune 3 fingers up = plain LED action, not offered by the UI (left as is).
   plan = play(2, [
     (r, t) => applyCombinedValue(r, t, 1, 'pinch&spread:touch:2_fingers', COMBINED_NONE),
     (r, t) => applyCombinedValue(r, t, 2, 'rotate:track', 'pointer_vertical'),
     (r, t) => applyCombinedValue(r, t, 3, 'pinch&spread:tune:2_fingers', COMBINED_NONE),
   ]);
   assert.deepEqual(plan.map((c) => toHex(c.data)), flash3WithoutLed());
-  // Les valeurs lues après chaque flash sont présélectionnées dans le sélecteur.
+  // The values read after each flash are preselected in the picker.
   const selected = (read, cfg, k) => gestureModel({ reference: read, target: read, configIndex: cfg }).groups.flatMap((g) => g.gestures).find((g) => g.key === k).combinedSelected;
   assert.equal(selected(G2.reads[1], 3, 'pinch&spread:tune:2_fingers'), 'volume');
   assert.equal(selected(G2.reads[2], 2, 'rotate:track'), 'pointer_horizontal');
@@ -311,9 +311,9 @@ test('gestes2 : flashs reproduits par l’interface (sélecteur de valeur combin
   assert.equal(selected(G2.reads[3], 2, 'rotate:track'), 'pointer_vertical');
 });
 
-// Flash réel depuis la page web (26/11/2026, 15:07, relecture identique) : Touch appui
-// 4 doigts ← LGUI+TAB, Track vitesse de défilement 10 → 33, Track rotation ← Défilement vertical.
-// Lecture avant = dernière lecture de strace-gestes2.
+// Real flash from the web page (26/11/2026, 15:07, identical readback): Touch 4-finger
+// tap ← LGUI+TAB, Track scroll speed 10 → 33, Track rotation ← vertical scroll.
+// Read before = last read of strace-gestes2.
 const REAL_COMBINED_FLASH = {
   writes: [
     'aa 00 50 00 30 0b 10 0c 00 01 19 01 04 2b 00 07 08 25 04',
@@ -322,29 +322,29 @@ const REAL_COMBINED_FLASH = {
   acks: ['aa 50 00 00 30 04 10 0c 00 01 1d 04', 'aa 50 00 00 30 04 10 0c 00 02 1e 04'],
 };
 
-test('flash réel de valeur combinée depuis la page (15:07) : trames écrites et accusés', () => {
+test('real combined-value flash from the page (15:07): written frames and acks', () => {
   const ref = G2.reads.at(-1);
   let t = applyGestureEdit(ref, ref, 1, 0x19, { kind: 'combo', page: 0x07, usage: 0x2b, mods: ['LGUI'] });
   t = applySetting(ref, t, 2, 0x01, 33);
   t = applyCombinedValue(ref, t, 2, 'rotate:track', 'scroll_vertical');
   assert.deepEqual(frames(diffToWritePlan(ref, t), ref), REAL_COMBINED_FLASH.writes);
   REAL_COMBINED_FLASH.writes.forEach((w, i) => assert.equal(ackOf(parseInt(w.split(' ')[9], 16)), REAL_COMBINED_FLASH.acks[i]));
-  // La capture LED (15:13) commence par l'état laissé par ce flash : configs 1 et 2 identiques.
+  // The LED capture (15:13) starts from the state left by this flash: configs 1 and 2 identical.
   const streams = (p) => Object.fromEntries(p.streams().moduleConfigs.map((c) => [c.index, toHex(c.stream)]));
   const [mine, next] = [streams(t), streams(L.reads[0])];
   assert.equal(mine[1], next[1]);
   assert.equal(mine[2], next[2]);
 });
 
-// --- Capture strace-led.txt -----------------------------------------------------------
+// --- strace-led.txt capture -----------------------------------------------------------
 
-test('fixture led : 2 lectures, 1 flash, 3 écritures accusées', () => {
+test('led fixture: 2 reads, 1 flash, 3 acked writes', () => {
   assert.equal(L.reads.length, 2);
   assert.deepEqual(L.flashes.map((f) => f.frames.map((x) => x.frame.data[0])), [[1, 2, 3]]);
   for (const f of L.flashes[0].frames) assert.equal(f.ack, ackOf(f.frame.data[0]));
 });
 
-test('led : flash reproduit à l’octet près par le plan et par l’interface (valeurs combinées LED en rgb_ug)', () => {
+test('led: flash reproduced byte for byte by the plan and the UI (LED combined values in rgb_ug)', () => {
   const [ref, after] = L.reads;
   const expected = L.flashes[0].frames.map((f) => f.hex);
   assert.deepEqual(frames(diffToWritePlan(ref, after), ref), expected);
@@ -354,15 +354,15 @@ test('led : flash reproduit à l’octet près par le plan et par l’interface 
   t = applyCombinedValue(ref, t, 2, 'rotate:track', 'pointer_vertical');
   t = applyCombinedValue(ref, t, 3, 'pinch&spread:tune:2_fingers', 'led_speed');
   assert.deepEqual(frames(diffToWritePlan(ref, t), ref), expected);
-  assert.deepEqual(diffToWritePlan(after, t), []); // cible = relecture
+  assert.deepEqual(diffToWritePlan(after, t), []); // target = readback
   const model = (cfg) => gestureModel({ reference: after, target: after, configIndex: cfg }).groups.flatMap((g) => g.gestures);
   assert.equal(model(1).find((g) => g.key === 'pinch&spread:touch:2_fingers').combinedSelected, 'led_brightness');
   assert.equal(model(3).find((g) => g.key === 'pinch&spread:tune:2_fingers').combinedSelected, 'led_speed');
 });
 
-// --- Flash réel depuis la page (18:02) : sélecteur de valeur combinée ------------------
+// --- Real flash from the page (18:02): combined value picker ---------------------------
 
-// Journal de la page : relecture 0x100B avant (18:01:41) et après (18:02:42) le flash, configs 2 et 3.
+// Page log: 0x100B readback before (18:01:41) and after (18:02:42) the flash, configs 2 and 3.
 const REAL_PICKER_FLASH = {
   before: {
     2: '00 01 01 0a 01 01 01 0a 02 01 01 32 03 01 01 01 04 01 01 00 05 0f 08 01 00 00 00 ff ff ff ff 06 0f 08 01 00 00 00 01 00 00 00 07 0f 08 00 00 00 00 ff ff ff ff 08 0f 08 00 00 00 00 01 00 00 00 09 0f 08 01 00 00 00 01 00 00 00 0a 0f 08 01 00 00 00 ff ff ff ff 0b 0f 08 03 00 00 00 01 00 00 00 0c 0f 08 03 00 00 00 04 00 00 00 0d 0f 08 03 00 00 00 02 00 00 00 0e 0f 08 03 00 00 00 08 00 00 00 0f 07 00 10 0f 08 04 00 00 00 ff ff ff ff 11 0f 08 04 00 00 00 01 00 00 00 12 0f 08 06 00 00 00 ff ff ff ff 13 0f 08 06 00 00 00 01 00 00 00 14 07 00 15 07 00 16 07 00 17 07 00 18 07 00 19 07 00 1a 07 00 1b 07 00 1c 07 00 1d 07 00 1e 07 00 1f 07 00 20 07 00 21 07 00 22 07 00 23 07 00 24 00 00 25 00 00 26 00 00 27 00 00',
@@ -379,10 +379,10 @@ const REAL_PICKER_FLASH = {
   },
 };
 
-test('flash réel depuis le sélecteur (18:02) : Track rotation → défilement vertical, Tune pincer → volume', () => {
+test('real flash from the picker (18:02): Track rotation → vertical scroll, Tune pinch → volume', () => {
   const ref = L.reads.at(-1);
   const streams = (p) => Object.fromEntries(p.streams().moduleConfigs.map((c) => [c.index, toHex(c.stream)]));
-  // Le clavier est parti de l'état laissé par la capture LED.
+  // The keyboard started from the state left by the LED capture.
   assert.equal(streams(ref)[2], REAL_PICKER_FLASH.before[2]);
   assert.equal(streams(ref)[3], REAL_PICKER_FLASH.before[3]);
   let t = applyCombinedValue(ref, ref, 2, 'rotate:track', 'scroll_vertical');
@@ -396,11 +396,11 @@ test('flash réel depuis le sélecteur (18:02) : Track rotation → défilement 
   assert.equal(model(3).find((g) => g.key === 'pinch&spread:tune:2_fingers').combinedSelected, 'volume');
 });
 
-// --- Flash réel de couleurs depuis l'onglet LED (26/11, 19:51) -------------------------
+// --- Real colour flash from the LED tab (26/11, 19:51) ---------------------------------
 
-// Journal de la page (firmware Left 0.3.41.0) : READ LED MAP DATA (0x100D) de la carte 2
-// avant (19:49:06) et après (19:51:36) le flash, WRITE LED MAP DATA (0x100E) envoyée par
-// la page (couche 2 : LED 0x45 → #00FF00, Barre lumineuse 1 → #0000FF) et son accusé.
+// Page log (Left firmware 0.3.41.0): READ LED MAP DATA (0x100D) of map 2 before
+// (19:49:06) and after (19:51:36) the flash, WRITE LED MAP DATA (0x100E) sent by the
+// page (layer 2: LED 0x45 → #00FF00, light bar 1 → #0000FF) and its ack.
 const REAL_LED_FLASH = {
   before: [
     'aa 50 00 02 30 f5 10 0d 01 02 00 26 00 64 01 26 00 64 02 26 00 64 03 26 00 64 04 26 00 64 05 26 00 64 06 26 00 64 07 26 00 64 08 26 00 64 09 26 00 64 0a 26 00 64 0b 26 00 64 0c 26 00 64 0d 26 00 64 0e 26 00 64 0f 26 00 64 10 26 00 64 11 26 00 64 12 26 00 64 13 26 00 64 14 26 00 64 15 26 00 64 16 26 00 64 17 26 00 64 18 26 00 64 19 26 00 64 1a 26 00 64 1b 26 00 64 1c 26 00 64 1d 26 00 64 1e 26 00 64 1f 26 00 64 20 26 00 64 21 26 00 64 22 26 00 64 23 26 00 64 24 26 00 64 25 26 00 64 26 26 00 64 27 26 00 64 28 26 00 64 29 26 00 64 2a 26 00 64 2b 26 00 64 2c 26 00 64 2d 26 00 64 2e 26 00 64 2f 26 00 64 30 26 00 64 31 26 00 64 32 26 00 64 33 26 00 64 34 26 00 64 35 26 00 64 36 26 00 64 37 26 00 64 38 26 00 64 39 26 00 64 3a 26 00 64 3b 26 00 64 3c 22 04',
@@ -416,7 +416,7 @@ const REAL_LED_FLASH = {
   ],
 };
 
-/** Flux de la carte LED réassemblé à partir des paquets K>H d'une lecture 0x100D. */
+/** LED map stream reassembled from the K>H packets of a 0x100D read. */
 function ledMapStream(hexFrames, mapIndex) {
   const packets = hexFrames.map((x) => decodeFrame(fromHex(x)));
   for (const f of packets) assert.equal(f.cmd, 0x100d);
@@ -425,10 +425,10 @@ function ledMapStream(hexFrames, mapIndex) {
   return j.stream;
 }
 
-test('flash réel depuis l’onglet LED (19:51) : LED 0x45 → #00FF00, barre 1 → #0000FF, trame et relecture identiques', () => {
+test('real flash from the LED tab (19:51): LED 0x45 → #00FF00, bar 1 → #0000FF, identical frame and readback', () => {
   const ref = C.reads.at(-1);
   const ledStream = (p, i) => toHex(p.streams().ledMaps.find((m) => m.index === i).stream);
-  // Le clavier est parti de l'état laissé par la capture des couleurs (fixture `couleurs`, lecture finale).
+  // The keyboard started from the state left by the colours capture (fixture `couleurs`, final read).
   assert.equal(toHex(ledMapStream(REAL_LED_FLASH.before, 2)), ledStream(ref, 2));
   let t = applyLedColor(ref, ref, 2, [0x45], '#00FF00');
   t = applyLedColor(ref, t, 2, LED_BARS[0].indices, '#0000FF');
@@ -438,7 +438,7 @@ test('flash réel depuis l’onglet LED (19:51) : LED 0x45 → #00FF00, barre 1 
   assert.deepEqual(frames(plan, ref), [REAL_LED_FLASH.write]);
   assertAllowed(decodeFrame(fromHex(REAL_LED_FLASH.write)), { writeEnabled: true, moduleConfigTypes: moduleConfigTypes(ref) });
   assert.equal(toHex(encodeFrame({ src: 0x50, dst: 0x00, id: 0, type: 0x30, cmd: 0x100e, status: 0, data: Uint8Array.of(2) })), REAL_LED_FLASH.ack);
-  // Relecture : la carte 2 du clavier est exactement la cible, les autres cartes n'ont pas bougé.
+  // Readback: the keyboard's map 2 is exactly the target, the other maps did not move.
   const reread = ledMapStream(REAL_LED_FLASH.after, 2);
   assert.equal(toHex(reread), ledStream(t, 2));
   const after = Profile.fromStreams({ ...ref.streams(), ledMaps: ref.streams().ledMaps.map((m) => (m.index === 2 ? { index: 2, stream: reread } : m)) });

@@ -1,5 +1,5 @@
-// Chargement des fixtures (trames du Left extraites des captures strace) et
-// découpage en épisodes : lectures complètes du profil et écritures entre elles.
+// Loads fixtures (Left frames extracted from the strace captures) and splits
+// them into episodes: full profile reads and the writes between them.
 import { readFileSync } from 'node:fs';
 
 import { fromHex } from '../../src/protocol/bytes.js';
@@ -19,7 +19,7 @@ export const WRITE_CMDS = new Set([R.WRITE_LAYER_DATA, R.WRITE_MODULE_CONFIG_DAT
 
 const cache = new Map();
 
-/** Trames d'une fixture : `[{ dir, hex, raw, frame }]`. */
+/** Frames of a fixture: `[{ dir, hex, raw, frame }]`. */
 export function loadFixture(name) {
   if (!cache.has(name)) {
     const json = JSON.parse(readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -35,11 +35,11 @@ export function loadFixture(name) {
 }
 
 /**
- * Découpe une fixture en épisodes, dans l'ordre :
- * - `{ kind: 'read', profile, blocks, start }` : une lecture complète (§8),
- *   de READ LAYER LIST au dernier READ LED MAP DATA, avec les délais d'activité
- *   de la réponse GET ACTIVITY TIMEOUTS qui suit ;
- * - `{ kind: 'write', frames }` : les trames H>K d'écriture REMAP entre deux lectures.
+ * Splits a fixture into episodes, in order:
+ * - `{ kind: 'read', profile, blocks, start }`: a full read (§8), from READ
+ *   LAYER LIST to the last READ LED MAP DATA, with the activity timeouts of the
+ *   GET ACTIVITY TIMEOUTS response that follows;
+ * - `{ kind: 'write', frames }`: the H>K REMAP write frames between two reads.
  */
 export function episodes(name) {
   const frames = loadFixture(name);
@@ -93,28 +93,27 @@ export function episodes(name) {
   return out;
 }
 
-/** Lectures seules d'une fixture. */
+/** Read episodes of a fixture only. */
 export function readEpisodes(name) {
   return episodes(name).filter((e) => e.kind === 'read');
 }
 
-/** Statistiques « propres » pour checkCleanRead à partir d'un épisode de fixture. */
+/** "Clean" stats for checkCleanRead, built from a fixture episode. */
 export function cleanStats(ep) {
   return { bytesDiscarded: 0, invalidFrames: 0, unexpectedFrames: 0, blocks: ep.blocks };
 }
 
 /**
- * Épisodes d'une fixture de configs de modules (`modules`, `gestes`… : trames
- * des configs de modules seulement ; `couleurs` : plus les cartes LED) :
- * - `{ kind: 'read', listStream, configs: [{ index, stream }], ledMaps: [{ index, stream }] }` :
- *   READ MODULE CONFIG LIST puis les READ MODULE CONFIG DATA et READ LED MAP
- *   DATA qui suivent (`ledMaps` vide sans cartes LED). Chaque bloc réunit les
- *   paquets K>H de la requête jusqu'au paquet d'ID 00 (ID annoncés N-1 … 0),
- *   réassemblés par `joinPackets` ; les requêtes de suite (STATUS 01) ne
- *   commencent pas de bloc ;
- * - `{ kind: 'write', frames: [{ hex, frame, ack }] }` : WRITE MODULE CONFIG
- *   DATA et WRITE LED MAP DATA consécutives (un flash), chacune avec son
- *   accusé (hex).
+ * Episodes of a module-config fixture (`modules`, `gestes`…: module config
+ * frames only; `couleurs`: LED maps too):
+ * - `{ kind: 'read', listStream, configs: [{ index, stream }], ledMaps: [{ index, stream }] }`:
+ *   READ MODULE CONFIG LIST then the READ MODULE CONFIG DATA and READ LED MAP
+ *   DATA that follow (`ledMaps` empty without LED maps). Each block gathers the
+ *   request's K>H packets up to the packet with ID 00 (IDs counted down N-1 … 0),
+ *   reassembled by `joinPackets`; continuation requests (STATUS 01) do not
+ *   start a block;
+ * - `{ kind: 'write', frames: [{ hex, frame, ack }] }`: consecutive WRITE MODULE
+ *   CONFIG DATA and WRITE LED MAP DATA (one flash), each with its ack (hex).
  */
 export function moduleEpisodes(name = 'modules') {
   const frames = loadFixture(name);
@@ -181,8 +180,8 @@ export function moduleEpisodes(name = 'modules') {
 }
 
 /**
- * Profil `base` dont la liste et les configs de modules (et les cartes LED si
- * la lecture en porte) sont remplacées par celles d'une lecture de `moduleEpisodes()`.
+ * Profile `base` with its module config list and configs (and LED maps if the
+ * read has some) replaced by those of a `moduleEpisodes()` read.
  */
 export function withModuleRead(base, read) {
   const leds = read.ledMaps?.length ? { ledMaps: read.ledMaps } : {};
@@ -190,15 +189,15 @@ export function withModuleRead(base, read) {
 }
 
 /**
- * Épisodes d'une fixture de la liste des couches (`effets` : READ LAYER LIST
- * et WRITE LAYER LIST seulement), dans l'ordre :
- * - `{ kind: 'read', listStream }` : flux de la liste (octet `00` retiré) ;
- * - `{ kind: 'write', hex, frame, ack }` : une écriture et son accusé (hex).
+ * Episodes of a layer-list fixture (`effets`: READ LAYER LIST and WRITE LAYER
+ * LIST only), in order:
+ * - `{ kind: 'read', listStream }`: the list stream (`00` byte removed);
+ * - `{ kind: 'write', hex, frame, ack }`: a write and its ack (hex).
  */
 export function layerListEpisodes(name = 'effets') {
   const frames = loadFixture(name);
   const out = [];
-  let pending = null; // requête H>K en attente de sa réponse
+  let pending = null; // H>K request awaiting its response
   for (const { dir, hex, frame: f } of frames) {
     if (f.type !== TYPE.REMAP || (f.cmd !== R.READ_LAYER_LIST && f.cmd !== R.WRITE_LAYER_LIST)) {
       throw new Error(`fixture ${name} : trame inattendue ${dir} ${hex}`);
@@ -222,7 +221,7 @@ export function layerListEpisodes(name = 'effets') {
   return out;
 }
 
-/** Profil `base` dont la liste des couches est remplacée par `listStream`. */
+/** Profile `base` with its layer list replaced by `listStream`. */
 export function withLayerList(base, listStream) {
   return Profile.fromStreams({ ...base.streams(), layerList: listStream });
 }

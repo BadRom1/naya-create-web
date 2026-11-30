@@ -1,46 +1,45 @@
 /**
  * @module ui/action-picker-model
  *
- * Modèle sans DOM du sélecteur graphique d'action (vue Keymap) : catalogue des
- * tuiles de la bibliothèque, recherche, compatibilité tuile / emplacement et
- * transformation « tuile + emplacement + modificateurs → action ». Testé sous
- * Node ; `action-picker-view.js` ne fait que le rendu.
+ * DOM-free model of the graphical action picker (Keymap view): library tile
+ * catalogue, search, tile / slot compatibility and the
+ * "tile + slot + modifiers → action" transformation. Tested under Node;
+ * `action-picker-view.js` only renders.
  *
- * Règles :
- * - le sélecteur ne propose que ce que `editor-model.js` sait écrire : touche,
- *   combinaison (modificateurs gauches), couche momentanée (MO), maintien =
- *   couche avec appui = touche (hold-tap), transparente et aucune action ;
- *   l'action est toujours construite par `buildAction` (encodeurs du noyau) ;
- * - les tuiles « touche » dérivent des tables HID (`usageOptions()`), les
- *   libellés de `format.js` (ceux du plateau) ; seuls les groupes, quelques
- *   mots-clés et les raccourcis sont écrits ici ;
- * - pas de modificateur droit : leur encodage n'est pas confirmé (`checkKey`) ;
- *   les touches Ctrl d., Maj d., AltGr et Win d. restent des tuiles seules ;
- * - l'appui long n'accepte qu'une couche, et seulement sur un appui « touche »
- *   sans modificateur (seule forme de hold-tap vérifiée) ;
- * - réaffecter la valeur lue reprend l'enregistrement lu tel quel (plan vide).
+ * Rules:
+ * - the picker only offers what `editor-model.js` can write: key, combination
+ *   (left modifiers), momentary layer (MO), hold = layer with tap = key
+ *   (hold-tap), transparent and no action; the action is always built by
+ *   `buildAction` (core encoders);
+ * - key tiles derive from the HID tables (`usageOptions()`), labels from
+ *   `format.js` (those of the keyboard view); only groups, a few keywords and
+ *   the shortcuts are written here;
+ * - no right modifier: their encoding is not confirmed (`checkKey`); the
+ *   right Ctrl, right Shift, AltGr and right Win keys stay standalone tiles;
+ * - the hold only accepts a layer, and only on a key tap without modifier
+ *   (only verified hold-tap form);
+ * - reassigning the read value reuses the read record as is (empty plan).
  *
- * État du sélecteur (« picker ») : `{ supported, tap, mods, hold }` avec
+ * Picker state: `{ supported, tap, mods, hold }` with
  * `tap` = `{ type: 'usage', page, usage }` | `{ type: 'layer', layer }` |
- * `{ type: 'trans' }` | `{ type: 'none' }` | null (action non représentable),
- * `mods` = modificateurs gauches (`EDITOR_MODIFIERS`), `hold` = couche de
- * l'appui long ou null.
+ * `{ type: 'trans' }` | `{ type: 'none' }` | null (non-representable action),
+ * `mods` = left modifiers (`EDITOR_MODIFIERS`), `hold` = hold layer or null.
  *
- * API publique :
- * - `PICKER_TABS` : onglets `[{ key, label }]`.
+ * Public API:
+ * - `PICKER_TABS`: tabs `[{ key, label }]`.
  * - `pickerCatalog({ layerIndices }) → { tabs: [{ key, label, groups: [{ key, label, tiles }] }], tiles }`.
- *   Tuile : `{ id, type: 'usage'|'layer'|'shortcut', tab, group, label, title, raw, keywords,
- *   page?, usage?, mods?, layer?, key? }` (`key` : clé du raccourci dans `SHORTCUTS`).
- * - `searchTiles(catalog, query) → tuile[]` : sur toutes les tabs, sans casse ni accents.
- * - `pickerFromAction(action, ctx) → picker` ; `pickerToEditorState(picker)` ;
- *   `pickerAction(picker, ctx) → Uint8Array` (par `buildAction`).
- * - `tileStatus(picker, tile, slot, ctx) → { ok, reason }` ; `applyTile(picker, tile, slot, ctx) → picker`.
- * - `holdAvailable(picker)` : l'emplacement « Appui long » est proposé.
- * - `modifierStatus(picker, mod) → { ok, pressed, reason }` ; `toggleModifier(picker, mod) → picker`.
- * - `clearSlot(picker, slot) → picker` ; `specialStatus(kind, ctx)` ; `setSpecial(picker, kind, ctx) → picker`.
- * - `slotView(picker, slot, { debug }) → { label, title, empty }` : contenu affiché d'un emplacement.
- * - `assignKeyPicker(reference, target, layer, index, picker) → Profile` : cible inchangée
- *   (même objet) si rien ne change ; enregistrement lu repris tel quel s'il est retrouvé.
+ *   Tile: `{ id, type: 'usage'|'layer'|'shortcut', tab, group, label, title, raw, keywords,
+ *   page?, usage?, mods?, layer?, key? }` (`key`: shortcut key in `SHORTCUTS`).
+ * - `searchTiles(catalog, query) → tile[]`: across all tabs, case- and accent-insensitive.
+ * - `pickerFromAction(action, ctx) → picker`; `pickerToEditorState(picker)`;
+ *   `pickerAction(picker, ctx) → Uint8Array` (via `buildAction`).
+ * - `tileStatus(picker, tile, slot, ctx) → { ok, reason }`; `applyTile(picker, tile, slot, ctx) → picker`.
+ * - `holdAvailable(picker)`: the « Hold » slot is offered.
+ * - `modifierStatus(picker, mod) → { ok, pressed, reason }`; `toggleModifier(picker, mod) → picker`.
+ * - `clearSlot(picker, slot) → picker`; `specialStatus(kind, ctx)`; `setSpecial(picker, kind, ctx) → picker`.
+ * - `slotView(picker, slot, { debug }) → { label, title, empty }`: displayed content of a slot.
+ * - `assignKeyPicker(reference, target, layer, index, picker) → Profile`: target unchanged
+ *   (same object) if nothing changes; read record reused as is when it matches.
  */
 
 import { PAGE } from '../protocol/hid.js';
@@ -51,7 +50,7 @@ import { EDITOR_MODIFIERS, buildAction, editorStateFromAction, sameEditorState, 
 import { plainUsageName } from './format.js';
 import { getLocale, hasKey, localizedError, t } from '../i18n/index.js';
 
-// Libellés traduits à la lecture (getters) : la langue peut changer sans recharger.
+// Labels translated when read (getters): the locale can change without reloading.
 const tab = (key) => ({ key, get label() { return t(`picker.tabs.${key}`); } });
 export const PICKER_TABS = Object.freeze([tab('basic'), tab('extended'), tab('layers'), tab('shortcuts')]);
 
@@ -64,17 +63,17 @@ export const SLOT_NAMES = Object.freeze({
   },
 });
 
-/** Noms des modificateurs (pastilles) : ceux du plateau. */
+/** Modifier names (chips): those of the keyboard view. */
 export const MODIFIER_LABELS = Object.freeze(Object.defineProperties({}, Object.fromEntries(EDITOR_MODIFIERS.map((m) => [m, { enumerable: true, get: () => plainUsageName(m) }]))));
 
 
 /*
- * Groupes de la page clavier, dans l'ordre d'affichage. `order` : ordre imposé
- * (sinon ordre des usages) ; `match` : règle d'appartenance. Le dernier groupe
- * (Système) reçoit tout le reste : aucun usage n'est perdu.
+ * Keyboard page groups, in display order. `order`: imposed order (else usage
+ * order); `match`: membership rule. The last group (System) gets everything
+ * else: no usage is lost.
  */
-const CONTROL_ORDER = [0x29, 0x2b, 0x28, 0x2a, 0x4c, 0x2c, 0x49]; // Esc, Tab, Entrée, ⌫, Suppr, Espace, Inser
-const NAVIGATION_ORDER = [0x50, 0x52, 0x51, 0x4f, 0x4a, 0x4d, 0x4b, 0x4e, 0x65]; // ← ↑ ↓ →, Début, Fin, Page ↑/↓, Menu
+const CONTROL_ORDER = [0x29, 0x2b, 0x28, 0x2a, 0x4c, 0x2c, 0x49]; // Esc, Tab, Enter, ⌫, Delete, Space, Insert
+const NAVIGATION_ORDER = [0x50, 0x52, 0x51, 0x4f, 0x4a, 0x4d, 0x4b, 0x4e, 0x65]; // ← ↑ ↓ →, Home, End, Page ↑/↓, Menu
 const LOCK_ORDER = [0x39, 0x53, 0x47, 0x48, 0x82, 0x83, 0x84];
 
 const KEYBOARD_GROUPS = [
@@ -93,8 +92,8 @@ const KEYBOARD_GROUPS = [
 ];
 
 /*
- * Mots-clés de recherche et nom complet (infobulle) des usages dont le libellé
- * court ne dit pas tout : nom HID → [nom complet ou null, mots-clés].
+ * Usages whose short label does not say it all: they get search keywords and
+ * a full name (tooltip) from the dictionary (`picker.usages.<HID name>`).
  */
 const HINTED_USAGES = new Set([
   'ESCAPE', 'BACKSPACE', 'ENTER', 'DELETE', 'INSERT', 'SPACE',
@@ -109,7 +108,7 @@ const HINTED_USAGES = new Set([
   'CAPS_LOCK', 'NUM_LOCK', 'SCROLL_LOCK',
 ]);
 
-/** Nom complet (ou null) et mots-clés d'un usage, dans la langue courante. */
+/** `[full name or null, keywords]` of a usage, in the current locale. */
 function usageHint(name) {
   if (!HINTED_USAGES.has(name)) return [null, ''];
   const title = hasKey(`picker.usages.${name}.title`) ? t(`picker.usages.${name}.title`) : null;
@@ -117,9 +116,9 @@ function usageHint(name) {
 }
 
 /*
- * Raccourcis tout faits, en Ctrl (Windows et Linux) ; positions de la
- * disposition QWERTY, comme les tuiles de lettres (la lettre envoyée dépend
- * de la disposition choisie dans le système).
+ * Ready-made shortcuts, with Ctrl (Windows and Linux); QWERTY layout
+ * positions, like the letter tiles (the letter sent depends on the layout
+ * chosen in the OS).
  */
 const shortcut = (key, mods, usage) => {
   const k = key.replace(/-(\w)/g, (_m, c) => c.toUpperCase());
@@ -155,7 +154,7 @@ export const SHORTCUTS = Object.freeze([
   shortcut('desktop', ['LGUI'], 0x07),
 ]);
 
-/** Texte normalisé pour la recherche : minuscules, sans accents, `_` → espace. */
+/** Search normalisation: lower case, no accents, `_` and apostrophes → space. */
 export function normalizeSearch(text) {
   return String(text ?? '')
     .normalize('NFD')
@@ -166,7 +165,7 @@ export function normalizeSearch(text) {
     .trim();
 }
 
-/** Libellé d'une combinaison (« Ctrl+Maj+T »), comme sur le plateau. */
+/** Combination label (e.g. "Ctrl+Shift+T"), as on the keyboard view. */
 export function comboLabel(mods, usageName) {
   return [...EDITOR_MODIFIERS.filter((m) => mods.includes(m)).map((m) => MODIFIER_LABELS[m]), plainUsageName(usageName)].join('+');
 }
@@ -203,7 +202,7 @@ function keyboardGroupOf(usage, name) {
 
 const usageGroupsCache = new Map();
 
-/** Groupes de tuiles « touche » (une fois par langue : ils ne dépendent pas du profil). */
+/** Key tile groups (cached per locale: they do not depend on the profile). */
 function usageGroups() {
   const locale = getLocale();
   if (usageGroupsCache.has(locale)) return usageGroupsCache.get(locale);
@@ -256,7 +255,7 @@ function shortcutTile(s) {
   };
 }
 
-/** Catalogue de la bibliothèque pour un profil (les couches en dépendent). */
+/** Library catalogue for a profile (the layers depend on it). */
 export function pickerCatalog({ layerIndices = [] } = {}) {
   const groups = usageGroups();
   const tabs = PICKER_TABS.map((tb) => {
@@ -269,9 +268,9 @@ export function pickerCatalog({ layerIndices = [] } = {}) {
 }
 
 /**
- * Tuiles qui contiennent tous les mots de la recherche (nom simple, nom brut,
- * nom complet, mots-clés), toutes tabs confondues ; libellé exact d'abord,
- * puis libellé qui commence par la recherche. « 0x29 » : code d'usage.
+ * Tiles containing every word of the query (simple name, raw name, full name,
+ * keywords), across all tabs; exact label first, then label starting with the
+ * query. "0x29": usage code.
  */
 export function searchTiles(catalog, query) {
   const q = normalizeSearch(query);
@@ -294,15 +293,15 @@ export function searchTiles(catalog, query) {
 }
 
 // ---------------------------------------------------------------------------
-// État du sélecteur et transformations
+// Picker state and transformations
 // ---------------------------------------------------------------------------
 
 const EMPTY = Object.freeze({ supported: false, tap: null, mods: [], hold: null });
 
-/** État du sélecteur pour une action existante (`ctx` = `{ layer, layerIndices }`). */
+/** Picker state for an existing action (`ctx` = `{ layer, layerIndices }`). */
 export function pickerFromAction(action, ctx) {
   const ed = editorStateFromAction(action, ctx);
-  // Action non représentable : l'état « de base » de l'éditeur (touche A) n'est pas l'action lue.
+  // Non-representable action: the editor's base state (key A) is not the read action.
   if (!ed.supported) return { ...EMPTY };
   switch (ed.kind) {
     case 'key':
@@ -322,7 +321,7 @@ export function pickerFromAction(action, ctx) {
   }
 }
 
-/** État de l'éditeur (`editor-model.js`) correspondant ; null si rien n'est choisi. */
+/** Matching editor state (`editor-model.js`); null if nothing is chosen. */
 export function pickerToEditorState(p) {
   const tap = p?.tap;
   if (!tap) return null;
@@ -342,24 +341,24 @@ export function pickerToEditorState(p) {
   }
 }
 
-/** Action `[TYPE][LEN][données]` du sélecteur, par les encodeurs du noyau (`buildAction`). */
+/** Picker action `[TYPE][LEN][data]`, via the core encoders (`buildAction`). */
 export function pickerAction(p, ctx) {
   const ed = pickerToEditorState(p);
   if (!ed) throw localizedError(RangeError, 'picker.errors.noAction');
   return buildAction(ed, ctx);
 }
 
-/** L'emplacement « Appui long » est proposé : l'appui est une touche. */
+/** The « Hold » slot is offered when the tap is a key. */
 export const holdAvailable = (p) => p?.tap?.type === 'usage';
 
 const hasHold = (p) => p?.hold !== null && p?.hold !== undefined;
 
 const ok = { ok: true, reason: null };
-// Raison traduite (texte affiché) et code, pour lever une erreur traduisible.
+// Translated reason (displayed text) and code, to throw a translatable error.
 const no = (code, params = {}) => ({ ok: false, reason: t(code, params), code, params });
 const fail = (s) => localizedError(RangeError, s.code, s.params);
 
-/** Une tuile peut-elle remplir cet emplacement ? `{ ok, reason }` (raison lisible sinon). */
+/** Can a tile fill this slot? `{ ok, reason }` (readable reason otherwise). */
 export function tileStatus(p, tile, slot, ctx = {}) {
   if (tile.type === 'layer' && ctx.layerIndices && !ctx.layerIndices.includes(tile.layer)) return no('picker.reasons.layerMissing', { layer: tile.layer });
   if (slot === 'hold') {
@@ -375,7 +374,7 @@ export function tileStatus(p, tile, slot, ctx = {}) {
   return ok;
 }
 
-/** Nouvel état après avoir choisi `tile` pour l'emplacement `slot` (lève RangeError si incompatible). */
+/** New state after choosing `tile` for `slot` (throws RangeError if incompatible). */
 export function applyTile(p, tile, slot, ctx = {}) {
   const s = tileStatus(p, tile, slot, ctx);
   if (!s.ok) throw fail(s);
@@ -383,7 +382,7 @@ export function applyTile(p, tile, slot, ctx = {}) {
   if (slot === 'hold') return { ...base, supported: true, hold: tile.layer };
   switch (tile.type) {
     case 'usage': {
-      // On garde les modificateurs (page clavier) et l'appui long : seule la touche change.
+      // Keep the modifiers (keyboard page) and the hold: only the key changes.
       const mods = tile.page === PAGE.KEYBOARD && base.tap?.type === 'usage' ? base.mods : [];
       const hold = base.tap?.type === 'usage' ? base.hold : null;
       return { supported: true, tap: { type: 'usage', page: tile.page, usage: tile.usage }, mods: [...mods], hold };
@@ -397,7 +396,7 @@ export function applyTile(p, tile, slot, ctx = {}) {
   }
 }
 
-/** Pastille de modificateur : cochée, et utilisable ? */
+/** Modifier chip: pressed, and usable? */
 export function modifierStatus(p, mod) {
   const pressed = Boolean(p?.mods?.includes(mod));
   if (!EDITOR_MODIFIERS.includes(mod)) return { ...no('picker.reasons.modifierNotOffered'), pressed };
@@ -407,7 +406,7 @@ export function modifierStatus(p, mod) {
   return { ok: true, pressed, reason: null };
 }
 
-/** Coche ou décoche un modificateur (lève RangeError si la pastille est désactivée). */
+/** Throws RangeError if the chip is disabled. */
 export function toggleModifier(p, mod) {
   const s = modifierStatus(p, mod);
   if (!s.ok) throw fail(s);
@@ -417,13 +416,13 @@ export function toggleModifier(p, mod) {
   return { ...p, mods: EDITOR_MODIFIERS.filter((m) => set.has(m)) };
 }
 
-/** ✕ d'un emplacement : l'appui vidé donne « aucune action » ; l'appui long vidé rend la touche simple. */
+/** Slot ✕: clearing the tap gives "no action"; clearing the hold makes it a plain key. */
 export function clearSlot(p, slot) {
   if (slot === 'hold') return { ...p, hold: null };
   return { supported: true, tap: { type: 'none' }, mods: [], hold: null };
 }
 
-/** « Transparente » ou « Aucune action » : possible ici ? */
+/** « Transparent » or « No action »: possible here? */
 export function specialStatus(kind, ctx = {}) {
   if (kind === 'trans' && ctx.layer === 0) return no('picker.reasons.transOnBaseLayer');
   if (kind !== 'trans' && kind !== 'none') return no('picker.reasons.unknownAction');
@@ -436,7 +435,7 @@ export function setSpecial(_p, kind, ctx = {}) {
   return { supported: true, tap: { type: kind }, mods: [], hold: null };
 }
 
-/** Contenu d'un emplacement : `{ label, title, empty }` (libellés du plateau). */
+/** Slot content: `{ label, title, empty }` (keyboard view labels). */
 export function slotView(p, slot, { debug = false } = {}) {
   if (slot === 'hold') {
     if (!hasHold(p)) return { label: '', title: t('picker.slot.holdEmpty'), empty: true };
@@ -464,10 +463,10 @@ export function slotView(p, slot, { debug = false } = {}) {
 }
 
 /**
- * Écrit l'état du sélecteur sur la touche `index` de la couche `layer`.
- * Même action que la cible : cible inchangée (même objet). Même action que
- * la lecture : l'enregistrement lu est repris tel quel (jamais réencodé).
- * Sinon `setKey` (liste blanche). Lève RangeError lisible.
+ * Writes the picker state to key `index` of layer `layer`.
+ * Same action as the target: target unchanged (same object). Same action as
+ * the read: the read record is reused as is (never re-encoded).
+ * Otherwise `setKey` (whitelist). Throws a readable RangeError.
  */
 export function assignKeyPicker(reference, target, layer, index, p) {
   const ctx = { layer, layerIndices: target.layerIndices };

@@ -1,52 +1,51 @@
 /**
  * @module ui/led-editor-model
  *
- * Modèle sans DOM de l'éditeur de couleurs LED (onglet « LED ») : lignes
- * affichées par carte (une carte par couche), application d'une couleur et
- * remise à la valeur lue. Testé sous Node ; `led-view.js` ne fait que le rendu.
+ * DOM-free model of the LED color editor (« LED » tab): rows displayed per
+ * map (one map per layer), applying a color and resetting to the read value.
+ * Tested under Node; `led-view.js` only renders.
  *
- * Règles :
- * - une couleur s'écrit `[H lo][H hi][S]` (`model/led-colors`) : teinte et
- *   saturation seulement, la luminosité est ignorée par le clavier ;
- * - une LED dont la couleur affichée est déjà celle choisie, ou dont les
- *   octets seraient les mêmes, n'est jamais réencodée : ses octets restent
- *   tels quels (ouvrir puis réappliquer ne change rien) ;
- * - si les octets choisis sont ceux lus sur le clavier, l'enregistrement lu
- *   est repris tel quel ;
- * - une barre lumineuse reçoit une seule couleur pour ses 24 LED (comme
- *   NayaFlow, positions 88 et 89) ;
- * - « Rétablir » recopie les enregistrements **lus sur le clavier**.
+ * Rules:
+ * - a color is written `[H lo][H hi][S]` (`model/led-colors`): hue and
+ *   saturation only, the keyboard ignores brightness;
+ * - an LED whose displayed color is already the chosen one, or whose bytes
+ *   would be the same, is never re-encoded: its bytes stay as is (open then
+ *   re-apply changes nothing);
+ * - if the chosen bytes are those read from the keyboard, the read record is
+ *   reused as is;
+ * - a light bar gets a single color for its 24 LEDs (like NayaFlow,
+ *   positions 88 and 89);
+ * - « Revert » copies back the records **read from the keyboard**.
  *
- * API publique :
- * - `ledMapModel({ reference, target, mapIndex }) → { index, keys, others, bars, modified }` :
- *   `keys` = LED des touches (0x00-0x49), `others` = LED 0x4A-0x57 (hors
- *   touches : correspondance non vérifiée), chaque ligne
- *   `{ index, hex, readHex, bytes, modified }` ; `bars` =
- *   `[{ key, label, first, last, position, indices, hex, mixed, modified }]`
- *   (`hex` = couleur de la première LED, `mixed` vrai si les 24 diffèrent) ;
- *   `modified` vrai si au moins un enregistrement de la carte diffère de la lecture.
- * - `applyLedColor(reference, target, mapIndex, leds, '#rrggbb') → Profile` :
- *   cible inchangée (même objet) si rien ne change ; lève `RangeError`.
- * - `resetLeds(reference, target, mapIndex, leds) → Profile` : idem.
- * - `allLedIndices(profile, mapIndex) → number[]` : n° de toutes les LED
- *   présentes dans la carte (0x00-0x87 : touches, LED hors touches et les deux
- *   barres), par ordre croissant ; lève `RangeError` si la carte n'existe pas.
- *   Pour « Tout le clavier » : `applyLedColor` / `resetLeds` sur cette liste.
- * - `applyLedColorToAllMaps(reference, target, '#rrggbb') → Profile` :
- *   `applyLedColor` sur toutes les LED de chaque carte de la cible (mêmes
- *   règles : LED déjà à cette couleur non réécrites, enregistrement lu repris
- *   tel quel) ; une carte absente de la référence est sautée ; cible
- *   inchangée (même objet) si rien ne change.
+ * Public API:
+ * - `ledMapModel({ reference, target, mapIndex }) → { index, keys, others, bars, modified }`:
+ *   `keys` = key LEDs (0x00-0x49), `others` = LEDs 0x4A-0x57 (not keys:
+ *   mapping unverified), each row `{ index, hex, readHex, bytes, modified }`;
+ *   `bars` = `[{ key, label, first, last, position, indices, hex, mixed, modified }]`
+ *   (`hex` = color of the first LED, `mixed` true if the LEDs are not all
+ *   the same); `modified` true if at least one record of the map differs from
+ *   the read.
+ * - `applyLedColor(reference, target, mapIndex, leds, '#rrggbb') → Profile`:
+ *   target unchanged (same object) if nothing changes; throws `RangeError`.
+ * - `resetLeds(reference, target, mapIndex, leds) → Profile`: same.
+ * - `allLedIndices(profile, mapIndex) → number[]`: indices of all LEDs present
+ *   in the map (0x00-0x87: keys, non-key LEDs and both bars), ascending;
+ *   throws `RangeError` if the map does not exist. For « Whole keyboard »:
+ *   `applyLedColor` / `resetLeds` on this list.
+ * - `applyLedColorToAllMaps(reference, target, '#rrggbb') → Profile`:
+ *   `applyLedColor` on every LED of every target map (same rules); a map
+ *   missing from the reference is skipped; target unchanged (same object) if
+ *   nothing changes.
  * - `layerEffectModel({ reference, target, layer }) → { layer, value, label,
- *   known, readValue, readLabel, modified, options } | null` : effet LED de la
- *   couche (entrée de la liste des couches) ; `null` si la couche est absente
- *   de la liste. `label` vaut « inconnu (n) » pour une valeur hors 0..3 ;
+ *   known, readValue, readLabel, modified, options } | null`: LED effect of the
+ *   layer (layer list entry); `null` if the layer is not in the list. `label`
+ *   is an "unknown (n)" text for a value outside 0..3;
  *   `options` = `LAYER_EFFECTS` (`{ value, name, help }`).
- * - `applyLayerEffect(reference, target, layer, effect) → Profile` : cible
- *   inchangée (même objet) si l'effet est déjà celui-là ; l'entrée lue est
- *   reprise telle quelle si l'effet choisi est celui lu ; lève `RangeError`.
- * - `resetLayerEffect(reference, target, layer) → Profile` : recopie l'entrée
- *   **lue sur le clavier** (même une valeur inconnue) ; idem.
+ * - `applyLayerEffect(reference, target, layer, effect) → Profile`: target
+ *   unchanged (same object) if the effect is already that one; the read entry
+ *   is reused as is if the chosen effect is the read one; throws `RangeError`.
+ * - `resetLayerEffect(reference, target, layer) → Profile`: copies back the
+ *   entry **read from the keyboard** (even an unknown value); same.
  */
 
 import { localizedError } from '../i18n/index.js';
@@ -141,7 +140,7 @@ export function allLedIndices(profile, mapIndex) {
 export function applyLedColorToAllMaps(reference, target, hex) {
   let next = target;
   for (const { index } of target.ledMaps) {
-    if (!reference?.ledMap(index)) continue; // pas de lecture : rien à comparer, carte laissée telle quelle
+    if (!reference?.ledMap(index)) continue; // no read: nothing to compare, map left as is
     next = applyLedColor(reference, next, index, allLedIndices(next, index), hex);
   }
   return next;

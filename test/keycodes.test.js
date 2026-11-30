@@ -15,14 +15,14 @@ import {
 } from '../src/ui/keycodes.js';
 import { setLocale } from '../src/i18n/index.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const demo = fromBackup(readFileSync(new URL('../demo/demo-profile.json', import.meta.url), 'utf8'));
 const layer0 = demo.layer(0).records;
 const find = (code) => findKeyPositions(layer0, usagesForCode(code));
 
-test('event.code → usage HID page 0x07 (UI Events / HID Usage Tables)', () => {
+test('event.code → HID usage page 0x07 (UI Events / HID Usage Tables)', () => {
   const expected = {
     KeyA: 0x04,
     KeyP: 0x13,
@@ -63,21 +63,21 @@ test('event.code → usage HID page 0x07 (UI Events / HID Usage Tables)', () => 
   assert.equal(usageForCode('toString'), null);
   assert.deepEqual(usagesForCode('Backslash'), [0x31, 0x32]);
   assert.deepEqual(usagesForCode('Fn'), []);
-  // Tout usage de la table a un nom HID.
+  // Every usage in the table has a HID name.
   for (const [code, usage] of Object.entries(CODE_TO_USAGE)) assert.ok(KEYBOARD_USAGES[usage], code);
 });
 
-test('recherche de positions sur la couche 0 du profil de démo', () => {
+test('position search on layer 0 of the demo profile', () => {
   assert.deepEqual(find('KeyP'), [0x1b]);
   assert.deepEqual(find('Tab'), [0x10, 0x11]);
-  // 0x07 : hold-tap dont le tap est ENTER ; 0x43 : ENTER simple.
+  // 0x07: hold-tap whose tap is ENTER; 0x43: plain ENTER.
   assert.deepEqual(find('Enter'), [0x07, 0x43]);
-  // NumpadEnter est un autre usage (0x58).
+  // NumpadEnter is a different usage (0x58).
   assert.deepEqual(find('NumpadEnter'), []);
-  // 0x08 : hold-tap dont le tap est DELETE.
+  // 0x08: hold-tap whose tap is DELETE.
   assert.deepEqual(find('Delete'), [0x08]);
   assert.deepEqual(find('Space'), [0x35, 0x36, 0x42, 0x45]);
-  // Modificateurs recherchés comme usages autonomes.
+  // Modifiers are searched as standalone usages.
   assert.deepEqual(find('ShiftLeft'), [0x25, 0x2e, 0x2f]);
   assert.deepEqual(find('ShiftRight'), [0x3c, 0x3d]);
   assert.deepEqual(find('ControlLeft'), [0x3f]);
@@ -85,13 +85,13 @@ test('recherche de positions sur la couche 0 du profil de démo', () => {
   assert.deepEqual(find('Unidentified'), []);
 });
 
-test('recherche : ignore les enregistrements hors grille', () => {
+test('search: ignores records outside the grid', () => {
   const r = layer0.find((x) => x.index === 0x1b);
   const fakeSecond = { ...r, index: 0x6d, kind: 'second' };
   assert.deepEqual(findKeyPositions([...layer0, fakeSecond], usagesForCode('KeyP')), [0x1b]);
 });
 
-test('messages du mode Trouver', () => {
+test('Find mode messages', () => {
   assert.equal(findMessage({ code: 'KeyP', usage: 0x13, positions: [0x1b] }), 'P → position 0x1b (moitié droite, rangée 2)');
   assert.equal(
     findMessage({ code: 'Tab', usage: 0x2b, positions: [0x10, 0x11] }),
@@ -101,19 +101,19 @@ test('messages du mode Trouver', () => {
   assert.match(findMessage({ code: 'Fn', usage: null, positions: [] }), /non reconnue/);
 });
 
-// --- Décision du mode « Trouver une touche » (sans DOM) ----------------------
+// --- “Find a key” mode decision (no DOM) -------------------------------------
 
-/** Cible factice : `closest(sel)` répond selon les sélecteurs qu'elle « vérifie ». */
+/** Fake target: `closest(sel)` answers according to the selectors it “matches”. */
 const target = (...matches) => ({ closest: (sel) => (sel.split(',').some((x) => matches.includes(x.trim())) ? {} : null) });
 const key = (props = {}) => ({ type: 'keydown', key: 'a', code: 'KeyA', repeat: false, target: target(), ...props });
 
-test('Trouver : une touche ordinaire est cherchée', () => {
+test('Find: an ordinary key is searched', () => {
   assert.equal(shouldInterceptFindKey(key()), 'find');
   assert.equal(shouldInterceptFindKey(key({ key: 'Enter', code: 'Enter' })), 'find');
   assert.equal(shouldInterceptFindKey(key({ key: 'A', shiftKey: true })), 'find');
 });
 
-test('Trouver : Échap sans modificateur fait sortir, avec modificateur non', () => {
+test('Find: Escape without a modifier exits, with a modifier it does not', () => {
   assert.equal(shouldInterceptFindKey(key({ key: 'Escape', code: 'Escape' })), 'exit');
   assert.equal(shouldInterceptFindKey(key({ key: 'Escape', code: 'Escape', repeat: true })), 'exit');
   for (const mod of ['shiftKey', 'ctrlKey', 'altKey', 'metaKey']) {
@@ -121,14 +121,14 @@ test('Trouver : Échap sans modificateur fait sortir, avec modificateur non', ()
   }
 });
 
-test('Trouver : la répétition et le relâchement sont bloqués sans recherche', () => {
+test('Find: repeat and key release are blocked without a search', () => {
   assert.equal(shouldInterceptFindKey(key({ repeat: true })), 'block');
   assert.equal(shouldInterceptFindKey(key({ type: 'keyup' })), 'block');
-  // Le relâchement d'Échap ne fait jamais sortir.
+  // Releasing Escape never exits.
   assert.equal(shouldInterceptFindKey(key({ type: 'keyup', key: 'Escape' })), 'block');
 });
 
-test('Trouver : la saisie dans un champ éditable passe, Échap comprise', () => {
+test('Find: typing in an editable field passes through, Escape included', () => {
   for (const sel of ['input', 'select', 'textarea', '[contenteditable]', 'dialog']) {
     assert.ok(FIND_EDITABLE_SELECTOR.split(',').map((x) => x.trim()).includes(sel), sel);
     assert.equal(shouldInterceptFindKey(key({ target: target(sel) })), 'pass', sel);
@@ -137,13 +137,13 @@ test('Trouver : la saisie dans un champ éditable passe, Échap comprise', () =>
   }
 });
 
-test('Trouver : rien n’est capté quand un dialogue est ouvert', () => {
+test('Find: nothing is captured while a dialog is open', () => {
   assert.equal(shouldInterceptFindKey(key(), { dialogOpen: true }), 'pass');
   assert.equal(shouldInterceptFindKey(key({ key: 'Escape' }), { dialogOpen: true }), 'pass');
   assert.equal(shouldInterceptFindKey(key({ type: 'keyup' }), { dialogOpen: true }), 'pass');
 });
 
-test('Trouver : une cible sans closest (document, window) n’est pas un champ', () => {
+test('Find: a target without closest (document, window) is not a field', () => {
   assert.equal(shouldInterceptFindKey(key({ target: {} })), 'find');
   assert.equal(shouldInterceptFindKey(key({ target: null })), 'find');
   assert.equal(shouldInterceptFindKey(key({ target: undefined, key: 'Escape' })), 'exit');

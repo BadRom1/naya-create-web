@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 /**
- * Génère `demo/demo-profile.json`, le profil du mode démo de l'interface :
- * la première lecture complète de la fixture `test/fixtures/lecture.json`
- * (trames anonymisées d'une capture réelle, firmware 0.3.41.0), mise au format
- * de sauvegarde `toBackup`. La date est fixe pour que le fichier soit
- * reproductible.
+ * Generates `demo/demo-profile.json`, the profile of the UI demo mode: the
+ * first complete read of the fixture `test/fixtures/lecture.json` (anonymised
+ * frames from a real capture, firmware 0.3.41.0), in the `toBackup` backup
+ * format. The date is fixed so the file is reproducible.
  *
- * Relancer (depuis n'importe quel dossier) :
+ * Rerun (from any directory):
  *
- *   node /chemin/vers/naya-create-web/tools/make-demo-profile.mjs
+ *   node /path/to/naya-create-web/tools/make-demo-profile.mjs
  */
 
 import { writeFile, mkdir } from 'node:fs/promises';
@@ -27,7 +26,7 @@ const backup = toBackup(first.profile, {
   source: 'test/fixtures/lecture.json (première lecture complète)',
   demo: true,
 });
-// Contrôle : la sauvegarde se relit avec les mêmes contrôles qu'un import.
+// Sanity check: the backup must pass the same checks as an import.
 fromBackup(JSON.parse(JSON.stringify(backup)));
 
 await mkdir(new URL('./', OUT), { recursive: true });

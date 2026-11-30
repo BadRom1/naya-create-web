@@ -1,20 +1,20 @@
 /**
  * @module ui/editor-model
  *
- * Modèle de l'éditeur d'action, sans DOM : ce que l'éditeur sait proposer,
- * l'état du formulaire déduit d'une action existante, et la construction de
- * l'action avec les encodeurs du noyau (qui font foi). Il sert aux touches et
- * aux gestes des modules (`GESTURE_KINDS`, contexte `{ gesture: true }`).
+ * DOM-free action editor model: what the editor can offer, the form state
+ * derived from an existing action, and building the action with the core
+ * encoders (which are authoritative). Used for keys and for module gestures
+ * (`GESTURE_KINDS`, context `{ gesture: true }`).
  *
- * Types proposés :
- * - `key` : touche simple (page clavier ou consumer, sans modificateur) ;
- * - `combo` : touche clavier + LCTRL/LSHIFT/LALT/LGUI ;
- * - `mo` : MO(couche), couches existantes ;
- * - `holdtap` : maintien = MO(couche), tap = touche sans modificateur ;
- *   flavour 0 et 200 ms fixes (seule forme capturée) ;
- * - `trans` : transparente (jamais sur la couche 0) ;
- * - `none` : aucune action ;
- * - `mouse` (gestes des modules seulement) : bouton de souris M1 à M4.
+ * Offered kinds:
+ * - `key`: plain key (keyboard or consumer page, no modifier);
+ * - `combo`: keyboard key + LCTRL/LSHIFT/LALT/LGUI;
+ * - `mo`: MO(layer), existing layers;
+ * - `holdtap`: hold = MO(layer), tap = key without modifier;
+ *   fixed flavour 0 and 200 ms (only captured form);
+ * - `trans`: transparent (never on layer 0);
+ * - `none`: no action;
+ * - `mouse` (module gestures only): mouse button M1 to M4.
  */
 
 import { CONSUMER_USAGES, KEYBOARD_USAGES, MODIFIER_BITS, PAGE } from '../protocol/hid.js';
@@ -34,16 +34,16 @@ import {
 import { plainUsageName } from './format.js';
 import { localizedError, t } from '../i18n/index.js';
 
-// Type d'action avec libellé traduit à la lecture.
+// Label translated when read.
 const kindEntry = (kind, key = kind) => ({ kind, get label() { return t(`editor.kinds.${key}`); } });
 
 export const EDITOR_KINDS = Object.freeze([kindEntry('key'), kindEntry('combo'), kindEntry('mo'), kindEntry('holdtap'), kindEntry('trans'), kindEntry('none')]);
 
-/** Types proposés pour un geste de module : formes vues en capture dans les configs. */
+/** Kinds offered for a module gesture: forms seen in captured configs. */
 export const GESTURE_KINDS = Object.freeze([kindEntry('key'), kindEntry('combo'), kindEntry('mouse'), kindEntry('none', 'noneGesture')]);
 
 const MOUSE_BUTTON_KEYS = { 1: 'm1', 2: 'm2', 4: 'm3', 8: 'm4' };
-/** Boutons de souris proposés dans un geste (masques de `MOUSE_BUTTON_MASKS`). */
+/** Mouse buttons offered in a gesture (masks from `MOUSE_BUTTON_MASKS`). */
 export const MOUSE_BUTTONS = Object.freeze(
   MOUSE_BUTTON_MASKS.map((mask) => ({
     mask,
@@ -53,26 +53,26 @@ export const MOUSE_BUTTONS = Object.freeze(
   })),
 );
 
-/** Modificateurs proposés (les droits ne sont pas confirmés : exclus). */
+/** Offered modifiers (right ones are not confirmed: excluded). */
 export const EDITOR_MODIFIERS = Object.freeze(['LCTRL', 'LSHIFT', 'LALT', 'LGUI']);
 
 export { HOLD_TAP_FLAVOUR, HOLD_TAP_TERM_MS };
 
-/** Types proposés pour une couche donnée (pas de transparente sur la couche 0). */
+/** No transparent on layer 0. */
 export function kindsForLayer(layer) {
   return EDITOR_KINDS.filter((k) => !(k.kind === 'trans' && layer === 0));
 }
 
 /**
- * Liste des usages proposés : page clavier (0x07) puis consumer (0x0C).
- * `plain` : nom simple du mode normal (« Maj d. », « Pavé 7 »).
+ * Offered usages: keyboard page (0x07) then consumer (0x0C).
+ * `plain`: localized simple name for normal mode.
  */
 function usageOption(page, u, name, prefix, groupKey) {
   return {
     page,
     usage: Number(u),
     name,
-    // Libellés lus dans la langue courante.
+    // Labels read in the current locale.
     get plain() {
       return plainUsageName(name);
     },
@@ -95,7 +95,7 @@ export function usageOptions() {
   return opts;
 }
 
-/** Filtre insensible à la casse sur le nom HID, le nom simple (`plain`) ou le code hexadécimal (« 0x29 », « 29 »). */
+/** Case-insensitive filter on the HID name, the simple name (`plain`) or the hex code ("0x29", "29"). */
 export function filterUsages(options, query) {
   const q = String(query ?? '').trim().toLowerCase();
   if (!q) return options;
@@ -123,15 +123,14 @@ function modsToList(mask) {
 }
 
 /**
- * État initial du formulaire pour une action existante.
- * `{ kind, page, usage, mods: string[], layer, supported }` ; `supported` est
- * faux si l'action actuelle n'est pas représentable dans l'éditeur v1. Pour un
- * geste (`gesture`), une action non représentable donne `kind: null` (aucune
- * sélection) : le formulaire ne s'applique pas tel quel.
+ * Initial form state for an existing action.
+ * `{ kind, page, usage, mods: string[], layer, button, supported }`; `supported`
+ * is false if the current action cannot be represented in the v1 editor. For a
+ * gesture (`gesture`), a non-representable action gives `kind: null` (no
+ * selection): the form cannot be applied as is.
  */
 export function editorStateFromAction(action, { layer = 0, layerIndices = [], gesture = false }) {
   const s = stateFromAction(action, { layer, layerIndices, gesture });
-  // Geste non représentable : aucune sélection, rien d'applicable tant qu'on n'a pas choisi.
   return gesture && !s.supported ? { ...s, kind: null } : s;
 }
 
@@ -150,7 +149,7 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
         page,
         usage,
         mods: modsToList(mods),
-        // Page hors clavier/consumer (ex. touche nulle 01 04 00 00 00 00 d'une action LED simple) : non représentable.
+        // Page other than keyboard/consumer (e.g. null key 01 04 00 00 00 00 of a simple LED action): not representable.
         supported: onlyLeft && (page === PAGE.KEYBOARD || page === PAGE.CONSUMER),
       };
     }
@@ -166,7 +165,7 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
         page: p.tap.params.page,
         usage: p.tap.params.usage,
         mods: [],
-        // flavour et tapping term fixes en v1 ; tap sans modificateur.
+        // Fixed flavour and tapping term in v1; tap without modifier.
         supported: p.flavour === HOLD_TAP_FLAVOUR && p.termMs === HOLD_TAP_TERM_MS && p.tap.params.mods === 0,
       };
     }
@@ -184,7 +183,7 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
   }
 }
 
-/** Même formulaire : l'appliquer ne changerait rien (sert à ne jamais réencoder un octet non modifié). */
+/** Same form: applying it would change nothing (used to never re-encode an unmodified byte). */
 export function sameEditorState(a, b) {
   if (!a || !b || a.kind !== b.kind) return false;
   switch (a.kind) {
@@ -213,8 +212,8 @@ function modsMask(mods) {
 }
 
 /**
- * Action `[TYPE][LEN][données]` correspondant à l'état du formulaire. Lève
- * une erreur lisible (celle de l'encodeur du noyau le cas échéant).
+ * Action `[TYPE][LEN][data]` for the form state. Throws a readable error
+ * (the core encoder's one where applicable).
  */
 export function buildAction(state, { layer = 0, layerIndices = [], gesture = false }) {
   if (gesture && !GESTURE_KINDS.some((k) => k.kind === state.kind)) throw localizedError(RangeError, 'editor.errors.kindNotForGesture', { kind: state.kind });

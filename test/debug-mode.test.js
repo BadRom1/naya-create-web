@@ -1,5 +1,5 @@
-// Mode normal (sans le mode debug) : libellés lisibles, état de l'appareil,
-// liste des modifications et message de « Trouver une touche », sans index ni octets.
+// Normal mode (debug mode off): readable labels, device state, change list and
+// "Find a key" message, without indices or bytes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -29,15 +29,15 @@ import { applyLedColor } from '../src/ui/led-editor-model.js';
 import { readEpisodes } from './helpers/fixtures.js';
 import { setLocale } from '../src/i18n/index.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
 const plain = (a) => plainActionLabel(decodeAction(a));
-// Index (« 0x05 ») ou octets en minuscules (« 07 00 ») : les noms de touches (« F1 ») ne comptent pas.
+// Index ("0x05") or lower-case bytes ("07 00"); key names ("F1") do not count.
 const HEX = /0x[0-9a-f]{2}|\b[0-9a-f]{2} [0-9a-f]{2}\b/;
 
-test('libellés du mode normal : lisibles, sans code', () => {
+test('normal-mode labels: readable, no codes', () => {
   assert.deepEqual(plain(encodeKey({ usage: 0x29 })), { main: 'Esc', hold: null, full: 'Esc' });
   assert.equal(plain(encodeKey({ usage: 0xe1 })).main, 'Maj');
   assert.equal(plain(encodeKey({ usage: 0x0e, mods: 0x0b })).main, 'Ctrl+Maj+Win+K');
@@ -52,7 +52,7 @@ test('libellés du mode normal : lisibles, sans code', () => {
   assert.equal(plain([0x0f, 8, 3, 0, 0, 0, 1, 0, 0, 0]).main, 'Clic gauche');
   assert.equal(plain([0x00, 8, 3, 0, 0, 0, 2, 0, 0, 0]).main, 'Bluetooth 2');
   assert.equal(plain([0x42, 0]).full, 'Action inconnue');
-  // Toutes les actions de la fixture : aucun index ni octet, jamais « MO( ».
+  // Every action of the fixture: no index or byte, never "MO(".
   for (const l of original.layers) {
     for (const r of l.records.filter((x) => x.kind === 'key')) {
       const p = plain(actionOf(r));
@@ -63,7 +63,7 @@ test('libellés du mode normal : lisibles, sans code', () => {
   }
 });
 
-test('état de l’appareil en un badge : problème, lecture seule ou prêt', () => {
+test('device state as a badge: problem, read-only or ready', () => {
   const session = (problems, blockers, profile = {}) => ({ profile, readProblems: problems, writeBlockers: () => blockers });
   assert.deepEqual(deviceHealth({ session: session([], []) }), { tone: 'ok', label: 'prêt', reasons: [] });
   assert.equal(deviceHealth({ session: session([], ['firmware inconnu']) }).label, 'lecture seule');
@@ -73,7 +73,7 @@ test('état de l’appareil en un badge : problème, lecture seule ou prêt', ()
   assert.equal(deviceHealth({ session: session([], []), disconnected: true }).tone, 'bad');
 });
 
-test('liste lisible des modifications', () => {
+test('readable change list', () => {
   let t = setKey(original, 0, 0x05, encodeNone());
   t = setKey(t, 1, 0x44, encodeMo(2));
   t = applyLedColor(original, t, 0, [0, 1, 2], '#00ff00');
@@ -85,19 +85,19 @@ test('liste lisible des modifications', () => {
   assert.deepEqual(changeSummary([], { reference: original, target: original }), []);
 });
 
-test('« Trouver une touche » : message sans index en mode normal', () => {
+test('"Find a key": message without index in normal mode', () => {
   const found = { code: 'KeyA', usage: 0x04, positions: [0x20] };
   assert.match(findMessage(found), /0x20/);
   assert.equal(findMessage(found, { plain: true }), 'A → position moitié gauche, rangée 3, colonne 3 depuis le bord');
   assert.equal(findMessage({ code: 'Foo', usage: null, positions: [] }, { plain: true }), '« Foo » : touche non reconnue.');
-  // Mêmes noms que le plateau du mode normal (« Maj », « ⌫ », « Verr. Maj »), pas ceux du mode debug.
+  // Same names as the normal-mode keymap (« Maj », « ⌫ », « Verr. Maj »), not the debug-mode ones.
   assert.equal(findMessage({ code: 'ShiftLeft', usage: 0xe1, positions: [0x25] }, { plain: true }), 'Maj → position pouce gauche, extérieur');
   assert.match(findMessage({ code: 'Backspace', usage: 0x2a, positions: [0x26] }, { plain: true }), /^⌫ → position pouce droit/);
   assert.match(findMessage({ code: 'CapsLock', usage: 0x39, positions: [0x1e, 0x1f] }, { plain: true }), /^Verr\. Maj → 2 positions : moitié gauche, rangée 3, colonne 1 depuis le bord, /);
   assert.match(findMessage({ code: 'Backspace', usage: 0x2a, positions: [0x26] }), /^Bksp → position 0x26/);
 });
 
-test('libellés du mode normal : pavé numérique, média, LED, sorties', () => {
+test('normal-mode labels: keypad, media, LED, outputs', () => {
   assert.equal(plain(encodeKey({ usage: 0x55 })).main, 'Pavé *');
   assert.equal(plain(encodeKey({ usage: 0x5f })).main, 'Pavé 7');
   assert.equal(plain(encodeKey({ usage: 0xb4, page: 0x0c })).main, 'Retour rapide');
@@ -105,10 +105,10 @@ test('libellés du mode normal : pavé numérique, média, LED, sorties', () => 
   assert.equal(plain(encodeKey({ usage: 0x74 })).main, 'Exécuter');
   assert.equal(plain(encodeKey({ usage: 0x80 })).main, 'Vol+');
   assert.equal(plain(encodeKey({ usage: 0x87 })).main, 'Touche internationale 1');
-  // Touches de droite distinguées de celles de gauche ; AltGr reste AltGr.
+  // Right-hand keys distinguished from left-hand ones; AltGr stays AltGr.
   assert.deepEqual([0xe5, 0xe4, 0xe7, 0xe6].map((u) => plain(encodeKey({ usage: u })).main), ['Maj d.', 'Ctrl d.', 'Win d.', 'AltGr']);
   assert.equal(plain([0x01, 4, 0x04, 0, 0x07, 0x20]).main, 'Maj d.+A');
-  // Souris hors boutons, sorties : vocabulaire du mode normal uniquement.
+  // Mouse other than buttons, outputs: normal-mode vocabulary only.
   assert.deepEqual(plain([0x0f, 8, 8, 0, 0, 0, 1, 0, 0, 0]), { main: 'Zoom +1', hold: null, full: 'Souris : zoom +1' });
   assert.equal(plain([0x08, 4, 2, 0, 0, 0]).main, 'Vers Bluetooth');
   assert.equal(plain([0x08, 4, 1, 0, 0, 0]).full, 'Envoyer les touches par le câble USB');
@@ -120,7 +120,7 @@ test('libellés du mode normal : pavé numérique, média, LED, sorties', () => 
   assert.equal(plain([0x09, 8, 0x0d, 0, 0, 0, 0, 0, 0, 0]).full, 'LED : Effet Solid');
 });
 
-test('mode debug : désactivé par défaut, mémorisé, tolérant au stockage absent ou refusé', () => {
+test('debug mode: off by default, remembered, tolerates missing or refusing storage', () => {
   const store = () => {
     const m = new Map();
     return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m };
@@ -135,7 +135,7 @@ test('mode debug : désactivé par défaut, mémorisé, tolérant au stockage ab
   assert.equal(loadDebugSetting(s), false);
   s.setItem(DEBUG_SETTING_KEY, 'oui');
   assert.equal(loadDebugSetting(s), false);
-  // Stockage absent ou qui lève (navigation privée, réglages) : mode normal, sans exception.
+  // Storage missing or throwing (private browsing, settings): normal mode, no exception.
   const broken = { getItem: () => { throw new Error('refusé'); }, setItem: () => { throw new Error('plein'); }, removeItem: () => { throw new Error('refusé'); } };
   assert.equal(loadDebugSetting(null), false);
   assert.equal(loadDebugSetting(broken), false);
@@ -144,7 +144,7 @@ test('mode debug : désactivé par défaut, mémorisé, tolérant au stockage ab
   assert.equal(saveDebugSetting(broken, false), false);
 });
 
-test('éditeur : noms simples des touches, recherche par nom simple ou brut', () => {
+test('editor: plain key names, search by plain or raw name', () => {
   const opts = usageOptions();
   const byName = (n) => opts.find((o) => o.name === n);
   assert.equal(byName('KP_ASTERISK').plain, 'Pavé *');
@@ -159,7 +159,7 @@ test('éditeur : noms simples des touches, recherche par nom simple ou brut', ()
   assert.ok(filterUsages(opts, 'copier').some((o) => o.name === 'COPY'));
 });
 
-test('mode debug : libellés courts du plateau inchangés', () => {
+test('debug mode: short keymap labels unchanged', () => {
   const lab = (a) => shortActionLabel(decodeAction(a)).main;
   assert.equal(lab(encodeKey({ usage: 0xe1 })), 'LShift');
   assert.equal(lab(encodeKey({ usage: 0x2a })), 'Bksp');
@@ -174,7 +174,7 @@ const memoryStore = () => {
 };
 const brokenStore = { getItem: () => { throw new Error('refusé'); }, setItem: () => { throw new Error('plein'); }, removeItem: () => { throw new Error('refusé'); } };
 
-test('réglage booléen mémorisé : faux par défaut, mémorisé, tolérant au stockage absent ou refusé', () => {
+test('remembered boolean setting: false by default, remembered, tolerates missing or refusing storage', () => {
   const s = memoryStore();
   assert.equal(loadBoolSetting(s, 'k'), false);
   assert.equal(saveBoolSetting(s, 'k', true), true);
@@ -190,7 +190,7 @@ test('réglage booléen mémorisé : faux par défaut, mémorisé, tolérant au 
   assert.equal(saveBoolSetting(brokenStore, 'k', false), false);
 });
 
-test('réglage de la sauvegarde avant flash : faux par défaut, mémorisé, clé distincte du mode debug', () => {
+test('backup-before-flash setting: false by default, remembered, key distinct from debug mode', () => {
   const s = memoryStore();
   assert.equal(loadAutoBackupSetting(s), false);
   assert.equal(saveAutoBackupSetting(s, true), true);
@@ -207,25 +207,25 @@ test('réglage de la sauvegarde avant flash : faux par défaut, mémorisé, clé
   assert.equal(saveAutoBackupSetting(brokenStore, true), false);
 });
 
-test('simulation : active seulement en mode debug avec la case cochée', () => {
+test('simulation: active only in debug mode with the box checked', () => {
   assert.equal(simulationActive({ debug: false, checked: false }), false);
   assert.equal(simulationActive({ debug: false, checked: true }), false);
   assert.equal(simulationActive({ debug: true, checked: false }), false);
   assert.equal(simulationActive({ debug: true, checked: true }), true);
 });
 
-test('index.html : cases sans `checked`, simulation en debug-only, sauvegarde dans « Options » replié', () => {
+test('index.html: boxes without `checked`, simulation debug-only, backup in collapsed "Options"', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const input = (id) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0];
   assert.ok(input('chk-simulate'));
   assert.doesNotMatch(input('chk-simulate'), /\bchecked\b/);
   assert.ok(input('chk-auto-backup'));
   assert.doesNotMatch(input('chk-auto-backup'), /\bchecked\b/);
-  // La case de simulation n'est visible qu'en mode debug ; le bouton dit « Écrire » par défaut.
+  // The simulation box is only visible in debug mode.
   assert.match(html, /<label class="[^"]*\bdebug-only\b[^"]*"><input type="checkbox" id="chk-simulate"/);
-  // Libellé dans un <span> (l'icône « write » est ajoutée devant par decorateButtonIcons).
+  // Label inside a <span> (the "write" icon is prepended by decorateButtonIcons).
   assert.match(html, /<button[^>]*id="btn-flash"[^>]*data-button-icon="write"[^>]*><span class="btn-label">Write to keyboard…<\/span><\/button>/);
-  // La sauvegarde avant flash est dans un bloc « Options » replié (sans `open`), visible dans les deux modes.
+  // The backup-before-flash box is in a collapsed "Options" block (no `open`), visible in both modes.
   const options = html.match(/<details class="dialog-options">[\s\S]*?<\/details>/)?.[0];
   assert.ok(options);
   assert.match(options, /<summary[^>]*>Options<\/summary>/);
@@ -233,16 +233,16 @@ test('index.html : cases sans `checked`, simulation en debug-only, sauvegarde da
   assert.match(options, /Download a backup of the keyboard before writing/);
 });
 
-test('options d’écriture : simulation forcée à décochée, sauvegarde jamais réinitialisée', () => {
-  // Démarrage : cases restaurées par le navigateur ignorées ; sauvegarde = réglage mémorisé.
+test('write options: simulation forced unchecked, backup never reset', () => {
+  // Startup: boxes restored by the browser are ignored; backup = remembered setting.
   assert.deepEqual(nextFlashOptions({ simulate: true, autoBackup: true }, { type: 'init', storedAutoBackup: false }), { simulate: false, autoBackup: false, optionsOpen: null });
   assert.deepEqual(nextFlashOptions({ simulate: true, autoBackup: false }, { type: 'init', storedAutoBackup: true }), { simulate: false, autoBackup: true, optionsOpen: null });
-  // Quitter le mode debug décoche la simulation ; la sauvegarde ne bouge pas.
+  // Leaving debug mode unchecks simulation; backup is untouched.
   assert.deepEqual(nextFlashOptions({ simulate: true, autoBackup: true }, { type: 'debug', debug: false }), { simulate: false, autoBackup: true, optionsOpen: null });
   assert.deepEqual(nextFlashOptions({ simulate: false, autoBackup: false }, { type: 'debug', debug: false }), { simulate: false, autoBackup: false, optionsOpen: null });
-  // Entrer en mode debug ne coche rien.
+  // Entering debug mode checks nothing.
   assert.deepEqual(nextFlashOptions({ simulate: false, autoBackup: true }, { type: 'debug', debug: true }), { simulate: false, autoBackup: true, optionsOpen: null });
-  // Ouvrir la confirmation ne réinitialise rien ; « Options » s'ouvre si un téléchargement va partir.
+  // Opening the confirmation resets nothing; "Options" opens if a download is about to start.
   assert.deepEqual(nextFlashOptions({ simulate: false, autoBackup: true }, { type: 'open-dialog' }), { simulate: false, autoBackup: true, optionsOpen: true });
   assert.deepEqual(nextFlashOptions({ simulate: false, autoBackup: false }, { type: 'open-dialog' }), { simulate: false, autoBackup: false, optionsOpen: false });
 });

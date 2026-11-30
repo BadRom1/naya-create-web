@@ -1,4 +1,4 @@
-// 7. Liste blanche : ce qui passe et une batterie de trames refusées.
+// 7. Whitelist: what passes and a battery of refused frames.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -10,11 +10,11 @@ import { loadFixture } from './helpers/fixtures.js';
 import { setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const TIMEOUTS = fromHex('90 5f 01 00 e0 93 04 00 30 75 00 00');
-// Types des configs lus dans la liste des captures : 1 TOUCH, 2 TRACK, 3 TUNE, 0 vide.
+// Config types read from the captures' list: 1 TOUCH, 2 TRACK, 3 TUNE, 0 empty.
 const TYPES = new Map([[0, 0x80], [1, 0x00], [2, 0x01], [3, 0x02]]);
 const CTX = { writeEnabled: true, activityTimeouts: TIMEOUTS, moduleConfigTypes: TYPES };
 
@@ -31,7 +31,7 @@ const frame = (type, cmd, data = [], extra = {}) => ({
 
 const isBattery = (f) => f.type === 0xfe && f.cmd === 0x1006;
 
-test('toutes les trames H>K des captures passent la liste blanche, sauf GET KB BATTERY LEVEL (jamais émis)', () => {
+test('every H>K frame of the captures passes the whitelist, except GET KB BATTERY LEVEL (never sent)', () => {
   let n = 0;
   let battery = 0;
   for (const name of ['lecture', 'ecriture', 'retour']) {
@@ -46,12 +46,12 @@ test('toutes les trames H>K des captures passent la liste blanche, sauf GET KB B
       n++;
     }
   }
-  assert.ok(n > 150, `${n} trames autorisées`);
+  assert.ok(n > 150, `${n} frames allowed`);
   assert.ok(battery > 0);
   assert.ok(n + battery > 300);
 });
 
-test('écritures REMAP refusées sans writeEnabled', () => {
+test('REMAP writes refused without writeEnabled', () => {
   const w = frame(0x30, 0x1004, [2, 0x10, 0x07, 0x00]);
   assertAllowed(w, CTX);
   assert.throws(() => assertAllowed(w, { activityTimeouts: TIMEOUTS }), WhitelistError);
@@ -62,8 +62,8 @@ const REFUSED = [
   ['DST 0x51 (Right)', frame(0xfe, 0x1001, [], { dst: 0x51 })],
   ['DST 0x00', frame(0xfe, 0x1001, [], { dst: 0x00 })],
   ['SRC 0x50', frame(0xfe, 0x1001, [], { src: 0x50 })],
-  // Contenu contrôlé contre la liste lue (absente de CTX) : voir test/layer-effects.test.js.
-  ['WRITE LAYER LIST sans liste des couches lue', frame(0x30, 0x1002, [0, 0, 0, 0, 0])],
+  // Content checked against the read list (absent from CTX): see test/layer-effects.test.js.
+  ['WRITE LAYER LIST without a read layer list', frame(0x30, 0x1002, [0, 0, 0, 0, 0])],
   ['WRITE MODULE CONFIG LIST', frame(0x30, 0x100a, [0])],
   ['CLEAR ALL DATA', frame(0x30, 0x10ca, [0])],
   ['READ MACRO LIST', frame(0x30, 0x1005, [0])],
@@ -82,40 +82,40 @@ const REFUSED = [
   ['SYSTEM SET HOST OS', frame(0xfe, 0x1005, [1])],
   ['SYSTEM TOGGLE KEYSCAN MODE', frame(0xfe, 0x1008)],
   ['SYSTEM SET RELEASE MODE', frame(0xfe, 0x1007)],
-  ['écriture multi-paquet (ID 1)', frame(0x30, 0x1004, [2, 0x10, 0x07, 0x00], { id: 1 })],
-  ['écriture STATUS 01', frame(0x30, 0x1004, [2, 0x10, 0x07, 0x00], { status: 1 })],
-  ['écriture DATA vide', frame(0x30, 0x100e, [])],
-  ['écriture DATA de 243 octets', frame(0x30, 0x1004, new Uint8Array(243))],
-  ['SET ACTIVITY TIMEOUTS avec d’autres octets', frame(0xfe, 0x100a, fromHex('90 5f 01 00 e0 93 04 00 30 75 00 01'))],
-  ['SET ACTIVITY TIMEOUTS de 11 octets', frame(0xfe, 0x100a, TIMEOUTS.subarray(0, 11))],
-  ['GET FW VERSION avec DATA', frame(0xfe, 0x1002, [0])],
-  ['GET KB BATTERY LEVEL (jamais émis par la session)', frame(0xfe, 0x1006)],
-  ['MEDIA ID avec STATUS 01', frame(0xfe, 0x1001, [], { status: 1 })],
-  ['lecture REMAP sans index', frame(0x30, 0x1003, [])],
-  ['lecture REMAP avec 2 octets', frame(0x30, 0x1003, [0, 0])],
-  ['lecture REMAP STATUS 02', frame(0x30, 0x1003, [0], { status: 2 })],
-  ['lecture REMAP ID 1', frame(0x30, 0x1003, [0], { id: 1 })],
+  ['multi-packet write (ID 1)', frame(0x30, 0x1004, [2, 0x10, 0x07, 0x00], { id: 1 })],
+  ['write with STATUS 01', frame(0x30, 0x1004, [2, 0x10, 0x07, 0x00], { status: 1 })],
+  ['write with empty DATA', frame(0x30, 0x100e, [])],
+  ['write with 243-byte DATA', frame(0x30, 0x1004, new Uint8Array(243))],
+  ['SET ACTIVITY TIMEOUTS with other bytes', frame(0xfe, 0x100a, fromHex('90 5f 01 00 e0 93 04 00 30 75 00 01'))],
+  ['SET ACTIVITY TIMEOUTS with 11 bytes', frame(0xfe, 0x100a, TIMEOUTS.subarray(0, 11))],
+  ['GET FW VERSION with DATA', frame(0xfe, 0x1002, [0])],
+  ['GET KB BATTERY LEVEL (never sent by the session)', frame(0xfe, 0x1006)],
+  ['MEDIA ID with STATUS 01', frame(0xfe, 0x1001, [], { status: 1 })],
+  ['REMAP read without index', frame(0x30, 0x1003, [])],
+  ['REMAP read with 2 bytes', frame(0x30, 0x1003, [0, 0])],
+  ['REMAP read with STATUS 02', frame(0x30, 0x1003, [0], { status: 2 })],
+  ['REMAP read with ID 1', frame(0x30, 0x1003, [0], { id: 1 })],
   ['READ LAYER LIST index 01', frame(0x30, 0x1001, [1])],
-  ['DATA qui n’est pas un Uint8Array', { ...frame(0x30, 0x1003), data: [0] }],
+  ['DATA that is not a Uint8Array', { ...frame(0x30, 0x1003), data: [0] }],
 ];
 
 for (const [name, f] of REFUSED) {
-  test(`refusée : ${name}`, () => {
+  test(`refused: ${name}`, () => {
     assert.throws(() => assertAllowed(f, CTX), WhitelistError);
   });
 }
 
-test('SET ACTIVITY TIMEOUTS refusé tant qu’aucun délai n’a été lu', () => {
+test('SET ACTIVITY TIMEOUTS refused until timeouts have been read', () => {
   assert.throws(() => assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { writeEnabled: true }), fr(/aucun délai/));
   assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { writeEnabled: true, activityTimeouts: TIMEOUTS });
 });
 
-test('I4 : SET ACTIVITY TIMEOUTS exige writeEnabled', () => {
+test('I4: SET ACTIVITY TIMEOUTS requires writeEnabled', () => {
   assert.throws(() => assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { activityTimeouts: TIMEOUTS }), fr(/écriture non activée/));
   assert.throws(() => assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { writeEnabled: false, activityTimeouts: TIMEOUTS }), WhitelistError);
 });
 
-test('lectures et requêtes SYSTEM autorisées', () => {
+test('reads and SYSTEM requests allowed', () => {
   for (const hex of [
     'aa 00 50 00 fe 03 10 01 00 11 04',
     'aa 00 50 00 fe 03 10 02 00 12 04',
@@ -127,7 +127,7 @@ test('lectures et requêtes SYSTEM autorisées', () => {
   }
 });
 
-test('aucun repli texte ni API Node dans src/', () => {
+test('no text fallback and no Node API in src/', () => {
   const root = new URL('../src/', import.meta.url);
   const files = [];
   const walk = (dir) => {
@@ -142,7 +142,7 @@ test('aucun repli texte ni API Node dans src/', () => {
   for (const f of files) {
     const text = readFileSync(f, 'utf8');
     for (const banned of ['fwvchk', 'keyboard_mode', 'node:', 'Buffer', 'process.', 'require(']) {
-      assert.ok(!text.includes(banned), `${f.pathname} contient « ${banned} »`);
+      assert.ok(!text.includes(banned), `${f.pathname} contains "${banned}"`);
     }
   }
 });

@@ -1,5 +1,5 @@
-// Rendu en anglais des libellés, messages et vues de format, keycodes, layout,
-// change-summary et views : aucun texte français ne doit rester.
+// English rendering of the labels, messages and views of format, keycodes,
+// layout, change-summary and views: no French text may remain.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -36,9 +36,9 @@ import { readEpisodes } from './helpers/fixtures.js';
 
 installFakeDom();
 
-// Lettres accentuées, guillemets français et mots français courants de l'interface.
+// Accented letters, French quotes and common French words of the UI.
 const FRENCH = /[àâçéèêëîïôûùüÿœÀÂÇÉÈÊËÎÏÔÛÙÜŸŒ«»]|\b(Couche|couche|Touche|touche|Souris|souris|aucune?|Aucune?|lecture|Lecture|écriture|Maj|Pavé|moitié|rangée|pouce)\b/;
-const noFrench = (text, what) => assert.doesNotMatch(String(text), FRENCH, `${what} : ${text}`);
+const noFrench = (text, what) => assert.doesNotMatch(String(text), FRENCH, `${what}: ${text}`);
 const textOf = (nodes) => [nodes].flat(Infinity).filter(Boolean).map((n) => n.textContent).join(' | ');
 const attrsOf = (nodes) =>
   [nodes]
@@ -51,41 +51,41 @@ const attrsOf = (nodes) =>
 const original = readEpisodes('lecture')[0].profile;
 
 const SAMPLE_ACTIONS = [
-  encodeKey({ usage: 0x28 }), // Entrée
-  encodeKey({ usage: 0x2c }), // Espace
-  encodeKey({ usage: 0x4a }), // Début
-  encodeKey({ usage: 0x4c }), // Suppr
-  encodeKey({ usage: 0x39 }), // Verr. Maj
-  encodeKey({ usage: 0x46 }), // Impr. écran
-  encodeKey({ usage: 0x5f }), // Pavé 7
-  encodeKey({ usage: 0x58 }), // Pavé Entrée
+  encodeKey({ usage: 0x28 }), // Enter
+  encodeKey({ usage: 0x2c }), // Space
+  encodeKey({ usage: 0x4a }), // Home
+  encodeKey({ usage: 0x4c }), // Delete
+  encodeKey({ usage: 0x39 }), // Caps Lock
+  encodeKey({ usage: 0x46 }), // Print Screen
+  encodeKey({ usage: 0x5f }), // Num 7
+  encodeKey({ usage: 0x58 }), // Num Enter
   encodeKey({ usage: 0x87 }), // International 1
-  encodeKey({ usage: 0x82 }), // Verr. Maj (à bascule)
-  encodeKey({ usage: 0x0e, mods: 0x0b }), // Ctrl+Maj+Win+K
+  encodeKey({ usage: 0x82 }), // Locking Caps Lock
+  encodeKey({ usage: 0x0e, mods: 0x0b }), // Ctrl+Shift+Win+K
   encodeKey({ usage: 0xe5 }),
   encodeKey({ usage: 0xe4 }),
   encodeKey({ usage: 0xe7 }),
   encodeKey({ usage: 0xb4, page: 0x0c }),
   encodeKey({ usage: 0xe9, page: 0x0c }),
-  [0x01, 4, 0x04, 0, 0x07, 0x20], // Maj d.+A
-  [0x01, 4, 0, 0, 0, 0], // touche inconnue
+  [0x01, 4, 0x04, 0, 0x07, 0x20], // R Shift+A
+  [0x01, 4, 0, 0, 0, 0], // unknown key
   encodeMo(2),
   encodeTrans(),
   encodeNone(),
   encodeHoldTap({ layer: 1, tap: { usage: 0x28 } }),
-  [0x0f, 8, 3, 0, 0, 0, 1, 0, 0, 0], // clic gauche
+  [0x0f, 8, 3, 0, 0, 0, 1, 0, 0, 0], // left click
   [0x0f, 8, 8, 0, 0, 0, 1, 0, 0, 0], // zoom
-  [0x0f, 8, 4, 0, 0, 0, 1, 0, 0, 0], // molette
+  [0x0f, 8, 4, 0, 0, 0, 1, 0, 0, 0], // wheel
   [0x00, 8, 3, 0, 0, 0, 2, 0, 0, 0], // Bluetooth 2
-  [0x08, 4, 2, 0, 0, 0], // vers Bluetooth
-  [0x08, 4, 1, 0, 0, 0], // vers USB
-  [0x09, 8, 0x0d, 0, 0, 0, 0, 0, 0, 0], // effet Solid
-  [0x09, 8, 0x0f, 0, 0, 0, 0x64, 0x64, 0, 0], // couleur rouge
-  [0x09, 8, 0x07, 0, 0, 0, 0, 0, 0, 0], // LED plus fortes
-  [0x42, 0], // action inconnue
+  [0x08, 4, 2, 0, 0, 0], // to Bluetooth
+  [0x08, 4, 1, 0, 0, 0], // to USB
+  [0x09, 8, 0x0d, 0, 0, 0, 0, 0, 0, 0], // Solid effect
+  [0x09, 8, 0x0f, 0, 0, 0, 0x64, 0x64, 0, 0], // red colour
+  [0x09, 8, 0x07, 0, 0, 0, 0, 0, 0, 0], // LEDs brighter
+  [0x42, 0], // unknown action
 ];
 
-test('anglais : libellés courts et simples des actions', () => {
+test('English: short and plain action labels', () => {
   setLocale('en');
   try {
     for (const a of SAMPLE_ACTIONS) {
@@ -93,7 +93,7 @@ test('anglais : libellés courts et simples des actions', () => {
       const s = shortActionLabel(d);
       const p = plainActionLabel(d);
       noFrench(s.sub, 'shortActionLabel.sub');
-      // `main` du court reprend parfois `decoded.label` (protocole) : seul le libellé de touche est vérifié.
+      // The short `main` sometimes reuses `decoded.label` (protocol): only the key label is checked.
       if (d.type === 0x01) noFrench(s.main, 'shortActionLabel.main');
       noFrench(`${p.main} ${p.hold ?? ''} ${p.full}`, 'plainActionLabel');
     }
@@ -109,7 +109,7 @@ test('anglais : libellés courts et simples des actions', () => {
     assert.deepEqual(plainActionLabel(decodeAction(encodeMo(2))), { main: 'Layer 2', hold: null, full: 'Layer 2 while the key is held' });
     for (const k of Object.keys(CATEGORY_NAMES)) noFrench(CATEGORY_NAMES[k], 'CATEGORY_NAMES');
     assert.equal(CATEGORY_NAMES.layer, 'layer');
-    // Les fixtures : toutes les touches lues.
+    // The fixtures: every key read.
     for (const l of original.layers) {
       for (const r of l.records.filter((x) => x.kind === 'key')) {
         const p = plainActionLabel(decodeAction(actionOf(r)));
@@ -121,7 +121,7 @@ test('anglais : libellés courts et simples des actions', () => {
   }
 });
 
-test('anglais : « Trouver une touche », places, modules, journal', () => {
+test('English: find-a-key messages, places, modules, log', () => {
   setLocale('en');
   try {
     const msgs = [
@@ -149,7 +149,7 @@ test('anglais : « Trouver une touche », places, modules, journal', () => {
   }
 });
 
-test('anglais : liste des modifications et état de l’appareil', () => {
+test('English: change list and device state', () => {
   setLocale('en');
   try {
     let t = setKey(original, 0, 0x05, encodeNone());
@@ -158,7 +158,7 @@ test('anglais : liste des modifications et état de l’appareil', () => {
     const lines = changeSummary(compareProfiles(original, t), { reference: original, target: t, moduleName: () => 'Touch' });
     assert.equal(lines.length, 3);
     assert.equal(lines[2], 'Colors, layer 0: 3 LEDs');
-    // Lignes groupées : pluriels anglais.
+    // Grouped lines: English plurals.
     const diffs = [0, 1].map((i) => ({ area: 'moduleConfig', index: 2, record: i }));
     assert.deepEqual(changeSummary(diffs, { moduleName: () => 'Touch' }), ['Module Touch: 2 settings or gestures']);
     for (const l of lines) noFrench(l, 'changeSummary');
@@ -179,7 +179,7 @@ test('anglais : liste des modifications et état de l’appareil', () => {
   }
 });
 
-test('anglais : vues de l’appareil, du plan, de la simulation, du flash, des LED et d’une touche', () => {
+test('English: device, plan, simulation, flash, LED and key views', () => {
   setLocale('en');
   try {
     const stats = { framesReceived: 3, bytesDiscarded: 0, invalidFrames: 0, unexpectedFrames: 0, keyscanEvents: 1 };

@@ -1,15 +1,15 @@
 /**
  * @module ui/i18n-dom
  *
- * Application des traductions au HTML statique d'index.html :
- * - `data-i18n="clé"` : contenu de l'élément (texte riche limité, voir `richText`) ;
- * - `data-i18n-attr="attribut:clé;attribut:clé"` : attributs (`title`,
+ * Applies translations to the static HTML of index.html:
+ * - `data-i18n="key"`: element content (limited rich text, see `richText`);
+ * - `data-i18n-attr="attribute:key;attribute:key"`: attributes (`title`,
  *   `aria-label`, `placeholder`…).
- * Appelé au démarrage et à chaque changement de langue.
+ * Called at startup and on every locale change.
  *
- * `richText(text)` : texte du dictionnaire → nœuds ; seules les balises
- * `<code>`, `<strong>`, `<em>` et `<kbd>`, sans attribut, sont reconnues
- * (le reste est du texte), si bien qu'aucun HTML arbitraire n'est interprété.
+ * `richText(text)`: dictionary text → nodes; only the `<code>`, `<strong>`,
+ * `<em>` and `<kbd>` tags without attributes are recognised (everything else
+ * is text), so no arbitrary HTML is ever interpreted.
  */
 
 import { t } from '../i18n/index.js';
@@ -17,7 +17,6 @@ import { h } from './dom.js';
 
 const RICH = /<(code|strong|em|kbd)>([\s\S]*?)<\/\1>/g;
 
-/** Nœuds d'un texte à balises simples (`<code>`, `<strong>`, `<em>`, `<kbd>`). */
 export function richText(text) {
   const out = [];
   let last = 0;
@@ -30,7 +29,7 @@ export function richText(text) {
   return out;
 }
 
-/** Couples `[attribut, clé]` d'un `data-i18n-attr`. */
+/** `[attribute, key]` pairs of a `data-i18n-attr`. */
 export function parseI18nAttr(value) {
   return String(value ?? '')
     .split(';')
@@ -38,7 +37,6 @@ export function parseI18nAttr(value) {
     .filter(([attr, key]) => attr && key);
 }
 
-/** Traduit les éléments marqués sous `root`. */
 export function applyStaticTranslations(root = document) {
   for (const el of root.querySelectorAll('[data-i18n]')) el.replaceChildren(...richText(t(el.dataset.i18n)));
   for (const el of root.querySelectorAll('[data-i18n-attr]')) {

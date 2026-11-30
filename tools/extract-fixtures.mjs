@@ -1,53 +1,53 @@
 #!/usr/bin/env node
 /**
- * Extraction des fixtures de test à partir des captures strace de NayaFlow.
+ * Extracts the test fixtures from the NayaFlow strace captures.
  *
- * Lit une capture `strace -f -tt -xx -s 65536` ligne à ligne (en flux : les
- * captures font de 28 à 455 Mo), réassemble les trames de chaque descripteur
- * et de chaque sens (comme `scripts/decode-capture.py` du dépôt d'analyse :
- * appels `<unfinished …>` / `<… resumed>` appariés par pid, flux remis à zéro
- * à chaque `close`, horodatage de début pour un write et de reprise pour un
- * read), puis écrit dans `test/fixtures/<nom>.json` la suite chronologique
- * `{dir: "H>K"|"K>H", hex}` des trames complètes et valides du Left
- * (H>K : DST = 0x50 ; K>H : SRC = 0x50), limitées aux catégories REMAP (0x30)
- * et SYSTEM (0xFE). Le descripteur du Left change d'une session à l'autre :
- * il est reconnu par les adresses des trames, jamais par son numéro.
+ * Reads a `strace -f -tt -xx -s 65536` capture line by line (streaming: the
+ * captures are 28 to 455 MB), reassembles the frames of each file descriptor
+ * and each direction (like `scripts/decode-capture.py` in the analysis repo:
+ * `<unfinished …>` / `<… resumed>` calls paired by pid, stream reset on each
+ * `close`, start timestamp for a write and resume timestamp for a read), then
+ * writes to `test/fixtures/<name>.json` the chronological sequence
+ * `{dir: "H>K"|"K>H", hex}` of the complete, valid frames of the Left
+ * (H>K: DST = 0x50; K>H: SRC = 0x50), limited to the REMAP (0x30) and
+ * SYSTEM (0xFE) categories. The Left's descriptor changes from one session to
+ * the next: it is recognised by the frame addresses, never by its number.
  *
- * Anonymisation : dans les réponses READ LAYER LIST et READ MODULE CONFIG LIST,
- * chaque nom de 16 octets (UUID NayaFlow) est remplacé par l'UUID fictif
- * 00000000-0000-4000-8000-00000000000N (N = 1, 2, 3 pour les couches 0, 1, 2 ;
- * 4, 5, 6 pour les configs 1, 2, 3), et le CHK est recalculé. Les catégories
- * BLE, MODULES, SPIFLASH… sont écartées : aucune adresse BLE ni numéro de série
- * ne sort de la capture. Une vérification finale interrompt l'extraction si un
- * UUID d'origine, une catégorie ou une adresse inattendue subsiste.
+ * Anonymisation: in READ LAYER LIST and READ MODULE CONFIG LIST responses,
+ * each 16-byte name (NayaFlow UUID) is replaced by the fake UUID
+ * 00000000-0000-4000-8000-00000000000N (N = 1, 2, 3 for layers 0, 1, 2;
+ * 4, 5, 6 for configs 1, 2, 3), and CHK is recomputed. The BLE, MODULES,
+ * SPIFLASH… categories are dropped: no BLE address or serial number leaves the
+ * capture. A final check aborts the extraction if an original UUID, an
+ * unexpected category or an unexpected address remains.
  *
- * Captures `modules` (strace-modules.txt, 26/11/2026 : réglages des modules
- * Touch, Track et Tune modifiés dans NayaFlow) et `gestes` (strace-gestes.txt,
- * même jour : gestes des modules modifiés) et `gestes2` (strace-gestes2.txt,
- * même jour, 14:22-14:28 : valeurs combinées choisies dans NayaFlow) et `led`
- * (strace-led.txt, même jour, 15:13 : valeurs combinées LED) : seules les trames des configs
- * de modules sont gardées, dans les deux sens : READ MODULE CONFIG LIST
- * (0x1009), READ MODULE CONFIG DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C)
- * et leurs réponses. Capture `couleurs` (strace-couleurs.txt, même jour, 18:19 :
- * couleurs de 3 LED de la carte 2 modifiées dans NayaFlow, qui a aussi réécrit
- * les configs 2 et 3 depuis sa base) : mêmes trames, plus READ LED MAP DATA
- * (0x100D) et WRITE LED MAP DATA (0x100E) et leurs réponses. Capture `effets`
- * (strace-effets.txt, 30/11/2026, 09:27-09:31 : effet LED de la couche 2 passé
- * en Breathe, Spectrum, Swirl puis Solid dans NayaFlow) : seules les trames de
- * la liste des couches sont gardées, READ LAYER LIST (0x1001) et WRITE LAYER
- * LIST (0x1002) et leurs réponses ; les UUID des écritures sont remplacés comme
- * ceux des lectures. Les trames sont découpées par le parseur de trames, donc
- * par la longueur annoncée (LEN), jamais par ligne de capture.
+ * Captures `modules` (strace-modules.txt, 26/11/2026: settings of the Touch,
+ * Track and Tune modules changed in NayaFlow), `gestes` (strace-gestes.txt,
+ * same day: module gestures changed), `gestes2` (strace-gestes2.txt, same day,
+ * 14:22-14:28: combined values chosen in NayaFlow) and `led` (strace-led.txt,
+ * same day, 15:13: LED combined values): only module config frames are kept,
+ * in both directions: READ MODULE CONFIG LIST (0x1009), READ MODULE CONFIG
+ * DATA (0x100B), WRITE MODULE CONFIG DATA (0x100C) and their responses.
+ * Capture `couleurs` (strace-couleurs.txt, same day, 18:19: colours of 3 LEDs
+ * of map 2 changed in NayaFlow, which also rewrote configs 2 and 3 from its
+ * database): same frames, plus READ LED MAP DATA (0x100D) and WRITE LED MAP
+ * DATA (0x100E) and their responses. Capture `effets` (strace-effets.txt,
+ * 30/11/2026, 09:27-09:31: LED effect of layer 2 set to Breathe, Spectrum,
+ * Swirl then Solid in NayaFlow): only layer list frames are kept, READ LAYER
+ * LIST (0x1001) and WRITE LAYER LIST (0x1002) and their responses; the UUIDs
+ * of the writes are replaced like those of the reads. Frames are split by the
+ * frame parser, hence by the announced length (LEN), never by capture line.
  *
- * Relancer (depuis n'importe quel dossier) :
+ * Rerun (from any directory):
  *
- *   node /chemin/vers/naya-create-web/tools/extract-fixtures.mjs \
- *     "/chemin/vers/Naya flow/analysis" [lecture ecriture retour modules gestes gestes2 led couleurs effets]
+ *   node /path/to/naya-create-web/tools/extract-fixtures.mjs \
+ *     "/path/to/Naya flow/analysis" [lecture ecriture retour modules gestes gestes2 led couleurs effets]
  *
- * Sans nom, toutes les captures sont traitées : le dossier doit contenir
+ * Without a name, every capture is processed: the directory must contain
  * strace-lecture.txt, strace-ecriture.txt, strace-retour.txt,
- * strace-modules.txt, strace-gestes.txt, strace-gestes2.txt, strace-led.txt, strace-couleurs.txt et strace-effets.txt. Les JSON produits (quelques
- * dizaines de Ko) sont les seuls fichiers dérivés des captures à entrer dans le dépôt.
+ * strace-modules.txt, strace-gestes.txt, strace-gestes2.txt, strace-led.txt,
+ * strace-couleurs.txt and strace-effets.txt. The generated JSON files (a few
+ * dozen KB) are the only files derived from the captures that go into the repo.
  */
 
 import { createReadStream } from 'node:fs';
@@ -109,7 +109,7 @@ const RESUMED_RE = /^<\.\.\. (read|write|close) resumed>(.*)$/;
 const STR_RE = /"((?:[^"\\]|\\.)*)"/;
 const RESULT_RE = /\)\s*=\s*(-?\d+|\?)/;
 
-/** Décode une chaîne strace (\xNN, échappements C, octal). */
+/** Decodes a strace string (\xNN, C escapes, octal). */
 function unescape(s) {
   const out = [];
   const esc = { n: 10, t: 9, r: 13, v: 11, f: 12, a: 7, b: 8, '\\': 92, '"': 34, "'": 39 };
@@ -141,7 +141,7 @@ function unescape(s) {
   return Uint8Array.from(out);
 }
 
-/** Horodatage -tt → clé croissante (passage de minuit géré). */
+/** -tt timestamp → increasing key (handles midnight rollover). */
 function makeClock() {
   let day = 0;
   let last = null;
@@ -155,13 +155,13 @@ function makeClock() {
   };
 }
 
-/** Flux d'un descripteur dans un sens : parseur + horodatage de chaque octet. */
+/** Stream of one descriptor in one direction: parser + timestamp of each byte. */
 class Stream {
   constructor(fd, dir, sink) {
     this.fd = fd;
     this.dir = dir;
-    this.consumed = 0; // octets sortis du parseur (trames + jetés)
-    this.marks = []; // [offset de début, clé] de chaque morceau reçu
+    this.consumed = 0; // bytes out of the parser (frames + dropped)
+    this.marks = []; // [start offset, key] of each chunk received
     this.total = 0;
     this.framesBytes = 0;
     this.parser = new FrameParser({
@@ -179,7 +179,7 @@ class Stream {
       if (off <= offset) key = k;
       else break;
     }
-    // on oublie les morceaux entièrement consommés
+    // forget the fully consumed chunks
     while (this.marks.length > 1 && this.marks[1][0] <= offset) this.marks.shift();
     return key;
   }
@@ -230,7 +230,7 @@ async function extract(file, keep = () => true) {
       sc = p.sc;
       fd = p.fd;
       full = p.first + r[2];
-      if (sc === 'write') key = p.key; // un write est daté de son début
+      if (sc === 'write') key = p.key; // a write is timestamped at its start
     } else {
       const c = CALL_RE.exec(rest);
       if (!c) continue;
@@ -261,12 +261,12 @@ async function extract(file, keep = () => true) {
   }
   for (const id of [...streams.keys()]) closeStream(Number(id.split('/')[0]));
 
-  // Descripteurs du Left : ceux qui portent au moins une trame adressée au Left.
+  // Left descriptors: those carrying at least one frame addressed to/from the Left.
   const leftFds = new Set();
   for (const { fd, dir, frame } of collected) {
     if ((dir === 'H>K' && frame.dst === LEFT) || (dir === 'K>H' && frame.src === LEFT)) leftFds.add(fd);
   }
-  // Tri stable par horodatage du premier octet.
+  // Stable sort by timestamp of the first byte.
   const indexed = collected.map((f, i) => ({ ...f, i }));
   indexed.sort((a, b) => a.key - b.key || a.i - b.i);
   const kept = [];
@@ -285,10 +285,9 @@ async function extract(file, keep = () => true) {
 }
 
 /**
- * Remplace les UUID des listes : réponses READ LAYER LIST et READ MODULE CONFIG
- * LIST, et écritures WRITE LAYER LIST (même format d'entrées). Les listes
- * tiennent en un paquet dans les captures ; un découpage en plusieurs paquets
- * interrompt l'extraction.
+ * Replaces the list UUIDs: READ LAYER LIST and READ MODULE CONFIG LIST
+ * responses, and WRITE LAYER LIST writes (same entry format). The lists fit in
+ * one packet in the captures; a multi-packet list aborts the extraction.
  */
 function anonymize(kept, seenUuids) {
   return kept.map(({ dir, frame }) => {
@@ -332,16 +331,16 @@ function anonymize(kept, seenUuids) {
   });
 }
 
-/** Vérification finale : rien d'identifiant ni d'inattendu ne sort. */
+/** Final check: nothing identifying or unexpected gets out. */
 function postCheck(name, frames, seenUuids) {
   const all = frames.map((f) => toHex(f.raw, '')).join('|');
   const fakes = new Set([1, 2, 3, 4, 5, 6].map((n) => `000000000000400080000000000000${n.toString(16).padStart(2, '0')}`));
   for (const u of seenUuids) {
-    if (fakes.has(u)) continue; // capture déjà anonymisée
+    if (fakes.has(u)) continue; // capture already anonymised
     if (all.includes(u)) throw new Error(`${name} : un UUID d'origine subsiste`);
   }
   for (const f of frames) {
-    const fr = decodeFrame(f.raw); // lève si CHK ou EOT faux
+    const fr = decodeFrame(f.raw); // throws on a wrong CHK or EOT
     if (!KEPT_TYPES.has(fr.type)) throw new Error(`${name} : TYPE 0x${fr.type.toString(16)} inattendu`);
     for (const a of [fr.src, fr.dst]) if (a !== HOST && a !== LEFT) throw new Error(`${name} : adresse inattendue`);
   }

@@ -1,21 +1,21 @@
 /**
  * @module ui/action-editor
  *
- * Sélecteur d'action partagé par l'éditeur de touche (onglet Keymap) et par
- * l'éditeur de gestes des modules (onglet Modules) : type d'action, couche,
- * touche HID avec recherche, modificateurs gauches, bouton de souris. Les
- * types proposés viennent de `editor-model.js` (`kindsForLayer` pour une
- * touche, `GESTURE_KINDS` pour un geste) ; l'action est construite par
- * `buildAction`, ici seulement le formulaire.
+ * Action selector shared by the key editor (Keymap tab) and the module
+ * gesture editor (Modules tab): action kind, layer, HID key with search, left
+ * modifiers, mouse button. The offered kinds come from `editor-model.js`
+ * (`kindsForLayer` for a key, `GESTURE_KINDS` for a gesture); the action is
+ * built by `buildAction`, this is only the form.
  *
- * API publique : `actionEditorView(props) → HTMLFormElement` avec
+ * Public API: `actionEditorView(props) → HTMLFormElement | null` (null when
+ * `ed` is missing) with
  * `props = { ed, kinds, layerIndices, query, error, idPrefix, title, ariaLabel,
  * submitLabel, footnote, unsupportedText, notice, formId, onUpdate(patch), onPatch(patch),
- * onQuery(texte), onSubmit(), extra, debug }`. `debug` faux (mode normal) : libellés
- * sans jargon ni codes hexadécimaux ; vrai (défaut) : libellés techniques. `ed.kind` null : aucun type choisi
- * (action non représentable), le bouton d'application est désactivé ; `notice` :
- * message d'état (« aucun changement », par exemple). `onUpdate` modifie l'état et redessine ;
- * `onPatch` le modifie sans redessiner (choix dans une liste, cases).
+ * onQuery(text), onSubmit(), extra, debug }`. `debug` false (normal mode): labels
+ * without jargon or hex codes; true (default): technical labels. `ed.kind` null: no kind chosen
+ * (action not representable), the apply button is disabled; `notice`:
+ * status message (e.g. "no change"). `onUpdate` changes the state and re-renders;
+ * `onPatch` changes it without re-rendering (list choice, checkboxes).
  */
 
 import { PAGE } from '../protocol/hid.js';
@@ -25,10 +25,10 @@ import { plainUsageName } from './format.js';
 import { t } from '../i18n/index.js';
 import { withIcon } from './button-icons.js';
 
-// Libellés lus dans la langue courante (getters de `usageOptions()`).
+// Labels are read in the current locale (getters of `usageOptions()`).
 const USAGE_OPTIONS = usageOptions();
 
-/** Libellés du mode normal (le mode debug garde ceux de `editor-model.js`). */
+/** Normal-mode labels (debug mode keeps those of `editor-model.js`). */
 const PLAIN_KINDS = new Set(['combo', 'mo', 'holdtap']);
 const kindLabel = (k, debug) => (!debug && PLAIN_KINDS.has(k.kind) ? t(`editor.plainKinds.${k.kind}`) : k.label);
 const groupLabel = (o, debug) => (!debug && o.groupKey === 'consumer' ? t('editor.usageGroups.consumerPlain') : o.group);

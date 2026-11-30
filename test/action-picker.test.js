@@ -1,4 +1,4 @@
-// Sélecteur graphique d'action (vue Keymap) : modèle sans DOM.
+// Graphical action picker (Keymap view): DOM-free model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -30,7 +30,7 @@ import { readEpisodes } from './helpers/fixtures.js';
 import { setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
@@ -39,7 +39,7 @@ const ctx = (layer) => ({ layer, layerIndices: original.layerIndices });
 const catalog = pickerCatalog({ layerIndices: original.layerIndices });
 const tile = (id) => {
   const t = catalog.tiles.find((x) => x.id === id);
-  assert.ok(t, `tuile ${id} absente`);
+  assert.ok(t, `tile ${id} missing`);
   return t;
 };
 const usageTile = (page, usage) => catalog.tiles.find((t) => t.type === 'usage' && t.page === page && t.usage === usage);
@@ -47,7 +47,7 @@ const key = (usage) => usageTile(PAGE.KEYBOARD, usage);
 const hexOf = (p, layer = 0) => toHex(pickerAction(p, ctx(layer)));
 const start = (action, layer = 0) => pickerFromAction(action, ctx(layer));
 
-test('catalogue : onglets et groupes attendus', () => {
+test('catalog: expected tabs and groups', () => {
   assert.deepEqual(catalog.tabs.map((t) => t.label), ['Basique', 'Étendu', 'Couches', 'Raccourcis']);
   assert.deepEqual(PICKER_TABS.map((t) => t.key), ['basic', 'extended', 'layers', 'shortcuts']);
   const groups = (k) => catalog.tabs.find((t) => t.key === k).groups.map((g) => g.label);
@@ -61,19 +61,19 @@ test('catalogue : onglets et groupes attendus', () => {
   assert.equal(g('extended', 'function').length, 24);
   assert.ok(g('extended', 'media').every((t) => t.page === PAGE.CONSUMER));
   assert.ok(g('extended', 'keypad').some((t) => t.label === 'Pavé 7'));
-  // Libellés des tuiles : ceux du plateau ; identifiants uniques.
+  // Tile labels are the keymap ones; identifiers are unique.
   assert.equal(new Set(catalog.tiles.map((t) => t.id)).size, catalog.tiles.length);
 });
 
-test('catalogue : couvre tout ce que l’ancien sélecteur proposait', () => {
-  // Chaque usage de l'ancienne liste est une tuile, dans un seul groupe.
+test('catalog: covers everything the old picker offered', () => {
+  // Every usage of the old list is a tile, in a single group.
   const usageTiles = catalog.tiles.filter((t) => t.type === 'usage');
   const seen = usageTiles.map((t) => `${t.page}:${t.usage}`);
   assert.equal(new Set(seen).size, seen.length);
   assert.deepEqual(new Set(seen), new Set(usageOptions().map((o) => `${o.page}:${o.usage}`)));
-  // Une tuile par couche du profil.
+  // One tile per profile layer.
   assert.deepEqual(catalog.tabs.find((t) => t.key === 'layers').groups[0].tiles.map((t) => t.layer), [...original.layerIndices].sort((a, b) => a - b));
-  // Tous les types de l'ancien éditeur sont atteignables.
+  // Every kind of the old editor is reachable.
   const reached = new Set();
   const p0 = start(encodeNone(), 1);
   reached.add(pickerToEditorState(applyTile(p0, key(0x06), 'tap', ctx(1))).kind); // key
@@ -83,67 +83,66 @@ test('catalogue : couvre tout ce que l’ancien sélecteur proposait', () => {
   reached.add(pickerToEditorState(setSpecial(p0, 'trans', ctx(1))).kind);
   reached.add(pickerToEditorState(setSpecial(p0, 'none', ctx(1))).kind);
   assert.deepEqual(reached, new Set(EDITOR_KINDS.map((k) => k.kind)));
-  // Pastilles : exactement les modificateurs de l'ancien éditeur (gauches).
+  // Chips: exactly the old editor's (left-hand) modifiers.
   assert.deepEqual(EDITOR_MODIFIERS, ['LCTRL', 'LSHIFT', 'LALT', 'LGUI']);
 });
 
-test('recherche : nom simple, nom brut, mots-clés, sans casse ni accents', () => {
+test('search: plain name, raw name, keywords, case- and accent-insensitive', () => {
   const ids = (q) => searchTiles(catalog, q).map((t) => t.id);
   assert.deepEqual(searchTiles(catalog, ''), []);
   assert.deepEqual(searchTiles(catalog, '   '), []);
-  // « copier » : le raccourci et la touche HID COPY.
+  // "copier": the shortcut and the HID COPY key.
   assert.ok(ids('copier').includes('s-copy'));
   assert.ok(searchTiles(catalog, 'copier').some((t) => t.raw === 'COPY'));
-  // « volume » : volume de la page clavier et de la page média.
+  // "volume": volume from the keyboard page and from the media page.
   const vol = searchTiles(catalog, 'volume').map((t) => t.raw);
   for (const n of ['VOLUME_UP', 'VOLUME_DOWN', 'C_VOL_UP', 'C_VOL_DOWN', 'C_MUTE']) assert.ok(vol.includes(n), n);
-  // « pavé 7 », avec ou sans accent : la touche 7 du pavé, en premier.
+  // "pavé 7", with or without accent: keypad 7 comes first.
   assert.equal(searchTiles(catalog, 'pavé 7')[0].raw, 'KP_7');
   assert.equal(searchTiles(catalog, 'PAVE 7')[0].raw, 'KP_7');
-  // Nom brut HID, avec ou sans « _ ».
+  // Raw HID name, with or without "_".
   assert.ok(searchTiles(catalog, 'page_up').some((t) => t.raw === 'PAGE_UP'));
   assert.ok(searchTiles(catalog, 'page up').some((t) => t.raw === 'PAGE_UP'));
-  // Libellé exact d'abord ; code d'usage.
+  // Exact label first; usage code.
   assert.equal(searchTiles(catalog, 'esc')[0].raw, 'ESCAPE');
   assert.deepEqual(searchTiles(catalog, '0x29').map((t) => t.raw), ['ESCAPE']);
-  // Couches et raccourcis.
   assert.ok(ids('couche 2').includes('l-2'));
   assert.ok(ids('alt tab').includes('s-switch-window'));
   assert.deepEqual(searchTiles(catalog, 'zzzzz'), []);
 });
 
-test('transformations : touche, ajout et retrait de modificateurs', () => {
+test('transformations: key, adding and removing modifiers', () => {
   let p = start(encodeKey({ usage: 0x29 }));
   assert.equal(hexOf(p), toHex(encodeKey({ usage: 0x29 })));
   p = applyTile(p, key(0x06), 'tap', ctx(0)); // C
   assert.equal(hexOf(p), toHex(encodeKey({ usage: 0x06 })));
   p = toggleModifier(p, 'LCTRL'); // Ctrl+C
   assert.equal(hexOf(p), toHex(encodeKey({ usage: 0x06, mods: MODIFIER_BITS.LCTRL })));
-  p = toggleModifier(p, 'LSHIFT'); // Ctrl+Maj+C
+  p = toggleModifier(p, 'LSHIFT'); // Ctrl+Shift+C
   assert.equal(hexOf(p), toHex(encodeKey({ usage: 0x06, mods: MODIFIER_BITS.LCTRL | MODIFIER_BITS.LSHIFT })));
-  // Changer de touche garde les modificateurs.
-  p = applyTile(p, key(0x19), 'tap', ctx(0)); // Ctrl+Maj+V
+  // Changing the key keeps the modifiers.
+  p = applyTile(p, key(0x19), 'tap', ctx(0)); // Ctrl+Shift+V
   assert.equal(hexOf(p), toHex(encodeKey({ usage: 0x19, mods: 0x03 })));
   p = toggleModifier(toggleModifier(p, 'LCTRL'), 'LSHIFT'); // V
   assert.equal(hexOf(p), toHex(encodeKey({ usage: 0x19 })));
   assert.equal(pickerToEditorState(p).kind, 'key');
-  // Touche média : pas de modificateur (ils tombent, pastilles désactivées).
+  // Media key: no modifier (they are dropped, chips disabled).
   p = applyTile(toggleModifier(p, 'LALT'), usageTile(PAGE.CONSUMER, 0xe9), 'tap', ctx(0));
   assert.equal(hexOf(p), toHex(encodeKey({ usage: 0xe9, page: PAGE.CONSUMER })));
   assert.equal(modifierStatus(p, 'LCTRL').ok, false);
   assert.match(modifierStatus(p, 'LCTRL').reason, /média/);
   assert.throws(() => toggleModifier(p, 'LCTRL'), fr(/média/));
-  // Modificateur droit : jamais proposé en pastille.
+  // Right-hand modifier: never offered as a chip.
   assert.equal(modifierStatus(start(encodeKey({ usage: 4 })), 'RCTRL').ok, false);
 });
 
-test('transformations : couche momentanée, maintien = couche, ✕', () => {
-  // Tuile « Couche 2 » sur l'appui : MO(2).
+test('transformations: momentary layer, hold = layer, ✕', () => {
+  // "Layer 2" tile on the tap slot: MO(2).
   let p = applyTile(start(encodeKey({ usage: 0x04 })), tile('l-2'), 'tap', ctx(0));
   assert.equal(hexOf(p), toHex(encodeMo(2)));
   assert.equal(holdAvailable(p), false);
   assert.equal(modifierStatus(p, 'LCTRL').ok, false);
-  // Appui long : seulement une couche, une fois l'appui rempli par une touche.
+  // Hold: a layer only, once the tap slot holds a key.
   p = start(encodeKey({ usage: 0x28 }));
   assert.equal(holdAvailable(p), true);
   assert.equal(tileStatus(p, key(0x04), 'hold', ctx(0)).ok, false);
@@ -152,18 +151,18 @@ test('transformations : couche momentanée, maintien = couche, ✕', () => {
   p = applyTile(p, tile('l-2'), 'hold', ctx(0));
   assert.equal(hexOf(p), toHex(encodeHoldTap({ layer: 2, tap: { usage: 0x28 } })));
   assert.deepEqual(writableKeyActionProblems(pickerAction(p, ctx(0)), ctx(0)), []);
-  // Avec un appui long : pas de modificateur, pas de couche ni de raccourci en appui ; une touche reste possible.
+  // With a hold: no modifier, no layer or shortcut on tap; a key is still allowed.
   assert.equal(modifierStatus(p, 'LCTRL').ok, false);
   assert.equal(tileStatus(p, tile('l-1'), 'tap', ctx(0)).ok, false);
   assert.equal(tileStatus(p, tile('s-copy'), 'tap', ctx(0)).ok, false);
   assert.throws(() => applyTile(p, tile('s-copy'), 'tap', ctx(0)), fr(/appui long/));
-  p = applyTile(p, key(0x2c), 'tap', ctx(0)); // Espace, maintien couche 2
+  p = applyTile(p, key(0x2c), 'tap', ctx(0)); // Space, hold layer 2
   assert.equal(hexOf(p), toHex(encodeHoldTap({ layer: 2, tap: { usage: 0x2c } })));
-  // Appui avec modificateurs : appui long refusé.
+  // Tap with modifiers: hold rejected.
   const combo = toggleModifier(start(encodeKey({ usage: 0x06 })), 'LCTRL');
   assert.equal(tileStatus(combo, tile('l-2'), 'hold', ctx(0)).ok, false);
   assert.match(tileStatus(combo, tile('l-2'), 'hold', ctx(0)).reason, /retirez/);
-  // ✕ sur l'appui long : la touche redevient simple ; ✕ sur l'appui : aucune action.
+  // ✕ on the hold: back to a plain key; ✕ on the tap: no action.
   assert.equal(hexOf(clearSlot(p, 'hold')), toHex(encodeKey({ usage: 0x2c })));
   assert.equal(hexOf(clearSlot(p, 'tap')), toHex(encodeNone()));
   assert.equal(slotView(clearSlot(p, 'hold'), 'hold').empty, true);
@@ -171,7 +170,7 @@ test('transformations : couche momentanée, maintien = couche, ✕', () => {
   assert.equal(slotView(p, 'tap').label, 'Espace');
 });
 
-test('transformations : transparente (jamais en couche 0), aucune action', () => {
+test('transformations: transparent (never on layer 0), no action', () => {
   const p = start(encodeKey({ usage: 0x04 }), 1);
   assert.equal(specialStatus('trans', ctx(0)).ok, false);
   assert.match(specialStatus('trans', ctx(0)).reason, /couche 0/);
@@ -179,15 +178,15 @@ test('transformations : transparente (jamais en couche 0), aucune action', () =>
   assert.equal(hexOf(setSpecial(p, 'trans', ctx(1)), 1), toHex(encodeTrans()));
   assert.equal(hexOf(setSpecial(p, 'none', ctx(0))), toHex(encodeNone()));
   assert.equal(slotView(setSpecial(p, 'none', ctx(0)), 'tap').label, '—');
-  // Après « aucune action », une tuile remplit de nouveau l'appui.
+  // After "no action", a tile fills the tap slot again.
   assert.equal(hexOf(applyTile(setSpecial(p, 'none', ctx(0)), key(0x05), 'tap', ctx(0))), toHex(encodeKey({ usage: 0x05 })));
 });
 
-test('actions non représentables : rien de faux affiché, une tuile les remplace', () => {
+test('unrepresentable actions: nothing wrong displayed, a tile replaces them', () => {
   for (const action of [
-    [0x0f, 8, 3, 0, 0, 0, 2, 0, 0, 0], // bouton de souris
+    [0x0f, 8, 3, 0, 0, 0, 2, 0, 0, 0], // mouse button
     encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 250 }),
-    Uint8Array.from([0x01, 4, 0x04, 0, 0x07, MODIFIER_BITS.RCTRL]), // Ctrl droit (non confirmé)
+    Uint8Array.from([0x01, 4, 0x04, 0, 0x07, MODIFIER_BITS.RCTRL]), // right Ctrl (unconfirmed)
   ]) {
     const p = start(action);
     assert.equal(p.supported, false);
@@ -199,7 +198,7 @@ test('actions non représentables : rien de faux affiché, une tuile les remplac
   }
 });
 
-test('raccourcis : octets vérifiés par l’encodeur existant et la liste blanche', () => {
+test('shortcuts: bytes checked by the existing encoder and the whitelist', () => {
   const required = ['Copier', 'Coller', 'Couper', 'Annuler', 'Rétablir', 'Tout sélectionner', 'Enregistrer', 'Rechercher', 'Changer de fenêtre', 'Fermer l’onglet'];
   for (const name of required) assert.ok(SHORTCUTS.some((s) => s.label === name), name);
   const expected = {
@@ -221,24 +220,24 @@ test('raccourcis : octets vérifiés par l’encodeur existant et la liste blanc
     assert.equal(toHex(action), toHex(encodeKey({ usage: s.usage, mods: modsMaskOf(s.mods) })), s.key);
     if (expected[s.key]) assert.equal(toHex(action), expected[s.key], s.key);
     assert.deepEqual(writableKeyActionProblems(action, ctx(0)), [], s.key);
-    // Plan d'écriture accepté (liste blanche) pour une touche du profil.
+    // Write plan accepted (whitelist) for a profile key.
     const t2 = assignKeyPicker(original, original, 0, 0x10, p);
     const plan = diffToWritePlan(original, t2);
     assert.equal(plan.length, 1, s.key);
   }
-  // Un raccourci sur un appui long remplace tout (aucun appui long caché).
+  // A shortcut on a hold-tap replaces everything (no hidden hold).
   assert.equal(decodeAction(pickerAction(applyTile(start(encodeKey({ usage: 4 })), tile('s-copy'), 'tap', ctx(0)), ctx(0))).type, 0x01);
 });
 
-test('réaffecter la valeur lue donne un plan vide (toutes les touches de la fixture)', () => {
+test('reassigning the read value gives an empty plan (every fixture key)', () => {
   let checked = 0;
   for (const layer of original.layerIndices) {
     for (const rec of original.layer(layer).records.filter((r) => r.kind === 'key')) {
       const p = pickerFromAction(actionOf(rec), ctx(layer));
       if (!p.supported) continue;
-      // Même action que la cible : même objet.
+      // Same action as the target: same object.
       assert.equal(assignKeyPicker(original, original, layer, rec.index, p), original);
-      // Après une autre affectation, revenir à la valeur lue reprend l'enregistrement lu.
+      // After another assignment, going back to the read value reuses the read record.
       const other = p.tap.type === 'none' ? applyTile(p, key(0x06), 'tap', ctx(layer)) : setSpecial(p, 'none', ctx(layer));
       const changed = assignKeyPicker(original, original, layer, rec.index, other);
       const back = assignKeyPicker(original, changed, layer, rec.index, p);
@@ -248,21 +247,21 @@ test('réaffecter la valeur lue donne un plan vide (toutes les touches de la fix
       checked++;
     }
   }
-  assert.ok(checked > 100, `${checked} touches vérifiées`);
+  assert.ok(checked > 100, `${checked} keys checked`);
 });
 
-test('affectation : passe par setKey (liste blanche) et compte une modification', () => {
+test('assignment: goes through setKey (whitelist) and counts one change', () => {
   const p = toggleModifier(applyTile(start(encodeNone()), key(0x06), 'tap', ctx(0)), 'LCTRL');
   const t = assignKeyPicker(original, original, 0, 0x10, p);
   assert.notEqual(t, original);
   assert.equal(compareProfiles(original, t).length, 1);
   const viaSetKey = setKey(original, 0, 0x10, encodeKey({ usage: 0x06, mods: 1 }));
   assert.deepEqual(diffToWritePlan(original, t), diffToWritePlan(original, viaSetKey));
-  // Transparente en couche 0 : refusée par le modèle de l'éditeur.
+  // Transparent on layer 0: rejected by the editor model.
   assert.throws(() => assignKeyPicker(original, original, 0, 0x10, { supported: true, tap: { type: 'trans' }, mods: [], hold: null }), fr(/couche 0/));
-  // Couche inexistante.
+  // Nonexistent layer.
   assert.throws(() => applyTile(start(encodeNone()), { ...tile('l-1'), layer: 9 }, 'tap', ctx(0)), fr(/n’existe pas/));
-  // L'état du sélecteur et l'éditeur détaillé lisent la même action.
+  // The picker state and the detailed editor read the same action.
   const ed = editorStateFromAction(actionOf(t.layer(0).records.find((r) => r.index === 0x10)), ctx(0));
   assert.deepEqual([ed.kind, ed.usage, ed.mods], ['combo', 0x06, ['LCTRL']]);
 });

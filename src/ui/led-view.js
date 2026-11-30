@@ -1,40 +1,39 @@
 /**
  * @module ui/led-view
  *
- * Rendu de l'onglet « LED » : choix de la carte (une par couche), effet LED
- * de la couche (Solid, Breathe, Spectrum, Swirl : boutons-radio graphiques,
- * `effect-picker.js`), plateau des
- * touches coloré d'après la carte, sélecteur de couleur de la LED choisie, des
- * deux barres lumineuses, ligne « Tout le clavier » (une couleur pour toute la
- * carte ou pour toutes les cartes, remise de toute la carte à la valeur lue),
- * puis tableau brut. Le modèle
- * (`led-editor-model.js`) décide de tout ; ce module ne fait que le DOM.
+ * Rendering of the LED tab: map choice (one per layer), layer LED effect
+ * (Solid, Breathe, Spectrum, Swirl: graphical radio buttons,
+ * `effect-picker.js`), key board coloured from the map, colour pickers for
+ * the chosen LED and the two light bars, "Whole keyboard" row (one colour for
+ * the whole map or for all maps, reset of the whole map to the read value),
+ * then the raw table. The model (`led-editor-model.js`) decides everything;
+ * this module only builds the DOM.
  *
  * `ledScreenView({ reference, target, mapIndex, selected, editable, error,
- *   allColor, keyLabel, layerName, rawView, rawOpen, handlers, debug })` :
- * - `debug` faux (mode normal) : ni numéros de LED, ni octets, ni LED hors
- *   touches (liste « LED par numéro »), ni tableau brut ;
- * - `allColor` : couleur choisie dans la ligne « Tout le clavier » (`#rrggbb`) ;
- * - `keyLabel(index) → { main, description, full, icon? }` : libellé court de la touche de
- *   la couche affichée (vide en mode normal pour une touche transparente ou sans
- *   action), sa place sur le clavier, sa phrase complète (mode normal) et son
- *   icône (`{ id, layer }` de `action-icons.js`, montrée à la place du libellé) ;
- * - `layerName(index) → string` ;
- * - `handlers` : `onSelectMap(i)`, `onSelectLed(i | null, { fromBoard })`, `onColor(leds, hex)`,
- *   `onReset(leds)`, `onAllColorInput(hex)` (mémorise la couleur de la ligne
- *   « Tout le clavier », sans rien appliquer), `onColorWholeMap(hex)` (carte
- *   affichée), `onColorAllMaps(hex)`, `onEffect(value)` (effet de la couche
- *   affichée), `onEffectReset()`, `onRawToggle(open)`.
- * Identifiants stables (le focus est rendu après chaque rendu) : `led-map-N`,
+ *   allColor, keyLabel, layerName, rawView, rawOpen, handlers, debug })`:
+ * - `debug` false (normal mode): no LED numbers, no bytes, no non-key LEDs
+ *   ("LEDs by number" list), no raw table;
+ * - `allColor`: colour chosen in the "Whole keyboard" row (`#rrggbb`);
+ * - `keyLabel(index) → { main, description, full, icon? }`: short label of the
+ *   key on the displayed layer (empty in normal mode for a transparent key or
+ *   no action), its place on the keyboard, its full sentence (normal mode) and
+ *   its icon (`{ id, layer }` from `action-icons.js`, shown instead of the label);
+ * - `layerName(index) → string`;
+ * - `handlers`: `onSelectMap(i)`, `onSelectLed(i | null, { fromBoard })`, `onColor(leds, hex)`,
+ *   `onReset(leds)`, `onAllColorInput(hex)` (stores the "Whole keyboard"
+ *   colour without applying anything), `onColorWholeMap(hex)` (displayed
+ *   map), `onColorAllMaps(hex)`, `onEffect(value)` (effect of the displayed
+ *   layer), `onEffectReset()`, `onRawToggle(open)`.
+ * Stable ids (focus is restored after each render): `led-map-N`,
  * `led-key-N`, `led-pick`, `led-color-sel`, `led-reset-sel`, `led-bar-KEY`,
  * `led-bar-KEY-reset`, `led-all-color`, `led-all-apply`, `led-all-apply-maps`,
- * `led-all-reset`, `led-effect` (groupe radio de `effect-picker.js`, radios
+ * `led-all-reset`, `led-effect` (radio group from `effect-picker.js`, radios
  * `led-effect-N`), `led-effect-reset`.
  *
- * Plateau : chaque touche est dessinée par son contour (`KEY_LAYOUT[].path`),
- * seul à recevoir le pointeur (les boîtes englobantes de 0x07/0x24, 0x08/0x27,
- * 0x34/0x42 et 0x37/0x45 se chevauchent) ; un seul arrêt de tabulation
- * (touche choisie, ou la première), les flèches passent à la touche voisine.
+ * Board: each key is drawn by its outline (`KEY_LAYOUT[].path`), the only part
+ * that receives the pointer (the bounding boxes of 0x07/0x24, 0x08/0x27,
+ * 0x34/0x42 and 0x37/0x45 overlap); a single tab stop (chosen key, or the
+ * first one), arrows move to the neighbouring key.
  */
 
 import { t } from '../i18n/index.js';
@@ -49,14 +48,14 @@ import { allLedIndices, layerEffectModel, ledMapModel } from './led-editor-model
 const pct = (v, total) => `${((v / total) * 100).toFixed(3)}%`;
 const boxStyle = ({ x, y, w, h: ht }) => ({ left: pct(x, BOARD.width), top: pct(y, BOARD.height), width: pct(w, BOARD.width), height: pct(ht, BOARD.height) });
 
-// Couleurs de données LED, seules couleurs écrites en dur dans src/ui : elles
-// ne dépendent pas du thème (la touche a cette couleur, quel que soit le fond
-// de la page). test/theme.test.js refuse toute autre couleur littérale.
-/** Couleur proposée par défaut dans la ligne « Tout le clavier ». */
+// LED data colours, the only hard-coded colours in src/ui: they do not depend
+// on the theme (the key has this colour whatever the page background).
+// test/theme.test.js rejects any other literal colour.
+/** Default colour offered in the "Whole keyboard" row. */
 export const DEFAULT_LED_COLOR = '#ff0000';
-/** Valeur du sélecteur d'une barre lumineuse sans LED lue. */
+/** Picker value of a light bar with no LED read. */
 const LED_OFF = '#000000';
-/** Encres du libellé posé sur la couleur d'une LED. */
+/** Label inks drawn on top of an LED colour. */
 export const LED_INK_DARK = '#111111';
 export const LED_INK_LIGHT = '#ffffff';
 
@@ -64,7 +63,7 @@ const channel = (c) => {
   const s = c / 255;
   return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 };
-/** Luminance relative WCAG 2.x d'une couleur `#rrggbb`. */
+/** WCAG 2.x relative luminance of a `#rrggbb` colour. */
 function luminance(hex) {
   const n = parseInt(hex.slice(1), 16);
   return 0.2126 * channel((n >> 16) & 0xff) + 0.7152 * channel((n >> 8) & 0xff) + 0.0722 * channel(n & 0xff);
@@ -72,8 +71,8 @@ function luminance(hex) {
 const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
 /**
- * Encre du libellé sur une LED : celle des deux (presque noir ou blanc) qui
- * contraste le plus avec la couleur, au sens WCAG. Ne dépend pas du thème.
+ * Label ink on an LED: whichever of the two (near-black or white) has the
+ * highest WCAG contrast with the colour. Theme-independent.
  */
 export function ledInkFor(hex) {
   const l = luminance(hex);
@@ -88,7 +87,7 @@ function colorInput({ id, value, label, disabled, onChange }) {
       id,
       value,
       disabled,
-      // `change` (pas `input`) : la couleur s'applique une fois choisie, pas à chaque glissement.
+      // `change` (not `input`): the colour is applied once chosen, not on every drag step.
       onchange: (e) => onChange(e.target.value),
     }),
   ];
@@ -98,13 +97,13 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
   const model = ledMapModel({ reference, target, mapIndex });
   const rows = new Map([...model.keys, ...model.others].map((r) => [r.index, r]));
   let sel = selected !== null && selected !== undefined ? rows.get(selected) ?? null : null;
-  // Mode normal : seules les LED des touches se choisissent (sur le plateau).
+  // Normal mode: only key LEDs can be chosen (on the board).
   if (!debug && sel && sel.index > 0x49) sel = null;
   const describe = (index) => {
     if (index > 0x49) return t('led.describe.notKey', { led: hexIndex(index) });
     const k = keyLabel(index);
     if (debug) return t('led.describe.keyDebug', { led: hexIndex(index), main: k.main, description: k.description });
-    // Mode normal : une touche transparente ou sans action n'a pas de libellé (comme sur le plateau Keymap).
+    // Normal mode: a transparent or no-action key has no label (as on the Keymap board).
     return k.main ? t('led.describe.key', { main: k.main, description: k.description }) : t('led.describe.keyNoLabel', { description: k.description });
   };
 
@@ -306,7 +305,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         value: allColor,
         disabled: !editable,
         'aria-describedby': 'led-all-hint',
-        // Mémorisée seulement (pas de rendu) : elle s'applique par les boutons ci-dessous.
+        // Stored only (no render): it is applied by the buttons below.
         oninput: (e) => {
           const out = document.getElementById('led-all-hex');
           if (out) out.textContent = ` ${e.target.value}`;

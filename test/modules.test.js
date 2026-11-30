@@ -1,6 +1,6 @@
-// Réglages des modules (Touch, Track, Tune) : rejeu des trames réelles de
-// strace-modules.txt (fixture `modules`), refus, conversions crans ↔ angle,
-// liste blanche, faux clavier et modèle de l'interface.
+// Module settings (Touch, Track, Tune): replay of the real frames of
+// strace-modules.txt (fixture `modules`), refusals, ticks ↔ angle conversions,
+// whitelist, fake keyboard and UI model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -29,10 +29,10 @@ import { FAST_TIMING, LEFT_USB } from './helpers/replay-transport.js';
 import { errorMessage, setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
-const base = readEpisodes('lecture')[0].profile; // firmware 0.3.41.0, couches et LED de la capture de lecture
+const base = readEpisodes('lecture')[0].profile; // firmware 0.3.41.0, layers and LEDs from the read capture
 const eps = moduleEpisodes();
 const reads = eps.filter((e) => e.kind === 'read').map((r) => withModuleRead(base, r));
 const flashes = eps.filter((e) => e.kind === 'write');
@@ -46,7 +46,7 @@ function refuses(device, target, pattern) {
   );
 }
 
-/** Copie d'un profil dont un enregistrement de config est remplacé par `raw` (sans contrôle). */
+/** Copy of a profile with one config record replaced by `raw` (unchecked). */
 function withConfigRecord(profile, config, index, raw) {
   const s = profile.streams();
   return Profile.fromStreams({
@@ -59,7 +59,7 @@ function withConfigRecord(profile, config, index, raw) {
   });
 }
 
-/** Copie d'un profil dont la liste des configs donne d'autres types (3e octet des entrées). */
+/** Copy of a profile whose config list gives other types (3rd byte of the entries). */
 function withListTypes(profile, types) {
   const raw = profile.moduleConfigList.raw.slice();
   for (const e of profile.moduleConfigList.entries) {
@@ -69,9 +69,9 @@ function withListTypes(profile, types) {
   return Profile.fromStreams({ ...profile.streams(), moduleConfigList: raw });
 }
 
-// --- La capture -------------------------------------------------------------
+// --- The capture ------------------------------------------------------------
 
-test('fixture modules : 7 lectures, 6 flashs, 8 écritures accusées (même CMD, STATUS 00, DATA = [config])', () => {
+test('modules fixture: 7 reads, 6 flashes, 8 acknowledged writes (same CMD, STATUS 00, DATA = [config])', () => {
   assert.equal(reads.length, 7);
   assert.equal(flashes.length, 6);
   assert.deepEqual(flashes.map((f) => f.frames.length), [1, 1, 1, 1, 1, 3]);
@@ -81,30 +81,30 @@ test('fixture modules : 7 lectures, 6 flashs, 8 écritures accusées (même CMD,
     assert.equal(f.frame.status, 0);
     assert.equal(f.ack, toHex(encodeFrame({ src: 0x50, dst: 0x00, id: 0, type: 0x30, cmd: 0x100c, status: 0, data: Uint8Array.of(cfg) })));
   }
-  // Ordre des lectures et des écritures dans la capture : lecture, flash, lecture, …
+  // Order of reads and writes in the capture: read, flash, read, …
   assert.deepEqual(eps.map((e) => e.kind).join(' '), 'read write read write read write read write read write read write read');
 });
 
-test('liste des configs : type lu dans l’entrée (1 TOUCH, 2 TRACK, 3 TUNE, 0 vide), 40 enregistrements par config', () => {
+test('config list: type read from the entry (1 TOUCH, 2 TRACK, 3 TUNE, 0 empty), 40 records per config', () => {
   for (const p of reads) {
     assert.deepEqual([...moduleConfigTypes(p)], [[0, 0x80], [1, 0x00], [2, 0x01], [3, 0x02]]);
     for (const c of p.moduleConfigs) {
       assert.deepEqual(c.records.map((r) => r.index), Array.from({ length: 40 }, (_, i) => i));
     }
   }
-  // Réglages lus avant tout flash.
+  // Settings read before any flash.
   const settings = (p, cfg, n) => p.moduleConfig(cfg).records.slice(0, n).map((r) => r.value);
   assert.deepEqual(settings(reads[0], 1, 5), [1, 30, 20, 1, 0]);
   assert.deepEqual(settings(reads[0], 2, 5), [10, 10, 50, 1, 0]);
   assert.deepEqual(settings(reads[0], 3, 8), [10, 1, 50, 1, 0, 10, 100, 1]);
 });
 
-test('flashs 1 à 4 : diffToWritePlan(lecture avant, lecture après) reproduit les trames à l’octet près, checksum compris', () => {
+test('flashes 1 to 4: diffToWritePlan(read before, read after) reproduces the frames byte for byte, checksum included', () => {
   for (let i = 0; i < 4; i++) {
     const plan = diffToWritePlan(reads[i], reads[i + 1]);
     assert.deepEqual(frames(plan, reads[i]), flashes[i].frames.map((f) => f.hex), `flash ${i + 1}`);
   }
-  // Flash 2 : Touch, accélération du pointeur désactivée. CHK = XOR de CMD_HI à la fin de DATA.
+  // Flash 2: Touch, pointer acceleration disabled. CHK = XOR from CMD_HI to the end of DATA.
   const body = [0x10, 0x0c, 0x00, 0x01, 0x03, 0x01, 0x01, 0x00];
   const chk = body.reduce((a, b) => a ^ b, 0);
   assert.equal(chk, 0x1e);
@@ -113,8 +113,8 @@ test('flashs 1 à 4 : diffToWritePlan(lecture avant, lecture après) reproduit l
   assert.deepEqual(frames(diffToWritePlan(reads[1], reads[2]), reads[1]), [expected]);
 });
 
-test('flashs 5 et 6 : reproduits à l’octet près, geste Tune 0x08 compris (configs 1, 2 puis 3)', () => {
-  // Flash 5 : 07 01 01 00 (crans désactivés) et 08 01 04 68 00 07 00 (geste TAP_1 → F13).
+test('flashes 5 and 6: reproduced byte for byte, Tune gesture 0x08 included (configs 1, 2 then 3)', () => {
+  // Flash 5: 07 01 01 00 (ticks disabled) and 08 01 04 68 00 07 00 (gesture TAP_1 → F13).
   assert.equal(flashes[4].frames[0].hex, 'aa 00 50 00 30 0f 10 0c 00 03 07 01 01 00 08 01 04 68 00 07 00 7a 04');
   assert.deepEqual(frames(diffToWritePlan(reads[4], reads[5]), reads[4]), flashes[4].frames.map((f) => f.hex));
   const plan6 = diffToWritePlan(reads[5], reads[6]);
@@ -122,24 +122,24 @@ test('flashs 5 et 6 : reproduits à l’octet près, geste Tune 0x08 compris (co
   assert.deepEqual(frames(plan6, reads[5]), flashes[5].frames.map((f) => f.hex));
 });
 
-test('les octets écrits sont ceux de la table : crans 100 → 3, 25 → 14, 36 → 10 ; toggles 1/0', () => {
+test('written bytes come from the table: ticks 100 → 3, 25 → 14, 36 → 10; toggles 1/0', () => {
   assert.equal(encodeSetting(MODULE_TYPE.TUNE, 0x05, 100), 3); // flash 4
   assert.equal(encodeSetting(MODULE_TYPE.TUNE, 0x05, 25), 14); // flash 6
-  assert.equal(encodeSetting(MODULE_TYPE.TUNE, 0x05, 36), 10); // base NayaFlow → clavier
+  assert.equal(encodeSetting(MODULE_TYPE.TUNE, 0x05, 36), 10); // NayaFlow database → keyboard
   assert.equal(reads[4].moduleConfig(3).records[5].value, 3);
   assert.equal(reads[6].moduleConfig(3).records[5].value, 14);
-  // Rejouer les valeurs de l'interface donne les mêmes plans que la capture (flash 4 : Tune).
+  // Replaying the UI values gives the same plans as the capture (flash 4: Tune).
   let t = reads[3];
   for (const [i, v] of [[0x00, 41], [0x01, 19], [0x02, 47], [0x03, 0], [0x05, 100], [0x06, 61]]) t = applySetting(reads[3], t, 3, i, v);
   assert.deepEqual(frames(diffToWritePlan(reads[3], t), reads[3]), flashes[3].frames.map((f) => f.hex));
 });
 
-// --- Conversions crans ↔ angle ------------------------------------------------
+// --- Ticks ↔ angle conversions ------------------------------------------------
 
-test('crans ↔ angle : troncature à l’écriture, plancher à l’affichage', () => {
+test('ticks ↔ angle: truncation on write, floor on display', () => {
   assert.deepEqual([100, 25, 36, 72, 170, 5, 7].map(ticksToAngle), [3, 14, 10, 5, 2, 72, 51]);
   assert.deepEqual([10, 14, 3, 72, 3].map(angleToTicks), [36, 25, 120, 5, 120]);
-  // Affichage borné aux limites du curseur (5-170) : l'angle 2 (170 crans) donnerait 180.
+  // Display clamped to the slider limits (5-170): angle 2 (170 ticks) would give 180.
   assert.equal(angleToTicks(2), 170);
   assert.equal(ticksToAngle(angleToTicks(2)), 2);
   assert.equal(angleToTicks(1), 170);
@@ -147,7 +147,7 @@ test('crans ↔ angle : troncature à l’écriture, plancher à l’affichage',
   for (const a of TICK_ANGLES) {
     const t = angleToTicks(a);
     assert.ok(t >= 5 && t <= 170, `angle ${a}`);
-    assert.equal(ticksToAngle(t), a, `angle ${a} → ${t} crans → même angle`);
+    assert.equal(ticksToAngle(t), a, `angle ${a} → ${t} ticks → same angle`);
   }
   assert.equal(angleToTicks(0), null);
   assert.equal(decodeSetting(MODULE_TYPE.TUNE, 0x05, 10), 36);
@@ -156,23 +156,23 @@ test('crans ↔ angle : troncature à l’écriture, plancher à l’affichage',
   for (const a of TICK_ANGLES) assert.ok(a < 0x80);
 });
 
-test('crans qui ne changent pas l’angle : aucune écriture', () => {
-  const dev = reads[4]; // après le flash 4, Tune : angle 3 (100 crans)
+test('ticks that do not change the angle: no write', () => {
+  const dev = reads[4]; // after flash 4, Tune: angle 3 (100 ticks)
   for (const ticks of [100, 101, 110, 120]) {
     assert.equal(ticksToAngle(ticks), 3);
-    assert.deepEqual(diffToWritePlan(dev, applySetting(dev, dev, 3, 0x05, ticks)), [], `${ticks} crans`);
+    assert.deepEqual(diffToWritePlan(dev, applySetting(dev, dev, 3, 0x05, ticks)), [], `${ticks} ticks`);
   }
   assert.equal(diffToWritePlan(dev, applySetting(dev, dev, 3, 0x05, 90)).length, 1); // angle 4
 });
 
-// --- Refus ---------------------------------------------------------------------
+// --- Refusals ------------------------------------------------------------------
 
-test('refus : hors bornes, non entier, octet ≥ 0x80, angle inatteignable', () => {
+test('refusal: out of range, non-integer, byte ≥ 0x80, unreachable angle', () => {
   const p = reads[0];
   assert.throws(() => setModuleSetting(p, 1, 0x00, 0), fr(/hors des bornes 1-100/));
   assert.throws(() => setModuleSetting(p, 1, 0x01, 101), fr(/hors des bornes 1-100/));
   assert.throws(() => setModuleSetting(p, 3, 0x06, 101), fr(/hors des bornes 0-100/));
-  assert.equal(diffToWritePlan(p, setModuleSetting(p, 3, 0x06, 0)).length, 1); // force des crans : 0 permis
+  assert.equal(diffToWritePlan(p, setModuleSetting(p, 3, 0x06, 0)).length, 1); // tick strength: 0 allowed
   assert.throws(() => setModuleSetting(p, 1, 0x03, 2), fr(/hors des bornes 0-1/));
   assert.throws(() => setModuleSetting(p, 1, 0x00, 1.5), fr(/octet 1.5 invalide/));
   assert.throws(() => setModuleSetting(p, 1, 0x00, 0x90), fr(/≥ 0x80/));
@@ -181,13 +181,13 @@ test('refus : hors bornes, non entier, octet ≥ 0x80, angle inatteignable', () 
   assert.throws(() => encodeSetting(MODULE_TYPE.TUNE, 0x05, 171), fr(/hors des bornes/));
   assert.throws(() => encodeSetting(MODULE_TYPE.TOUCH, 0x00, 2.5), fr(/non entière/));
   assert.throws(() => applySetting(p, p, 1, 0x00, Number.NaN), fr(/non entière/));
-  // Mêmes refus au plan quand la cible est fabriquée sans passer par l'édition.
+  // Same refusals at plan time when the target is built without going through editing.
   refuses(p, withConfigRecord(p, 1, 0x00, Uint8Array.of(0x00, 1, 1, 0)), /config 1, enregistrement 0x00 \(Vitesse du pointeur\) : 0 hors des bornes/);
   refuses(p, withConfigRecord(p, 3, 0x05, Uint8Array.of(0x05, 1, 1, 61)), /angle 61°/);
   refuses(p, withConfigRecord(p, 1, 0x01, Uint8Array.of(0x01, 1, 1, 0xc8)), /≥ 0x80/);
 });
 
-test('refus : MODE (0x04), emplacements de gestes, config 0', () => {
+test('refusal: MODE (0x04), gesture slots, config 0', () => {
   const p = reads[0];
   for (const cfg of [1, 2, 3]) {
     assert.throws(() => setModuleSetting(p, cfg, 0x04, 0), fr(/MODE \(0x04\) n'est jamais écrit/));
@@ -200,9 +200,9 @@ test('refus : MODE (0x04), emplacements de gestes, config 0', () => {
   assert.throws(() => setModuleSetting(p, 0, 0x00, 5), fr(/config 0 n'est jamais écrite/));
 });
 
-test('refus : le type vient de la liste, jamais de l’index de la config', () => {
-  // Profil fabriqué : la config 1 porte les données du Tune et la liste la dit TUNE ;
-  // la config 3 porte celles du Touch et la liste la dit TOUCH.
+test('refusal: the type comes from the list, never from the config index', () => {
+  // Crafted profile: config 1 carries the Tune data and the list says TUNE;
+  // config 3 carries the Touch data and the list says TOUCH.
   const s = reads[0].streams();
   const stream = (i) => s.moduleConfigs.find((c) => c.index === i).stream;
   const swapped = withListTypes(
@@ -213,33 +213,33 @@ test('refus : le type vient de la liste, jamais de l’index de la config', () =
     { 1: MODULE_TYPE.TUNE, 3: MODULE_TYPE.TOUCH },
   );
   assert.deepEqual([...moduleConfigTypes(swapped)], [[0, 0x80], [1, 0x02], [2, 0x01], [3, 0x00]]);
-  // 0x05 (crans) est un réglage de la config 1, désormais Tune…
+  // 0x05 (ticks) is a setting of config 1, now a Tune…
   const plan = diffToWritePlan(swapped, applySetting(swapped, swapped, 1, 0x05, 25));
   assert.deepEqual(frames(plan, swapped), [toHex(encodeFrame({ src: 0, dst: 0x50, id: 0, type: 0x30, cmd: 0x100c, status: 0, data: Uint8Array.of(1, 5, 1, 1, 14) }))]);
-  // … et un emplacement de geste de la config 3, désormais Touch.
+  // … and a gesture slot of config 3, now a Touch.
   refuses(swapped, withConfigRecord(swapped, 3, 0x05, Uint8Array.of(0x05, 1, 1, 10)), /config 3, enregistrement 0x05 \(TAP_1\) : en lecture seule/);
   assert.throws(() => setModuleSetting(swapped, 3, 0x06, 10), fr(/emplacement de geste d'un module Touch/));
-  // La liste blanche suit les mêmes types.
+  // The whitelist follows the same types.
   assert.throws(() => planToFrames(plan, { moduleConfigTypes: TYPES }), fr(/config 1, enregistrement 0x05 \(TAP_1\) : en lecture seule/));
-  // Type inconnu dans la liste : rien n'est écrit.
+  // Unknown type in the list: nothing is written.
   const odd = withListTypes(reads[0], { 2: 0x05 });
   assert.throws(() => setModuleSetting(odd, 2, 0x00, 5), fr(/type 0x05 sans réglage connu/));
   refuses(odd, withConfigRecord(odd, 2, 0x00, Uint8Array.of(0x00, 1, 1, 5)), /type 0x05 sans réglage connu/);
 });
 
-test('refus : un enregistrement existant qui n’est pas 01 01', () => {
-  // Réglage 0x01 de la config 1 lu sous une autre forme (TYPE 01 LEN 2, fabriqué).
+test('refusal: an existing record that is not 01 01', () => {
+  // Setting 0x01 of config 1 read in another form (TYPE 01 LEN 2, crafted).
   const odd = withConfigRecord(reads[0], 1, 0x01, Uint8Array.of(0x01, 0x01, 0x02, 0x1e, 0x00));
   assert.throws(() => setModuleSetting(odd, 1, 0x01, 40), fr(/un réglage doit être \[index\] 01 01 \[valeur\]/));
   refuses(odd, withConfigRecord(odd, 1, 0x01, Uint8Array.of(0x01, 1, 1, 40)), /seuls les réglages \(\[index\] 01 01 \[valeur\]\) sont inscriptibles/);
 });
 
-// --- Liste blanche ---------------------------------------------------------------
+// --- Whitelist ------------------------------------------------------------------
 
 const writeFrame = (data) => ({ src: 0x00, dst: 0x50, id: 0, type: 0x30, cmd: 0x100c, status: 0, data: Uint8Array.from(data) });
 const CTX = { writeEnabled: true, moduleConfigTypes: TYPES };
 
-test('liste blanche : toutes les trames H>K des captures modules et gestes passent', () => {
+test('whitelist: every H>K frame of the modules and gestes captures passes', () => {
   let n = 0;
   for (const name of ['modules', 'gestes']) {
     for (const f of loadFixture(name)) {
@@ -251,7 +251,7 @@ test('liste blanche : toutes les trames H>K des captures modules et gestes passe
   assert.equal(n, 7 + 28 + 8 + (5 + 20 + 7));
 });
 
-test('liste blanche : contenu de WRITE MODULE CONFIG DATA', () => {
+test('whitelist: WRITE MODULE CONFIG DATA content', () => {
   assertAllowed(writeFrame([1, 0x03, 1, 1, 0x00]), CTX);
   assertAllowed(writeFrame([3, 0x05, 1, 1, 14, 0x07, 1, 1, 1]), CTX);
   const deny = (data, pattern, ctx = CTX) => assert.throws(() => assertAllowed(writeFrame(data), ctx), (e) => e instanceof WhitelistError && pattern.test(errorMessage(e, 'fr')));
@@ -275,9 +275,9 @@ test('liste blanche : contenu de WRITE MODULE CONFIG DATA', () => {
   deny([1, 0x00, 1, 1, 5], /écriture non activée/, { moduleConfigTypes: TYPES });
 });
 
-// --- Faux clavier : flash de bout en bout ----------------------------------------
+// --- Fake keyboard: end-to-end flash ---------------------------------------------
 
-test('faux clavier : flash des trois modules (configs 1, 2 puis 3), relecture identique', async () => {
+test('fake keyboard: flash of the three modules (configs 1, 2 then 3), identical readback', async () => {
   const fake = new FakeKeyboard({ profile: reads[0], seed: 5 });
   const session = new Session(fake, { usbInfo: LEFT_USB, timing: FAST_TIMING });
   await session.detect();
@@ -302,7 +302,7 @@ test('faux clavier : flash des trois modules (configs 1, 2 puis 3), relecture id
   await session.close();
 });
 
-test('faux clavier : écriture de config refusée au-delà de l’index 0x27', async () => {
+test('fake keyboard: config write refused beyond index 0x27', async () => {
   const fake = new FakeKeyboard({ profile: reads[0] });
   const replies = [];
   fake.setOnData((c) => replies.push(...c));
@@ -312,9 +312,9 @@ test('faux clavier : écriture de config refusée au-delà de l’index 0x27', a
   assert.equal(fake.currentProfile().moduleConfig(1).records.length, 40);
 });
 
-// --- Table et noms ---------------------------------------------------------------
+// --- Table and names --------------------------------------------------------------
 
-test('table des réglages : ordre NayaFlow, bornes et défauts de l’interface, MODE en lecture seule', () => {
+test('settings table: NayaFlow order, UI bounds and defaults, MODE read-only', () => {
   const summary = (t) => settingDefs(t).map((d) => `${d.index}:${d.control}:${d.min}-${d.max}:${d.defaultValue}`);
   assert.deepEqual(summary(MODULE_TYPE.TOUCH), ['1:slider:1-100:50', '0:slider:1-100:10', '2:slider:1-100:50', '3:toggle:0-1:1', '4:readonly:null-null:null']);
   assert.deepEqual(summary(MODULE_TYPE.TRACK), ['1:slider:1-100:10', '0:slider:1-100:10', '2:slider:1-100:50', '3:toggle:0-1:1', '4:readonly:null-null:null']);
@@ -332,13 +332,13 @@ test('table des réglages : ordre NayaFlow, bornes et défauts de l’interface,
   assert.deepEqual(settingWriteProblems({ configIndex: 1, typeByte: 0, index: 0x01, value: 50 }), []);
 });
 
-test('noms des emplacements de gestes, par type', () => {
+test('gesture slot names, by type', () => {
   assert.equal(gestureSlotName(MODULE_TYPE.TOUCH, 0x05), 'TAP_1');
   assert.equal(gestureSlotName(MODULE_TYPE.TOUCH, 0x1e), 'RIGHT_4');
   assert.equal(gestureSlotName(MODULE_TYPE.TOUCH, 0x1f), null);
   assert.equal(gestureSlotName(MODULE_TYPE.TRACK, 0x05), 'UP');
   assert.equal(gestureSlotName(MODULE_TYPE.TRACK, 0x0e), 'BUTTON_4');
-  assert.equal(gestureSlotName(MODULE_TYPE.TRACK, 0x10), null); // Track 0x10-0x13 : sans nom
+  assert.equal(gestureSlotName(MODULE_TYPE.TRACK, 0x10), null); // Track 0x10-0x13: unnamed
   assert.equal(gestureSlotName(MODULE_TYPE.TUNE, 0x08), 'TAP_1');
   assert.equal(gestureSlotName(MODULE_TYPE.TUNE, 0x14), 'PINCH_IN_2');
   assert.equal(gestureSlotName(MODULE_TYPE.TUNE, 0x23), 'COUNTER_CLOCKWISE_ROTATE');
@@ -347,17 +347,17 @@ test('noms des emplacements de gestes, par type', () => {
   assert.equal(moduleRecordName(MODULE_TYPE.TOUCH, 0x05), 'TAP_1');
 });
 
-// --- Modèle de l'interface ---------------------------------------------------------
+// --- UI model ---------------------------------------------------------------------
 
-test('interface : liste des configs Touch, Track, Tune puis vide ; config par défaut = Touch', () => {
+test('UI: config list Touch, Track, Tune then empty; default config = Touch', () => {
   const entries = moduleConfigEntries(reads[0]);
   assert.deepEqual(entries.map((e) => e.label), ['Touch — config 1', 'Track — config 2', 'Tune — config 3', 'Config 0 — vide']);
   assert.equal(defaultModuleConfig(reads[0]), 1);
-  // Types fabriqués : l'ordre suit le type, pas l'index.
+  // Crafted types: the order follows the type, not the index.
   assert.deepEqual(moduleConfigEntries(withListTypes(reads[0], { 1: 2, 3: 0 })).map((e) => e.index), [3, 2, 1, 0]);
 });
 
-test('interface : lignes de réglages (valeur, lue, modifiée, angle), Reset = valeur lue', () => {
+test('UI: setting rows (value, read, modified, angle), Reset = read value', () => {
   const ref = reads[0];
   let target = applySetting(ref, ref, 3, 0x05, 100);
   target = applySetting(ref, target, 3, 0x07, 0);
@@ -366,7 +366,7 @@ test('interface : lignes de réglages (valeur, lue, modifiée, angle), Reset = v
   assert.deepEqual(rows.map((r) => r.index), [1, 0, 2, 3, 5, 6, 7, 4]);
   const ticks = byIndex.get(5);
   assert.deepEqual([ticks.value, ticks.angle, ticks.readValue, ticks.readAngle, ticks.modified], [100, 3, 36, 10, true]);
-  // Sans le nombre choisi (ou s'il ne correspond plus à l'angle) : affichage depuis l'angle.
+  // Without the chosen number (or if it no longer matches the angle): displayed from the angle.
   assert.equal(settingRows({ reference: ref, target, configIndex: 3 }).find((r) => r.index === 5).value, 120);
   assert.equal(settingRows({ reference: ref, target, configIndex: 3, chosenTicks: 90 }).find((r) => r.index === 5).value, 120);
   assert.deepEqual([byIndex.get(7).byte, byIndex.get(7).readByte, byIndex.get(7).modified], [0, 1, true]);
@@ -374,23 +374,23 @@ test('interface : lignes de réglages (valeur, lue, modifiée, angle), Reset = v
   assert.equal(byIndex.get(4).editable, false);
   assert.equal(byIndex.get(1).modified, false);
 
-  // Reset : recopie la lecture, même hors des bornes de NayaFlow.
+  // Reset: copies the read back, even outside the NayaFlow bounds.
   const reset = resetRecord(ref, target, 3, 0x05);
   assert.equal(reset.moduleConfig(3).records[5].value, 10);
   assert.deepEqual(diffToWritePlan(ref, resetRecord(ref, reset, 3, 0x07)), []);
-  const weird = withConfigRecord(ref, 1, 0x00, Uint8Array.of(0x00, 1, 1, 0)); // 0 : hors bornes 1-100
+  const weird = withConfigRecord(ref, 1, 0x00, Uint8Array.of(0x00, 1, 1, 0)); // 0: outside 1-100
   const row = settingRows({ reference: weird, target: weird, configIndex: 1 }).find((r) => r.index === 0);
   assert.match(row.warning, /hors des bornes 1-100/);
   const moved = applySetting(weird, weird, 1, 0x00, 40);
   assert.deepEqual(diffToWritePlan(weird, resetRecord(weird, moved, 1, 0x00)), []);
 });
 
-test('interface : gestes regroupés comme NayaFlow, emplacements masqués à part', () => {
+test('UI: gestures grouped like NayaFlow, hidden slots apart', () => {
   const tune = gestureModel({ reference: reads[0], target: reads[0], configIndex: 3 });
   assert.deepEqual(tune.groups.map((g) => g.label), ['Molette', '1 doigt', '2 doigts', '3 doigts']);
   const tap1 = tune.groups[1].gestures.find((g) => g.key === 'tap:tune:1_finger').halves[0];
   assert.deepEqual([tap1.slot, tap1.name, tap1.action, tap1.editable], [0x08, 'TAP_1', 'LCTRL+SPACE', true]);
-  // Emplacements masqués : relâchements, 4 doigts, emplacements vides (jamais pris pour du bluetooth).
+  // Hidden slots: releases, 4 fingers, empty slots (never mistaken for bluetooth).
   assert.ok(tune.hidden.includes(0x09) && tune.hidden.includes(0x1c) && tune.hidden.includes(0x24));
   const shown = tune.groups.flatMap((g) => g.gestures.flatMap((x) => x.halves.map((y) => y.action)));
   assert.ok(!shown.some((a) => /bluetooth/i.test(a)));
@@ -402,23 +402,23 @@ test('interface : gestes regroupés comme NayaFlow, emplacements masqués à par
   assert.deepEqual(gestureModel({ reference: reads[0], target: reads[0], configIndex: 0 }), { groups: [], hidden: [] });
 });
 
-test('interface : le nombre de crans choisi n’est plus affiché une fois écrit (l’octet lu fait foi)', () => {
-  const ref = reads[0]; // Tune : angle 10 (36 crans)
+test('UI: the chosen tick count is no longer shown once written (the read byte is authoritative)', () => {
+  const ref = reads[0]; // Tune: angle 10 (36 ticks)
   const target = applySetting(ref, ref, 3, 0x05, 100); // angle 3
   const ticks = (reference, t, chosen) => settingRows({ reference, target: t, configIndex: 3, chosenTicks: chosen }).find((r) => r.index === 5);
-  assert.equal(ticks(ref, target, 100).value, 100); // modifié, non écrit : le choix est affiché
-  // Après un flash réussi, la relecture devient la référence et la cible : plus de modification.
+  assert.equal(ticks(ref, target, 100).value, 100); // modified, not written: the choice is shown
+  // After a successful flash, the readback becomes reference and target: no modification left.
   const readback = target.clone();
   const row = ticks(readback, readback, 100);
   assert.equal(row.modified, false);
   assert.equal(row.value, 120); // Math.floor(360 / 3)
-  // Choisir 110 crans (même angle 3) sur cette lecture n'écrit rien et affiche la lecture.
+  // Choosing 110 ticks (same angle 3) on this read writes nothing and shows the read.
   const same = applySetting(readback, readback, 3, 0x05, 110);
   assert.deepEqual(diffToWritePlan(readback, same), []);
   assert.equal(ticks(readback, same, 110).value, 120);
 });
 
-test('interface : 170 crans → angle 2 → relu, affiché 170 (dans les bornes du curseur)', () => {
+test('UI: 170 ticks → angle 2 → read back, shown as 170 (within the slider bounds)', () => {
   const ref = reads[0];
   const target = applySetting(ref, ref, 3, 0x05, 170);
   assert.equal(target.moduleConfig(3).records[5].value, 2);
@@ -428,17 +428,17 @@ test('interface : 170 crans → angle 2 → relu, affiché 170 (dans les bornes 
 });
 
 
-// Non-régression sur le premier flash réel de réglage fait avec cet outil
-// (26/11/2026, Create Left, firmware 0.3.41.0) : vitesse du pointeur Touch
-// (config 1, index 0x00) passée de 1 à 2, puis remise à 1. Trames d'écriture et
-// accusés repris du journal de la page ; ils ne contiennent aucun UUID.
+// Regression test for the first real setting flash done with this tool
+// (26/11/2026, Create Left, firmware 0.3.41.0): Touch pointer speed (config 1,
+// index 0x00) changed from 1 to 2, then back to 1. Write frames and acks copied
+// from the page log; they contain no UUID.
 const REAL_SETTING_FLASH = {
   write: 'aa 00 50 00 30 08 10 0c 00 01 00 01 01 02 1f 04',
   restore: 'aa 00 50 00 30 08 10 0c 00 01 00 01 01 01 1c 04',
   ack: 'aa 50 00 00 30 04 10 0c 00 01 1d 04',
 };
 
-test('flash réel de réglage : le plan reproduit les trames écrites sur le vrai clavier', () => {
+test('real setting flash: the plan reproduces the frames written to the real keyboard', () => {
   const two = setModuleSetting(base, 1, 0x00, 2);
   assert.deepEqual(frames(diffToWritePlan(base, two), base), [REAL_SETTING_FLASH.write]);
   assert.deepEqual(frames(diffToWritePlan(two, base), two), [REAL_SETTING_FLASH.restore]);

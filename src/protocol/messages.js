@@ -1,16 +1,16 @@
 /**
  * @module protocol/messages
  *
- * Petits outils de traduction communs aux couches basses (protocole, modèle,
- * session) : messages différés, jamais traduits au chargement.
+ * Small translation helpers shared by the low layers (protocol, model,
+ * session): deferred messages, never translated at load time.
  *
- * API publique :
- * - `joinMsgs(list) → msg | string` : liste de messages jointe par « ; »,
- *   traduite au moment de l'affichage (liste non vide).
- * - `errText(e) → msg | string` : texte différé d'une erreur (son `code` s'il
- *   est connu, sinon son `message`).
- * - `codedError(Classe, key, params)` : erreur d'une classe du projet dont le
- *   constructeur prend un message, avec `message` en anglais, `code` et `params`.
+ * Public API:
+ * - `joinMsgs(list) → msg | string`: messages joined with "; ", translated at
+ *   display time (list must be non-empty).
+ * - `errText(e) → msg | string`: deferred text of an error (its `code` if it
+ *   is a known dictionary key, otherwise its `message`).
+ * - `codedError(ErrorClass, key, params)`: error of a project class whose
+ *   constructor takes a message, with an English `message`, `code` and `params`.
  */
 
 import { hasKey, localize, msg, translate } from '../i18n/index.js';

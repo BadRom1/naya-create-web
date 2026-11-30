@@ -1,5 +1,5 @@
-// Traduction des couches basses (src/model, src/protocol, src/device) : erreurs
-// codées, libellés des tables, problèmes et journal, en anglais et en français.
+// Translation of the lower layers (src/model, src/protocol, src/device): coded
+// errors, table labels, problems and log, in English and French.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -28,7 +28,7 @@ import { readEpisodes } from './helpers/fixtures.js';
 const original = readEpisodes('lecture')[0].profile;
 const FRENCH = /[éèàùâêîôûçœ«»]|\s:\s/;
 
-test('toutes les clés citées dans src/model, src/protocol et src/device existent en anglais et en français', () => {
+test('every key cited in src/model, src/protocol and src/device exists in English and French', () => {
   const root = new URL('../src/', import.meta.url);
   const keys = new Set();
   for (const dir of ['model', 'protocol', 'device']) {
@@ -37,14 +37,14 @@ test('toutes les clés citées dans src/model, src/protocol et src/device existe
       for (const m of text.matchAll(/'((?:errors|model|protocol|device)\.[\w.]+)'/g)) keys.add(m[1]);
     }
   }
-  assert.ok(keys.size > 300, `${keys.size} clés`);
+  assert.ok(keys.size > 300, `${keys.size} keys`);
   for (const k of keys) {
-    assert.ok(hasKey(k, 'en'), `en : ${k}`);
-    assert.ok(hasKey(k, 'fr'), `fr : ${k}`);
+    assert.ok(hasKey(k, 'en'), `en: ${k}`);
+    assert.ok(hasKey(k, 'fr'), `fr: ${k}`);
   }
 });
 
-test('erreur codée : message anglais, texte français par errorMessage', () => {
+test('coded error: English message, French text through errorMessage', () => {
   setLocale('en');
   const e = (() => {
     try {
@@ -63,7 +63,7 @@ test('erreur codée : message anglais, texte français par errorMessage', () => 
   );
   assert.equal(errorMessage(e), e.message);
 
-  // Classes du projet : type conservé, message anglais, texte français.
+  // Project classes: type preserved, English message, French text.
   const plan = (() => {
     try {
       diffToWritePlan({ ...original, fw: null }, original);
@@ -95,7 +95,7 @@ test('erreur codée : message anglais, texte français par errorMessage', () => 
   assert.equal(errorMessage(se, 'fr'), 'délai de réponse dépassé (GET FW VERSION)');
 });
 
-test('libellé de réglage : suit setLocale, sans rechargement', () => {
+test('setting label: follows setLocale, without reload', () => {
   const def = settingDef(MODULE_TYPE.TUNE, 0x05);
   setLocale('fr');
   assert.deepEqual([def.label, def.unit, moduleTypeInfo(MODULE_TYPE.TUNE).title], ['Crans par tour', 'crans', 'Réglages du Tune']);
@@ -112,7 +112,7 @@ test('libellé de réglage : suit setLocale, sans rechargement', () => {
   assert.equal(ADDR_NAMES[0x00], 'host');
 });
 
-test('problème : message différé, rendu dans la langue courante', () => {
+test('problem: deferred message, rendered in the current language', () => {
   const [p] = settingWriteProblems({ configIndex: 3, typeByte: MODULE_TYPE.TUNE, index: 0x05, value: 61 });
   setLocale('fr');
   assert.equal(String(p), 'config 3, enregistrement 0x05 (Crans par tour) : angle 61° inatteignable depuis 5-170 crans');
@@ -126,7 +126,7 @@ test('problème : message différé, rendu dans la langue courante', () => {
   assert.equal(render(g, 'fr'), 'config 1, enregistrement 0x05 (TAP_1) : en lecture seule (verrouillé dans NayaFlow, géré par le firmware (le clavier contient 07 00))');
 });
 
-test('anglais : libellés, problèmes et journal sans français', async () => {
+test('English: labels, problems and log without French', async () => {
   setLocale('en');
   const texts = [];
   for (const h of ['07 00', '0e 00', '0f 08 04 00 00 00 ff ff ff ff', '0f 08 03 00 00 00 00 00 00 00', '08 04 01 00 00 00', '09 08 0d 00 00 00 09 00 00 00', '00 00', '07']) {
@@ -151,14 +151,14 @@ test('anglais : libellés, problèmes et journal sans français', async () => {
   const target = setKey(original, 1, 5, encodeKey({ usage: 0x04 }));
   texts.push(...diffToWritePlan(original, target).map((c) => c.description));
 
-  // Session sans clavier : raisons d'interdiction d'écrire et entrées du journal.
+  // Session without a keyboard: write-blocking reasons and log entries.
   const log = [];
   const transport = { write: async () => {}, setOnData: () => {}, close: async () => {} };
   const session = new Session(transport, { onLog: (e) => log.push(e), timing: { responseTimeoutMs: 5, drainMs: 0, preWriteMs: 0, interCommandMs: 0 } });
   texts.push(...session.writeBlockers().map(String), ...session.readProblems.map(String));
   await assert.rejects(session.detect(), (e) => e instanceof SessionError && e.kind === 'not-detected' && !FRENCH.test(errorMessage(e)));
   texts.push(...log.filter((e) => e.kind === 'event').map((e) => render(e.message)));
-  assert.ok(log.some((e) => e.kind === 'event' && typeof e.message === 'object'), 'message différé');
+  assert.ok(log.some((e) => e.kind === 'event' && typeof e.message === 'object'), 'deferred message');
   await session.close();
 
   const french = texts.filter((s) => FRENCH.test(s));

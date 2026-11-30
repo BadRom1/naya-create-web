@@ -1,7 +1,7 @@
 /**
- * Aides de test pour la traduction : `fr(/motif/)` vérifie, dans
- * `assert.throws` / `assert.rejects`, le texte français d'une erreur
- * traduisible (son `code`), son `message` restant en anglais.
+ * Translation test helper: inside `assert.throws` / `assert.rejects`,
+ * `fr(/pattern/)` checks the French text of a translatable error (from its
+ * `code`); its `message` stays in English.
  */
 import assert from 'node:assert/strict';
 import { errorMessage } from '../../src/i18n/index.js';

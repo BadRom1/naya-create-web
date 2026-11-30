@@ -1,8 +1,8 @@
 /**
- * DOM minimal pour tester sous Node les vues construites avec `dom.js`
- * (`h`, `svg`) : éléments, attributs, `dataset`, classes, écouteurs ignorés,
- * et `querySelectorAll` pour des sélecteurs simples `balise.classe[data-x]`.
- * `installFakeDom()` définit `globalThis.document` et `globalThis.Node`.
+ * Minimal DOM to test under Node the views built with `dom.js` (`h`, `svg`):
+ * elements, attributes, `dataset`, classes, listeners recorded but never fired,
+ * and `querySelectorAll` for simple `tag.class[data-x]` selectors.
+ * `installFakeDom()` defines `globalThis.document` and `globalThis.Node`.
  */
 
 export class FakeNode {
@@ -58,7 +58,7 @@ export class FakeNode {
   set textContent(v) {
     this.children = [Object.assign(new FakeNode('#text'), { text: String(v) })];
   }
-  /** Descendants, en profondeur. */
+  /** Descendants, depth-first. */
   *walk() {
     for (const c of this.children) {
       yield c;

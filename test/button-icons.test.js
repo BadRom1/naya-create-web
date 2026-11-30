@@ -1,4 +1,4 @@
-// Icônes des boutons texte (button-icons.js) et groupe radio des effets LED de couche (effect-picker.js).
+// Text-button icons (button-icons.js) and the layer LED effect radio group (effect-picker.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -26,7 +26,7 @@ const html = read('index.html');
 const reference = fromBackup(read('demo/demo-profile.json'));
 const LAYER = reference.ledMaps[0].index;
 
-/** Descendant d'un nœud (ou d'une liste de nœuds) par son id. */
+/** Descendant of a node (or of a list of nodes) by id. */
 function byId(nodes, id) {
   for (const n of [nodes].flat(Infinity)) {
     if (!n) continue;
@@ -38,14 +38,14 @@ function byId(nodes, id) {
 const firstIcon = (el) => el.children.find((c) => c.tagName === 'svg') ?? null;
 
 // ---------------------------------------------------------------------------
-// Jeu d'icônes
+// Icon set
 // ---------------------------------------------------------------------------
 
 const NEW_BUTTON_ICONS = ['connect', 'disconnect', 'demo', 'reread', 'changes', 'write', 'simulate', 'close', 'export', 'import', 'find-key', 'apply-layer', 'apply-all-layers', 'revert-layer', 'edit', 'erase', 'apply', 'solid', 'breathe', 'spectrum', 'swirl'];
 
-test('icônes de boutons : chacune existe, décorative (aria-hidden), 24×24, en currentColor', () => {
+test('button icons: each exists, decorative (aria-hidden), 24×24, currentColor', () => {
   assert.deepEqual([...BUTTON_ICON_IDS].sort(), [...NEW_BUTTON_ICONS].sort());
-  // Icônes reprises du jeu des actions.
+  // Icons reused from the action set.
   for (const id of [...BUTTON_ICON_IDS, 'revert', 'layers', 'copy', 'clear']) {
     const el = buttonIcon(id);
     assert.ok(el, id);
@@ -62,7 +62,7 @@ test('icônes de boutons : chacune existe, décorative (aria-hidden), 24×24, en
   assert.equal(buttonIconSpec('constructor'), null);
 });
 
-test('icônes d’effet : Solid, Breathe, Spectrum, Swirl, par le même constructeur (classe au choix)', () => {
+test('effect icons: Solid, Breathe, Spectrum, Swirl, from the same builder (class of choice)', () => {
   assert.deepEqual(
     LAYER_EFFECTS.map((e) => EFFECT_ICONS[e.value]),
     ['solid', 'breathe', 'spectrum', 'swirl'],
@@ -76,29 +76,29 @@ test('icônes d’effet : Solid, Breathe, Spectrum, Swirl, par le même construc
   }
 });
 
-test('toutes les icônes au trait (actions, boutons, effets, thème) : aucune couleur codée en dur', () => {
+test('all line icons (actions, buttons, effects, theme): no hard-coded colour', () => {
   const tables = { action: ACTION_ICON_SHAPES, button: BUTTON_ICON_SHAPES, theme: THEME_ICON_SHAPES };
   for (const [table, shapesById] of Object.entries(tables)) {
     for (const [id, shapes] of Object.entries(shapesById)) {
       for (const [tag, attrs] of shapes) {
-        assert.ok(['path', 'rect', 'circle'].includes(tag), `${table}.${id} : balise ${tag}`);
+        assert.ok(['path', 'rect', 'circle'].includes(tag), `${table}.${id}: tag ${tag}`);
         for (const [k, v] of Object.entries(attrs)) {
-          assert.doesNotMatch(String(v), /#|rgb|hsl|oklch/i, `${table}.${id} : ${k}=${v}`);
-          if (k === 'fill' || k === 'stroke') assert.ok(['none', 'currentColor'].includes(v), `${table}.${id} : ${k}=${v}`);
+          assert.doesNotMatch(String(v), /#|rgb|hsl|oklch/i, `${table}.${id}: ${k}=${v}`);
+          if (k === 'fill' || k === 'stroke') assert.ok(['none', 'currentColor'].includes(v), `${table}.${id}: ${k}=${v}`);
         }
       }
     }
   }
 });
 
-test('outils de forme partagés : plus de copie locale de STROKE, p, rect, circle', () => {
+test('shared shape helpers: no local copy of STROKE, p, rect, circle left', () => {
   for (const file of ['action-icons.js', 'theme-picker.js', 'button-icons.js', 'effect-picker.js']) {
     const code = read(`src/ui/${file}`);
     assert.doesNotMatch(code, /const STROKE = |const (?:p|rect|circle) = \(/, file);
   }
 });
 
-test('withIcon : l’icône d’abord, puis le libellé, qui reste affiché', () => {
+test('withIcon: icon first, then the label, which stays visible', () => {
   const [icon, label] = withIcon('revert', 'Restore');
   assert.equal(icon.getAttribute('data-icon'), 'revert');
   assert.equal(icon.getAttribute('aria-hidden'), 'true');
@@ -107,7 +107,7 @@ test('withIcon : l’icône d’abord, puis le libellé, qui reste affiché', ()
 });
 
 // ---------------------------------------------------------------------------
-// HTML statique
+// Static HTML
 // ---------------------------------------------------------------------------
 
 const STATIC_ICONS = {
@@ -128,23 +128,23 @@ const STATIC_ICONS = {
   'btn-clear-log': 'erase',
 };
 
-test('index.html : chaque bouton listé déclare son icône, le libellé est dans un <span>', () => {
+test('index.html: every listed button declares its icon, the label is in a <span>', () => {
   for (const [id, icon] of Object.entries(STATIC_ICONS)) {
     const tag = html.match(new RegExp(`<button[^>]*\\sid="${id}"[^>]*>`))?.[0];
     assert.ok(tag, id);
     assert.match(tag, new RegExp(`data-button-icon="${icon}"`), id);
-    // data-i18n sur le bouton effacerait l'icône au changement de langue.
+    // data-i18n on the button itself would wipe the icon on language change.
     assert.doesNotMatch(tag, /\sdata-i18n=/, id);
     if (id !== 'btn-changes-close') assert.match(tag, /class="[^"]*\bwith-icon\b/, id);
   }
-  // « Importer une sauvegarde… » est un <label> autour du champ fichier.
+  // "Import a backup…" is a <label> around the file input.
   assert.match(html, /<label class="file-button with-icon" data-button-icon="import">\s*<span data-i18n="page.backup.import">/);
   for (const [, icon] of html.matchAll(/data-button-icon="([^"]+)"/g)) assert.ok(buttonIconSpec(icon), icon);
-  // Plus d'icône écrite à la main dans le HTML des boutons : tout passe par le constructeur commun.
+  // No hand-written icon left in the buttons' HTML: everything goes through the common builder.
   assert.doesNotMatch(html.match(/<aside id="changes-drawer"[\s\S]*?<\/aside>/)[0], /<svg/);
 });
 
-test('decorateButtonIcons : icône ajoutée en tête, une seule fois', () => {
+test('decorateButtonIcons: icon prepended, only once', () => {
   const btn = new FakeNode('button');
   btn.dataset.buttonIcon = 'connect';
   const label = new FakeNode('span');
@@ -163,12 +163,12 @@ test('decorateButtonIcons : icône ajoutée en tête, une seule fois', () => {
   assert.equal(unknown.children.length, 0);
 });
 
-test('app.js : icônes posées au démarrage, sur les onglets de couche, le bouton d’écriture et « Rétablir »', () => {
+test('app.js: icons set at startup, on layer tabs, the write button and "Revert"', () => {
   const app = read('src/ui/app.js');
   assert.match(app, /decorateButtonIcons\(document\)/);
   assert.match(app, /withIcon\('layers', /);
   assert.match(app, /setIconLabel\(btn, simulate \? 'simulate' : 'write', label\)/);
-  // Groupes radio du pied de page : Alt/Ctrl/Meta + flèche laissés au navigateur.
+  // Footer radio groups: Alt/Ctrl/Meta + arrow left to the browser.
   for (const fn of ['onThemeKeydown', 'onLocaleKeydown']) {
     assert.match(app, new RegExp(`function ${fn}\\(e\\) \\{[^}]*?if \\(hasCommandModifier\\(e\\)\\) return;`), fn);
   }
@@ -178,14 +178,14 @@ test('app.js : icônes posées au démarrage, sur les onglets de couche, le bout
   assert.match(read('src/ui/action-editor.js'), /withIcon\('apply', submitLabel\)/);
 });
 
-/** Boutons du HTML statique : `{ id, icon, key }`, lus dans index.html. */
+/** Static HTML buttons: `{ id, icon, key }`, read from index.html. */
 const staticButtons = [...html.matchAll(/<(?:button|label)\b[^>]*?data-button-icon="([^"]+)"[^>]*>\s*<span data-i18n="([^"]+)">/g)].map((m) => ({
   id: m[0].match(/\sid="([^"]+)"/)?.[1] ?? 'import',
   icon: m[1],
   key: m[2],
 }));
 
-/** Faux DOM : un bouton par entrée, libellé anglais dans un `<span data-i18n>`, comme index.html. */
+/** Fake DOM: one button per entry, English label in a `<span data-i18n>`, like index.html. */
 function staticPage() {
   const page = new FakeNode('body');
   for (const { id, icon, key } of staticButtons) {
@@ -201,8 +201,8 @@ function staticPage() {
   return page;
 }
 
-test('fonctionnel : décoration, traduction, puis changement de langue → chaque bouton garde son icône et son libellé traduit', () => {
-  assert.ok(staticButtons.length >= 13, `boutons trouvés : ${staticButtons.length}`);
+test('functional: decoration, translation, then language change → every button keeps its icon and translated label', () => {
+  assert.ok(staticButtons.length >= 13, `buttons found: ${staticButtons.length}`);
   const page = staticPage();
   try {
     setLocale('en');
@@ -225,7 +225,7 @@ test('fonctionnel : décoration, traduction, puis changement de langue → chaqu
   }
 });
 
-test('fonctionnel : bouton d’écriture redessiné après changement de langue et de mode (icône + libellé)', () => {
+test('functional: write button redrawn after language and mode change (icon + label)', () => {
   const btn = new FakeNode('button');
   try {
     for (const [locale, simulate] of [['en', false], ['fr', false], ['fr', true], ['en', true]]) {
@@ -237,7 +237,7 @@ test('fonctionnel : bouton d’écriture redessiné après changement de langue 
       assert.equal(btn.children[0].getAttribute('data-icon'), id);
       assert.equal(btn.children[0].getAttribute('aria-hidden'), 'true');
       assert.equal(btn.children[1].textContent, label);
-      // Même état : rien n'est remplacé.
+      // Same state: nothing is replaced.
       const before = btn.children[0];
       assert.equal(setIconLabel(btn, id, label), false);
       assert.equal(btn.children[0], before);
@@ -248,14 +248,14 @@ test('fonctionnel : bouton d’écriture redessiné après changement de langue 
 });
 
 // ---------------------------------------------------------------------------
-// Onglet LED
+// LED tab
 // ---------------------------------------------------------------------------
 
 const keyLabel = (i) => ({ main: `K${i}`, description: `desc ${i}`, full: `full ${i}` });
 const ledScreen = ({ target = reference, debug = false, editable = true, handlers = new Proxy({}, { get: () => () => {} }) } = {}) =>
   ledScreenView({ reference, target, mapIndex: LAYER, selected: 0x01, editable, keyLabel, layerName: (i) => `Layer ${i}`, handlers, debug });
 
-test('onglet LED : couches, Rétablir, Appliquer à la couche / à toutes les couches, Tout rétablir ont leur icône', () => {
+test('LED tab: layers, Revert, Apply to layer / to all layers, Revert all have their icon', () => {
   const view = ledScreen();
   const expected = {
     [`led-map-${LAYER}`]: 'layers',
@@ -271,10 +271,9 @@ test('onglet LED : couches, Rétablir, Appliquer à la couche / à toutes les co
     assert.ok(el, id);
     assert.equal(firstIcon(el)?.getAttribute('data-icon'), icon, id);
     assert.equal(firstIcon(el).getAttribute('aria-hidden'), 'true', id);
-    // Le libellé reste.
     assert.ok(el.textContent.trim().length > 0, id);
   }
-  // Onglets de couche : l'icône précède « Layer N ».
+  // Layer tabs: the icon precedes "Layer N".
   for (const m of reference.ledMaps) {
     const el = byId(view, `led-map-${m.index}`);
     assert.equal(el.children[0].getAttribute('data-icon'), 'layers');
@@ -282,7 +281,7 @@ test('onglet LED : couches, Rétablir, Appliquer à la couche / à toutes les co
   }
 });
 
-test('effet de couche : radiogroup de 4 radios, état coché, tabulation itinérante, plus de <select>', () => {
+test('layer effect: radiogroup of 4 radios, checked state, roving tabindex, no <select> left', () => {
   const view = ledScreen();
   const group = byId(view, 'led-effect');
   assert.equal(group.tagName, 'div');
@@ -296,7 +295,7 @@ test('effet de couche : radiogroup de 4 radios, état coché, tabulation itinér
     assert.equal(r.getAttribute('role'), 'radio');
     assert.equal(r.getAttribute('aria-checked'), String(v === current));
     assert.equal(r.getAttribute('tabindex'), v === current ? '0' : '-1');
-    // Grande icône (décorative) puis le nom ; description en infobulle et en description accessible.
+    // Large (decorative) icon then the name; description as tooltip and accessible description.
     assert.equal(r.children[0].getAttribute('data-icon'), EFFECT_ICONS[v]);
     assert.equal(r.children[0].getAttribute('aria-hidden'), 'true');
     assert.equal(r.children[1].textContent, LAYER_EFFECTS[v].name);
@@ -307,7 +306,7 @@ test('effet de couche : radiogroup de 4 radios, état coché, tabulation itinér
   assert.equal(byId(view, 'led-effect-unknown'), null);
 });
 
-test('effet de couche, mode debug : valeur numérique dans l’infobulle', () => {
+test('layer effect, debug mode: numeric value in the tooltip', () => {
   const radios = byId(ledScreen({ debug: true }), 'led-effect').querySelectorAll('button');
   assert.equal(radios[2].getAttribute('title'), `Spectrum (value 2): ${LAYER_EFFECTS[2].help}`);
   setLocale('fr');
@@ -319,7 +318,7 @@ test('effet de couche, mode debug : valeur numérique dans l’infobulle', () =>
   }
 });
 
-/** Évènement clavier simulé, porté par le radio de valeur `from`. */
+/** Simulated keyboard event, targeting the radio of value `from`. */
 const keyEvent = (key, { from = null, mods = {}, onPrevent = () => {} } = {}) => ({
   key,
   ...mods,
@@ -328,7 +327,7 @@ const keyEvent = (key, { from = null, mods = {}, onPrevent = () => {} } = {}) =>
 });
 const keydownOf = (group) => group.listeners.find(([type]) => type === 'keydown')[1];
 const clickOf = (el) => el.listeners.find(([type]) => type === 'click')[1];
-/** Gestionnaires LED : `onEffect` applique l'effet avec le vrai modèle et renvoie true. */
+/** LED handlers: `onEffect` applies the effect with the real model and returns true. */
 function effectHandlers(state, ref = reference) {
   return new Proxy(
     {
@@ -341,7 +340,7 @@ function effectHandlers(state, ref = reference) {
     { get: (o, k) => o[k] ?? (() => {}) },
   );
 }
-/** Remplace `document.getElementById` le temps de `fn` ; renvoie les ids qui ont reçu le focus. */
+/** Replaces `document.getElementById` during `fn`; returns the ids that received focus. */
 function withFocusSpy(fn) {
   const focused = [];
   const saved = document.getElementById;
@@ -354,13 +353,13 @@ function withFocusSpy(fn) {
   return focused;
 }
 
-test('effet de couche : lecture seule → aria-disabled, toujours atteignable au clavier ; clic et flèches sans effet', () => {
+test('layer effect: read-only → aria-disabled, still keyboard-reachable; click and arrows do nothing', () => {
   const state = { target: reference, chosen: [] };
   const group = byId(ledScreen({ editable: false, handlers: effectHandlers(state) }), 'led-effect');
   const radios = group.querySelectorAll('button');
   for (const r of radios) {
     assert.equal(r.getAttribute('aria-disabled'), 'true');
-    assert.ok(!r.disabled, 'pas disabled : le focus ne doit pas être perdu');
+    assert.ok(!r.disabled, 'not disabled: focus must not be lost');
   }
   assert.equal(radios.filter((r) => r.getAttribute('tabindex') === '0').length, 1);
   const focused = withFocusSpy(() => {
@@ -369,11 +368,11 @@ test('effet de couche : lecture seule → aria-disabled, toujours atteignable au
   });
   assert.deepEqual(state.chosen, []);
   assert.deepEqual(focused, []);
-  // Modifiable : pas d'aria-disabled.
+  // Editable: no aria-disabled.
   for (const r of byId(ledScreen(), 'led-effect').querySelectorAll('button')) assert.equal(r.getAttribute('aria-disabled'), null);
 });
 
-test('effet de couche : Alt, Ctrl ou Meta + flèche → laissé au navigateur (Alt+← = page précédente)', () => {
+test('layer effect: Alt, Ctrl or Meta + arrow → left to the browser (Alt+← = previous page)', () => {
   const state = { target: reference, chosen: [] };
   const group = byId(ledScreen({ handlers: effectHandlers(state) }), 'led-effect');
   for (const mods of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
@@ -389,7 +388,7 @@ test('effet de couche : Alt, Ctrl ou Meta + flèche → laissé au navigateur (A
   assert.equal(hasCommandModifier({}), false);
 });
 
-test('effet de couche : effet refusé → le focus ne bouge pas', () => {
+test('layer effect: effect rejected → focus does not move', () => {
   const group = byId(ledScreen({ handlers: new Proxy({ onEffect: () => false }, { get: (o, k) => o[k] ?? (() => {}) }) }), 'led-effect');
   let prevented = false;
   const focused = withFocusSpy(() => keydownOf(group)(keyEvent('ArrowRight', { from: 0, onPrevent: () => (prevented = true) })));
@@ -397,7 +396,7 @@ test('effet de couche : effet refusé → le focus ne bouge pas', () => {
   assert.deepEqual(focused, []);
 });
 
-test('effet de couche : flèches (en boucle), Début, Fin ; valeur inconnue → premier ou dernier', () => {
+test('layer effect: arrows (wrapping), Home, End; unknown value → first or last', () => {
   assert.equal(nextEffectValue(0, 'ArrowRight'), 1);
   assert.equal(nextEffectValue(3, 'ArrowRight'), 0);
   assert.equal(nextEffectValue(3, 'ArrowDown'), 0);
@@ -411,7 +410,7 @@ test('effet de couche : flèches (en boucle), Début, Fin ; valeur inconnue → 
   assert.equal(nextEffectValue(1, 'a'), null);
 });
 
-test('effet de couche : flèche → effet appliqué par applyLayerEffect, puis focus sur le nouveau radio', () => {
+test('layer effect: arrow → effect applied by applyLayerEffect, then focus on the new radio', () => {
   const state = { target: reference, chosen: [] };
   const handlers = effectHandlers(state);
   const start = layerListEntry(reference, LAYER).effect;
@@ -421,7 +420,7 @@ test('effet de couche : flèche → effet appliqué par applyLayerEffect, puis f
   let effectWhenFocused = null;
   const focused = [];
   const saved = document.getElementById;
-  // Le focus est demandé après l'application de l'effet.
+  // Focus is requested after the effect is applied.
   document.getElementById = (id) => ({ focus: () => { focused.push(id); effectWhenFocused = layerListEntry(state.target, LAYER).effect; } });
   try {
     keydownOf(group)(keyEvent('ArrowRight', { from: start, onPrevent: () => (prevented = true) }));
@@ -432,7 +431,7 @@ test('effet de couche : flèche → effet appliqué par applyLayerEffect, puis f
   assert.deepEqual(focused, [`led-effect-${next}`]);
   assert.equal(effectWhenFocused, next);
   assert.equal(layerListEntry(state.target, LAYER).effect, next);
-  // Clic sur un radio : même modèle, sans déplacement de focus ; rendu suivant coché et modifié.
+  // Click on a radio: same model, no focus move; next render checked and modified.
   const clickFocus = withFocusSpy(() => clickOf(byId(ledScreen({ target: state.target, handlers }), 'led-effect-3'))());
   assert.deepEqual(clickFocus, []);
   assert.equal(layerListEntry(state.target, LAYER).effect, 3);
@@ -442,7 +441,7 @@ test('effet de couche : flèche → effet appliqué par applyLayerEffect, puis f
   assert.equal(Boolean(byId(after, 'led-effect-reset').disabled), !model.modified);
 });
 
-test('effet de couche : valeur inconnue lue → aucun radio coché, message « unknown (n) », flèches depuis le radio qui a le focus, Rétablir', () => {
+test('layer effect: unknown value read → no radio checked, "unknown (n)" message, arrows from the focused radio, Revert', () => {
   const raw = layerListEntry(reference, LAYER).raw.slice();
   raw[2] = 7;
   const odd = replaceLayerListEntry(reference, LAYER, raw);
@@ -455,22 +454,22 @@ test('effet de couche : valeur inconnue lue → aucun radio coché, message « u
   assert.deepEqual(radios.map((r) => r.getAttribute('tabindex')), ['0', '-1', '-1', '-1']);
   assert.match(byId(view, 'led-effect-unknown').textContent, /unknown \(7\)/);
   assert.equal(group.getAttribute('aria-describedby'), 'led-effect-unknown');
-  // Le bouton Rétablir reste (désactivé : rien n'est modifié).
+  // The Revert button stays (disabled: nothing is modified).
   assert.equal(byId(view, 'led-effect-reset').disabled, true);
-  // Flèche depuis le radio qui a le focus (Breathe) : → Spectrum.
+  // Arrow from the focused radio (Breathe): → Spectrum.
   const focused = withFocusSpy(() => keydownOf(group)(keyEvent('ArrowRight', { from: 1 })));
   assert.deepEqual(focused, ['led-effect-2']);
   assert.equal(layerListEntry(state.target, LAYER).effect, 2);
   const changed = layerEffectModel({ reference: odd, target: state.target, layer: LAYER });
   assert.equal(changed.modified, true);
   assert.match(changed.readLabel, /unknown \(7\)/);
-  // Rétablir : retour à la valeur lue, inconnue comprise.
+  // Revert: back to the read value, unknown included.
   const restored = resetLayerEffect(odd, state.target, LAYER);
   assert.equal(layerListEntry(restored, LAYER).effect, 7);
   const back = layerEffectModel({ reference: odd, target: restored, layer: LAYER });
   assert.equal(back.known, false);
   assert.equal(back.modified, false);
-  // Pur : effectPickerView seul, en français.
+  // Pure: effectPickerView alone, in French.
   setLocale('fr');
   try {
     const parts = effectPickerView({ effect: layerEffectModel({ reference: odd, target: restored, layer: LAYER }), editable: true, onChoose: () => true });
@@ -480,7 +479,7 @@ test('effet de couche : valeur inconnue lue → aucun radio coché, message « u
   }
 });
 
-test('dictionnaires : nouveaux textes de l’effet en anglais et en français', () => {
+test('dictionaries: new effect texts in English and French', () => {
   for (const key of ['led.effect.optionTitleDebug', 'led.effect.unknown', 'led.restore', 'led.all.applyLayer', 'led.all.applyAll', 'led.all.reset']) {
     assert.ok(hasKey(key, 'en'), key);
     assert.ok(hasKey(key, 'fr'), key);

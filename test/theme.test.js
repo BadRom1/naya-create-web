@@ -1,6 +1,6 @@
-// Thème clair / sombre : réglage à trois états (Système / Clair / Sombre),
-// attribut `data-theme` de <html>, script en ligne anti-flash d'index.html,
-// et aucune couleur écrite en dur hors des variables du thème (sauf données LED).
+// Light / dark theme: three-state setting (System / Light / Dark), `data-theme`
+// attribute of <html>, anti-flash inline script of index.html, and no colour
+// hard-coded outside the theme variables (except LED data).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { THEME_OPTIONS, nextThemeChoice, syncThemePicker, themeIconSpec, themePi
 import { FakeNode, installFakeDom } from './helpers/fake-dom.js';
 import { setLocale } from '../src/i18n/index.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 installFakeDom();
@@ -36,7 +36,7 @@ const brokenStore = {
   },
 };
 
-test('thème : « system » par défaut, stockage absent ou en erreur', () => {
+test('theme: “system” by default, storage missing or failing', () => {
   assert.deepEqual([...THEME_CHOICES], ['system', 'light', 'dark']);
   assert.equal(loadThemeSetting(memoryStore()), 'system');
   assert.equal(loadThemeSetting(null), 'system');
@@ -47,7 +47,7 @@ test('thème : « system » par défaut, stockage absent ou en erreur', () => {
   assert.equal(saveThemeSetting(brokenStore, 'system'), false);
 });
 
-test('thème : choix mémorisé ; « system » retire la clé', () => {
+test('theme: choice stored; “system” removes the key', () => {
   const s = memoryStore();
   assert.equal(saveThemeSetting(s, 'light'), true);
   assert.equal(s.m.get(THEME_SETTING_KEY), 'light');
@@ -59,7 +59,7 @@ test('thème : choix mémorisé ; « system » retire la clé', () => {
   assert.equal(loadThemeSetting(s), 'system');
 });
 
-test('thème : valeur invalide lue → « system » ; refusée à l’écriture, sans rien écrire', () => {
+test('theme: invalid value read → “system”; refused on save, nothing written', () => {
   for (const bad of ['blue', 'Light', 'DARK', '', '1', 'system ']) {
     assert.equal(loadThemeSetting(memoryStore({ [THEME_SETTING_KEY]: bad })), 'system', bad);
   }
@@ -68,7 +68,7 @@ test('thème : valeur invalide lue → « system » ; refusée à l’écriture,
   assert.equal(s.m.get(THEME_SETTING_KEY), 'dark');
 });
 
-test('thème : attribut data-theme de <html> (absent pour « system »)', () => {
+test('theme: data-theme attribute of <html> (absent for “system”)', () => {
   assert.equal(themeAttribute('light'), 'light');
   assert.equal(themeAttribute('dark'), 'dark');
   assert.equal(themeAttribute('system'), null);
@@ -77,13 +77,13 @@ test('thème : attribut data-theme de <html> (absent pour « system »)', () => 
 });
 
 // ---------------------------------------------------------------------------
-// Script en ligne du <head> : même résultat que loadThemeSetting + themeAttribute
+// Inline <head> script: same result as loadThemeSetting + themeAttribute
 // ---------------------------------------------------------------------------
 
 const html = read('index.html');
 const inlineScripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)];
 
-/** Exécute le script en ligne avec un faux document et un faux stockage ; renvoie l'attribut posé (ou null). */
+/** Runs the inline script with a fake document and fake storage; returns the attribute set (or null). */
 function runInlineScript(storage) {
   const attrs = new Map();
   const documentElement = { setAttribute: (k, v) => attrs.set(k, String(v)) };
@@ -98,16 +98,16 @@ function runInlineScript(storage) {
   return attrs.get('data-theme') ?? null;
 }
 
-test('index.html : un seul script en ligne, classique, avant la feuille de style ; pas de CSP qui l’interdirait', () => {
+test('index.html: a single classic inline script, before the stylesheet; no CSP that would forbid it', () => {
   assert.equal(inlineScripts.length, 1);
   assert.doesNotMatch(inlineScripts[0][0], /type=["']module/);
   assert.ok(html.indexOf(inlineScripts[0][0]) < html.indexOf('rel="stylesheet"'));
   assert.doesNotMatch(html, /Content-Security-Policy/i);
   assert.match(html, /<meta name="color-scheme" content="light dark" \/>/);
-  assert.ok(inlineScripts[0][1].includes(`'${THEME_SETTING_KEY}'`), 'même clé que THEME_SETTING_KEY');
+  assert.ok(inlineScripts[0][1].includes(`'${THEME_SETTING_KEY}'`), 'same key as THEME_SETTING_KEY');
 });
 
-test('index.html : le script en ligne pose le même attribut que l’application', () => {
+test('index.html: the inline script sets the same attribute as the application', () => {
   for (const stored of ['light', 'dark', 'system', 'blue', '', null]) {
     const s = memoryStore(stored === null ? {} : { [THEME_SETTING_KEY]: stored });
     assert.equal(runInlineScript(s), themeAttribute(loadThemeSetting(s)), String(stored));
@@ -116,7 +116,7 @@ test('index.html : le script en ligne pose le même attribut que l’application
   assert.equal(runInlineScript('throw-access'), null);
 });
 
-test('index.html : groupe radio « Thème » sur la même ligne que Lisez-moi et le mode debug', () => {
+test('index.html: “Theme” radio group on the same line as Readme and debug mode', () => {
   const footer = html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
   const bar = footer.slice(footer.indexOf('<div class="footer-bar">'));
   assert.match(bar, /href="README.md"/);
@@ -127,7 +127,7 @@ test('index.html : groupe radio « Thème » sur la même ligne que Lisez-moi et
   assert.doesNotMatch(html, /theme-select|<select[^>]*theme/);
 });
 
-test('sélecteur de thème : trois radios nommés, avec infobulle, état et tabulation itinérante', () => {
+test('theme picker: three named radios, with tooltip, state and roving tabindex', () => {
   const buttons = themePickerView('light', () => {});
   assert.deepEqual(
     buttons.map((b) => [b.getAttribute('role'), b.dataset.theme, b.getAttribute('aria-label'), b.getAttribute('aria-checked'), b.getAttribute('tabindex')]),
@@ -146,21 +146,21 @@ test('sélecteur de thème : trois radios nommés, avec infobulle, état et tabu
     assert.equal(icon.getAttribute('stroke'), 'currentColor');
     assert.equal(icon.getAttribute('viewBox'), '0 0 24 24');
   }
-  // Choix inconnu : « system » actif.
+  // Unknown choice: “system” active.
   assert.deepEqual(themePickerView('blue', () => {}).map((b) => b.getAttribute('aria-checked')), ['true', 'false', 'false']);
-  // Clic : rappelle le choix.
+  // Click: calls back with the choice.
   const chosen = [];
   const [, , dark] = themePickerView('system', (v) => chosen.push(v));
   dark.listeners.find(([t]) => t === 'click')[1]();
   assert.deepEqual(chosen, ['dark']);
-  // Mise à jour sans reconstruire.
+  // Update without rebuilding.
   const group = new FakeNode('div');
   group.append(...themePickerView('system', () => {}));
   syncThemePicker(group, 'dark');
   assert.deepEqual(group.children.map((b) => [b.getAttribute('aria-checked'), b.getAttribute('tabindex')]), [['false', '-1'], ['false', '-1'], ['true', '0']]);
 });
 
-test('sélecteur de thème : flèches en boucle, Début et Fin ; autres touches ignorées', () => {
+test('theme picker: wrapping arrows, Home and End; other keys ignored', () => {
   assert.equal(nextThemeChoice('system', 'ArrowRight'), 'light');
   assert.equal(nextThemeChoice('light', 'ArrowDown'), 'dark');
   assert.equal(nextThemeChoice('dark', 'ArrowRight'), 'system');
@@ -176,29 +176,29 @@ test('sélecteur de thème : flèches en boucle, Début et Fin ; autres touches 
 });
 
 // ---------------------------------------------------------------------------
-// Feuille de style : chaque couleur suit le thème
+// Stylesheet: every colour follows the theme
 // ---------------------------------------------------------------------------
 
 const css = read('styles.css');
 const stripCssComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
 const COLOR_LITERAL = /(?<![\w-])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi;
 
-test('styles.css : color-scheme suit le thème (système par défaut, forcé par data-theme)', () => {
+test('styles.css: color-scheme follows the theme (system by default, forced by data-theme)', () => {
   const code = stripCssComments(css);
   assert.match(code, /:root\s*\{\s*color-scheme:\s*light dark;/);
   assert.match(code, /:root\[data-theme='light'\]\s*\{\s*color-scheme:\s*light;\s*\}/);
   assert.match(code, /:root\[data-theme='dark'\]\s*\{\s*color-scheme:\s*dark;\s*\}/);
 });
 
-test('styles.css : couleurs seulement dans les variables de :root, en light-dark(clair, sombre)', () => {
+test('styles.css: colours only in :root variables, as light-dark(light, dark)', () => {
   const code = stripCssComments(css);
   const rootBlock = code.match(/:root\s*\{[\s\S]*?\n\}/)[0];
-  // Hors de :root : aucune couleur littérale, ni nommée (« transparent » reste permis : ce n'est pas une teinte).
+  // Outside :root: no literal or named colour (“transparent” stays allowed: it is not a hue).
   const rest = code.replace(rootBlock, '');
   assert.deepEqual(rest.match(COLOR_LITERAL) ?? [], []);
   const named = [...rest.matchAll(/:\s*([^;{}]+);/g)].flatMap(([, v]) => v.match(CSS_NAMED_WORD) ?? []).filter((w) => !['transparent', 'currentcolor'].includes(w.toLowerCase()));
   assert.deepEqual(named, []);
-  // Dans :root : toute variable de couleur a ses deux valeurs, sauf les couleurs fixes voulues.
+  // Inside :root: every colour variable has both values, except the intentionally fixed colours.
   const SAME_IN_BOTH = new Set(['--nf-on-action', '--nf-alert-strong', '--nf-brand']);
   for (const [, name, value] of rootBlock.matchAll(/^\s*(--[\w-]+):\s*(.+);$/gm)) {
     if (!COLOR_LITERAL.test(value)) continue;
@@ -209,7 +209,7 @@ test('styles.css : couleurs seulement dans les variables de :root, en light-dark
 });
 
 // ---------------------------------------------------------------------------
-// JS de l'interface : aucune couleur en dur, hors données LED
+// UI JS: no hard-coded colour, except LED data
 // ---------------------------------------------------------------------------
 
 const CSS_NAMED_COLORS = `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood
@@ -224,24 +224,24 @@ navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod p
 peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver
 skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow
 yellowgreen`.split(/\s+/);
-/** Mot isolé qui est un nom de couleur CSS (pour les valeurs de styles.css, hors noms de classes et de variables). */
+/** Standalone word that is a CSS colour name (for styles.css values, excluding class and variable names). */
 const CSS_NAMED_WORD = new RegExp(`(?<![\\w-])(?:${CSS_NAMED_COLORS.join('|')})(?![\\w-])`, 'gi');
 
 const stripJsComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
-/** Sélecteurs d'identifiant (« $('#add') », « querySelector('#face') ») : pas des couleurs. */
+/** Id selectors (`$('#add')`, `querySelector('#face')`): not colours. */
 const stripIdSelectors = (s) => s.replace(/(?:\$|querySelector(?:All)?)\((['"`])#[\w-]+\1\)/g, '$($1$1)');
 /**
- * Couleur nommée affectée à une propriété de couleur (clé d'objet ou CSS en
- * texte : color, *Color, *-color, background, fill, stroke) : les 148 noms CSS
- * plus « transparent ». « currentColor » reste permis : il suit le texte, donc
- * le thème (les icônes en dépendent). Limite : un nom de couleur hors de ces
- * propriétés (variable, argument) n'est pas vu.
+ * Named colour assigned to a colour property (object key or CSS text: color,
+ * *Color, *-color, background, fill, stroke): the 148 CSS names plus
+ * “transparent”. “currentColor” stays allowed: it follows the text, hence the
+ * theme (icons rely on it). Limitation: a colour name outside these properties
+ * (variable, argument) is not detected.
  */
 const NAMED_COLOR = new RegExp(`\\b(?:[\\w-]*color|background|fill|stroke)['"]?\\s*[:=]\\s*['"\`]?\\s*(?:${CSS_NAMED_COLORS.join('|')}|transparent)\\b`, 'gi');
-/** Seules couleurs admises : les données LED de led-view.js (constantes nommées). */
+/** Only allowed colours: the LED data of led-view.js (named constants). */
 const ALLOWED = { 'led-view.js': ['#ff0000', '#000000', '#111111', '#ffffff'] };
 
-test('src/ui/*.js : aucune couleur codée en dur, hors données LED', () => {
+test('src/ui/*.js: no hard-coded colour, except LED data', () => {
   const dir = new URL('src/ui/', root);
   const found = {};
   for (const file of readdirSync(dir).filter((f) => f.endsWith('.js'))) {
@@ -252,7 +252,7 @@ test('src/ui/*.js : aucune couleur codée en dur, hors données LED', () => {
   assert.deepEqual(found, ALLOWED);
 });
 
-test('le test des couleurs en dur reconnaît bien les formes interdites', () => {
+test('the hard-coded colour check detects the forbidden forms', () => {
   const samples = ["style: { color: '#fff' }", 'fill: "#1a1a1d"', "`background: rgb(0 0 0 / .5)`", "stroke: 'oklch(70% 0.1 150)'", "{ fill: 'red' }", "'background-color: white'", "style: { backgroundColor: 'rebeccapurple' }", "{ borderColor: 'transparent' }", "'stop-color: papayawhip'"];
   for (const s of samples) assert.ok((stripJsComments(s).match(COLOR_LITERAL) ?? stripJsComments(s).match(NAMED_COLOR) ?? []).length, s);
   for (const raw of ["$('#add')", "document.querySelector('#face')", "$('#btn-find')", "fill: 'currentColor'", "'#led-key-3'", "class: 'cat-red'", "transparent: [rect(1)]", "label: 'Transparente'"]) {
@@ -262,16 +262,16 @@ test('le test des couleurs en dur reconnaît bien les formes interdites', () => 
 });
 
 // ---------------------------------------------------------------------------
-// LED : le libellé garde le meilleur contraste sur la couleur de la touche
+// LED: the label keeps the best contrast on the key colour
 // ---------------------------------------------------------------------------
 
-test('LED : encre du libellé = la plus contrastée (WCAG), indépendante du thème', () => {
+test('LED: label ink = the most contrasting one (WCAG), independent of the theme', () => {
   assert.equal(DEFAULT_LED_COLOR, '#ff0000');
   assert.equal(ledInkFor('#ffffff'), LED_INK_DARK);
   assert.equal(ledInkFor('#000000'), LED_INK_LIGHT);
   assert.equal(ledInkFor('#0000ff'), LED_INK_LIGHT);
   assert.equal(ledInkFor('#5647ff'), LED_INK_LIGHT);
-  // Ancien seuil de luma (BT.601 > 150) : blanc sur vert pur (1,4:1), sur rouge (4,0:1) et sur magenta (3,1:1).
+  // The old luma threshold (BT.601 > 150) gave white on pure green (1.4:1), on red (4.0:1) and on magenta (3.1:1).
   assert.equal(ledInkFor('#00ff00'), LED_INK_DARK);
   assert.equal(ledInkFor('#ff0000'), LED_INK_DARK);
   assert.equal(ledInkFor('#ff00ff'), LED_INK_DARK);

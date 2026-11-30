@@ -1,63 +1,65 @@
 /**
  * @module protocol/records
  *
- * Formats des données REMAP (PROTOCOL.md §6.1, §9) : réassemblage des lectures
- * multi-paquets, découpage des flux en enregistrements, décodage lisible des
- * actions, et encodeurs limités à ce que l'éditeur v1 sait écrire.
+ * REMAP data formats (PROTOCOL.md §6.1, §9): reassembly of multi-packet
+ * reads, splitting streams into records, readable decoding of actions, and
+ * encoders limited to what the v1 editor can write.
  *
- * Conventions :
- * - Un **flux** (stream) est la concaténation des DATA des paquets d'une
- *   lecture, **octet d'index retiré de chaque paquet** (§6.1). Pour une liste
- *   (couches ou configs), l'octet statique `00` est donc retiré lui aussi : le
- *   flux d'une liste commence directement par la première entrée.
- * - Un **enregistrement** garde toujours ses octets bruts (`raw`), index
- *   compris ; le flux se reconstitue en concaténant les `raw` dans l'ordre.
- * - Une **action** est `[TYPE][LEN][données]`, c'est-à-dire un enregistrement
- *   TLV sans son octet d'index.
+ * Conventions:
+ * - A **stream** is the concatenation of the DATA of a read's packets, **with
+ *   the index byte removed from each packet** (§6.1). For a list (layers or
+ *   configs) the static `00` byte is therefore removed too: a list stream
+ *   starts directly with the first entry.
+ * - A **record** always keeps its raw bytes (`raw`), index included; the
+ *   stream is rebuilt by concatenating the `raw`s in order.
+ * - An **action** is `[TYPE][LEN][data]`, i.e. a TLV record without its index
+ *   byte.
  *
- * API publique :
- * - Plages : `KEY_FIRST` (0x00), `KEY_LAST` (0x49), `KEY_COUNT` (74),
+ * Public API:
+ * - Ranges: `KEY_FIRST` (0x00), `KEY_LAST` (0x49), `KEY_COUNT` (74),
  *   `MODULE_SLOT_FIRST` (0x4A), `MODULE_SLOT_LAST` (0x51), `SECOND_SET_FIRST`
  *   (0x52), `SECOND_SET_LAST` (0x9B), `LED_RECORD_SIZE` (4).
- * - `BEHAVIOUR` (codes TYPE §9.3), `BEHAVIOUR_NAMES`, `EMITTED_LEN` (LEN de
- *   chaque TYPE émis par NayaCore).
+ * - `BEHAVIOUR` (TYPE codes §9.3), `BEHAVIOUR_NAMES`, `EMITTED_LEN` (LEN of
+ *   each TYPE emitted by NayaCore).
  * - `class MalformedStreamError extends Error`.
  * - `joinPackets(packets, expectedIndex?) → { index, stream, ids, statuses, indexes, problems }`
- *   où `packets = [{ id, status, data }]` (data = DATA du paquet, index compris).
+ *   where `packets = [{ id, status, data }]` (data = packet DATA, index included).
  * - `parseList(stream) → [{ index, b1, b2, name, raw }]` (§9.1, §9.4).
- * - `parseLayerStream(stream) → Record[]` (§9.2) : `kind` = `'key'`
- *   (0x00-0x49, TLV), `'module-slot'` (0x4A-0x51, 3 octets fixes
- *   `[index][valeur][00]`, champ `value`), `'second'` (0x52-0x9B, TLV) ou
- *   `'other'` (TLV au-delà).
- * - `parseModuleConfigStream(stream) → Record[]` (§9.5) : `kind` = `'setting'`
- *   (TYPE 01 LEN 1, champ `value`) ou `'binding'`.
- * - `parseLedStream(stream) → Record[]` (§9.6) : `kind` = `'led'`, champ `value`
- *   (les 3 octets bruts).
+ * - `parseLayerStream(stream) → Record[]` (§9.2): `kind` = `'key'`
+ *   (0x00-0x49, TLV), `'module-slot'` (0x4A-0x51, fixed 3 bytes
+ *   `[index][value][00]`, `value` field), `'second'` (0x52-0x9B, TLV) or
+ *   `'other'` (TLV beyond).
+ * - `parseModuleConfigStream(stream) → Record[]` (§9.5): `kind` = `'setting'`
+ *   (TYPE 01 LEN 1, `value` field) or `'binding'`.
+ * - `parseLedStream(stream) → Record[]` (§9.6): `kind` = `'led'`, `value` field
+ *   (the 3 raw bytes).
+ *   The parsers throw `MalformedStreamError` on a truncated or inconsistent stream.
  * - `serializeRecords(records) → Uint8Array`.
- * - `actionOf(record) → Uint8Array` : `[TYPE][LEN][données]` d'un enregistrement TLV.
+ * - `actionOf(record) → Uint8Array`: `[TYPE][LEN][data]` of a TLV record.
  * - `decodeAction(action) → { type, behaviour, known, params, label }`.
- * - Encodeurs (renvoient une action) : `encodeKey({usage, page = 0x07, mods = 0})`,
+ * - Encoders (return an action): `encodeKey({usage, page = 0x07, mods = 0})`,
  *   `encodeMo(layer)`, `encodeTrans()`, `encodeNone()`, `encodeMouse(p1, p2)`,
- *   `encodeRgb(opération, argument = 0)` (LED rgb_ug, `09 08 [p1 u32 LE][p2 u32 LE]`),
+ *   `encodeRgb(operation, argument = 0)` (LED rgb_ug, `09 08 [p1 u32 LE][p2 u32 LE]`),
  *   `encodeHoldTap({layer, tap: {usage, page, mods}, termMs = 200, flavour = 0})`.
- * - `HOLD_TAP_FLAVOUR` (0), `HOLD_TAP_TERM_MS` (200) : seule forme de hold-tap inscriptible.
- * - `writableKeyActionProblems(action, { layer, layerIndices }) → string[]` :
- *   vide si l'action peut être écrite sur une touche (formes et valeurs
- *   observées en capture, ou connues par le décompilé ; jamais d'hypothèse).
- * - `writableGestureActionProblems(action, { movement = false }) → string[]` :
- *   vide si l'action peut être écrite dans un emplacement de geste de module :
- *   aucune action (`07 00`), touche HID (mêmes contrôles que sur une touche),
- *   bouton de souris M1-M4 (`0f 08 03 00 00 00 [1|2|4|8] 00 00 00`) et, si
- *   `movement` (axe combinable : seulement en valeur combinée, contrôlée par le
- *   modèle), déplacement ou défilement d'un cran (`0f 08 [0|1|4|6] 00 00 00 [±1]`)
- *   et LED rgb_ug LED_BRIGHTNESS_UP/DOWN, LED_SPEED_UP/DOWN (`09 08 [07-0a] 00 00 00 00 00 00 00`).
- * - `GESTURE_LED_OPERATIONS` : opérations rgb_ug admises dans un geste (valeurs combinées LED ;
- *   un test vérifie que les LED du catalogue `COMBINED_VALUES` en font partie).
- * - `isNoneAction(action)` : vrai pour « aucune action » (`07 00`).
- * - `MOUSE_BUTTON_MASKS` (M1-M4), `MOUSE_MOVEMENT` : sous-types de souris (p1) des déplacements et défilements
- *   vus dans les configs de modules : X 0, Y 1, molette verticale 4, horizontale 6.
+ * - `HOLD_TAP_FLAVOUR` (0), `HOLD_TAP_TERM_MS` (200): the only writable hold-tap shape.
+ * - `writableKeyActionProblems(action, { layer, layerIndices }) → (msg | string)[]`
+ *   (deferred messages): empty if the action may be written to a key (shapes
+ *   and values seen in captures, or known from the decompiled code; never a
+ *   hypothesis).
+ * - `writableGestureActionProblems(action, { movement = false }) → (msg | string)[]`:
+ *   empty if the action may be written to a module gesture slot: no action
+ *   (`07 00`), HID key (same checks as on a key), mouse button M1-M4
+ *   (`0f 08 03 00 00 00 [1|2|4|8] 00 00 00`) and, if `movement` (combinable
+ *   axis: only as a combined value, checked by the model), one-step movement
+ *   or scroll (`0f 08 [0|1|4|6] 00 00 00 [±1]`) and LED rgb_ug
+ *   LED_BRIGHTNESS_UP/DOWN, LED_SPEED_UP/DOWN (`09 08 [07-0a] 00 00 00 00 00 00 00`).
+ * - `GESTURE_LED_OPERATIONS`: rgb_ug operations allowed in a gesture (LED combined
+ *   values; a test checks that the LED entries of the `COMBINED_VALUES` catalogue are among them).
+ * - `isNoneAction(action)`: true for "no action" (`07 00`).
+ * - `MOUSE_BUTTON_MASKS` (M1-M4), `MOUSE_MOVEMENT`: mouse subtypes (p1) of movements and scrolls
+ *   seen in module configs: X 0, Y 1, vertical wheel 4, horizontal 6.
  *
- * Type `Record` : `{ index, kind, raw: Uint8Array, type?, len?, data?, value? }`.
+ * `Record` type: `{ index, kind, raw: Uint8Array, type?, len?, data?, value? }`.
  */
 
 import { concatBytes, hex2, readU16le, readU32le, readI32le, toHex, u16le, u32le } from './bytes.js';
@@ -74,7 +76,7 @@ export const SECOND_SET_FIRST = 0x52;
 export const SECOND_SET_LAST = 0x9b;
 export const LED_RECORD_SIZE = 4;
 
-/** Codes TYPE des actions (« behaviours » ZMK de NayaCore, §9.3). */
+/** Action TYPE codes (NayaCore's ZMK "behaviours", §9.3). */
 export const BEHAVIOUR = Object.freeze({
   BLUETOOTH: 0x00,
   KEY_PRESS: 0x01,
@@ -113,7 +115,7 @@ export const BEHAVIOUR_NAMES = Object.freeze({
   0x0f: 'mouse',
 });
 
-/** LEN des TYPE réellement émis (macro, grave_escape et sticky_key ne le sont jamais). */
+/** LEN of the TYPEs actually emitted (macro, grave_escape and sticky_key never are). */
 export const EMITTED_LEN = Object.freeze({
   0x00: 8,
   0x01: 4,
@@ -130,6 +132,10 @@ export const EMITTED_LEN = Object.freeze({
   0x0f: 8,
 });
 
+/**
+ * Thrown by the stream parsers: English `message`, plus `code` (i18n key) and
+ * `params` (set by `codedError`).
+ */
 export class MalformedStreamError extends Error {
   constructor(message) {
     super(message);
@@ -137,17 +143,14 @@ export class MalformedStreamError extends Error {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Réassemblage des lectures multi-paquets (§6.1)
-// ---------------------------------------------------------------------------
-
 /**
- * Réassemble les paquets de réponse d'une lecture REMAP. Fonction pure,
- * partagée par `Session` et par les tests qui rejouent les captures.
+ * Reassembles the response packets of a REMAP read (§6.1). Pure function,
+ * shared by `Session` and by the tests that replay captures.
  *
- * Lecture propre : chaque paquet commence par le même octet d'index (égal à
- * `expectedIndex` s'il est fourni), les ID valent N-1, N-2, …, 0 (pas de 1
- * exactement), le STATUS vaut 01 sauf sur le dernier paquet (00).
+ * Clean read: every packet starts with the same index byte (equal to
+ * `expectedIndex` if given), IDs are N-1, N-2, …, 0 (step of exactly 1),
+ * STATUS is 01 except on the last packet (00). Deviations are reported in
+ * `problems` (deferred messages), never thrown.
  */
 export function joinPackets(packets, expectedIndex) {
   const problems = [];
@@ -173,11 +176,7 @@ export function joinPackets(packets, expectedIndex) {
   return { index, stream: concatBytes(...parts), ids, statuses, indexes, problems };
 }
 
-// ---------------------------------------------------------------------------
-// Découpage des flux
-// ---------------------------------------------------------------------------
-
-/** Liste des couches ou des configs : entrées `[index][b1][b2][lenNom][nom]`. */
+/** Layer or config list: entries `[index][b1][b2][nameLen][name]`. */
 export function parseList(stream) {
   const entries = [];
   let i = 0;
@@ -214,7 +213,7 @@ function tlvAt(stream, i, what) {
   };
 }
 
-/** Flux d'une couche (§9.2). Les emplacements 0x4A-0x51 ne sont pas du TLV. */
+/** Layer stream (§9.2). Slots 0x4A-0x51 are not TLV. */
 export function parseLayerStream(stream) {
   const records = [];
   let i = 0;
@@ -234,7 +233,7 @@ export function parseLayerStream(stream) {
   return records;
 }
 
-/** Flux d'une config de module (§9.5) : TLV ; TYPE 01 LEN 1 = réglage. */
+/** Module config stream (§9.5): TLV; TYPE 01 LEN 1 = setting. */
 export function parseModuleConfigStream(stream) {
   const records = [];
   let i = 0;
@@ -252,7 +251,7 @@ export function parseModuleConfigStream(stream) {
   return records;
 }
 
-/** Carte LED (§9.6) : enregistrements fixes `[LED][3 octets]`. */
+/** LED map (§9.6): fixed-size records `[LED][3 bytes]`. */
 export function parseLedStream(stream) {
   if (stream.length % LED_RECORD_SIZE !== 0) {
     throw codedError(MalformedStreamError, 'errors.records.ledLength', { length: stream.length });
@@ -268,17 +267,12 @@ export function serializeRecords(records) {
   return concatBytes(...records.map((r) => r.raw));
 }
 
-/** Action `[TYPE][LEN][données]` d'un enregistrement TLV. */
 export function actionOf(record) {
   if (record.kind === 'module-slot' || record.kind === 'led') {
     throw localizedError(TypeError, 'errors.records.notAnAction', { kind: record.kind });
   }
   return record.raw.slice(1);
 }
-
-// ---------------------------------------------------------------------------
-// Décodage lisible des actions (§9.3)
-// ---------------------------------------------------------------------------
 
 const FLAVOURS = ['hold-preferred', 'balanced', 'tap-preferred', 'tap-unless-interrupted'];
 
@@ -293,7 +287,7 @@ const RGB_OPS = {
   0x0f: 'LED_COLOR',
 };
 const RGB_EFFECTS = ['SOLID', 'BREATHE', 'SWIRL', 'SPEC'];
-/** Valeurs de p2 observées pour LED_COLOR (C+B) : WHITE, RED, GREEN, BLUE. */
+/** p2 values seen for LED_COLOR (C+B): WHITE, RED, GREEN, BLUE. */
 const RGB_COLORS = { 0x00000064: 'WHITE', 0x00006464: 'RED', 0x00786464: 'GREEN', 0x00f06464: 'BLUE' };
 
 const MOUSE_SUBTYPES = {
@@ -312,7 +306,7 @@ function keyLabel(usage, page, mods) {
   return [...modifierNames(mods), usageName(page, usage)].join('+');
 }
 
-/** Paramètres p1/p2 d'une action hold ou tap d'un hold-tap → action autonome. */
+/** p1/p2 parameters of a hold-tap's hold or tap action → standalone action. */
 function subAction(type, p) {
   const len = EMITTED_LEN[type];
   if (len === undefined) return null;
@@ -320,12 +314,12 @@ function subAction(type, p) {
 }
 
 /**
- * Décode une action `[TYPE][LEN][données]`. Ne lève jamais d'exception : une
- * action inconnue ou mal formée donne `behaviour: 'unknown'`.
+ * Decodes an action `[TYPE][LEN][data]` (§9.3). Never throws: an unknown or
+ * malformed action gives `behaviour: 'unknown'`.
  */
 export function decodeAction(action) {
   const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
-  // `label` : texte dans la langue courante ; `labelMsg` (non énumérable) : message différé.
+  // `label`: text in the current locale; `labelMsg` (non-enumerable): deferred message.
   const result = (fields, labelMsg) => {
     const out = { ...fields, label: render(labelMsg) };
     Object.defineProperty(out, 'labelMsg', { value: labelMsg });
@@ -449,15 +443,11 @@ export function decodeAction(action) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Encodeurs de l'éditeur v1
-// ---------------------------------------------------------------------------
-
-/** Hold-tap : flavour (hold-preferred) et tapping term de la seule forme capturée (§9.3). */
+/** Hold-tap: flavour (hold-preferred) and tapping term of the only captured shape (§9.3). */
 export const HOLD_TAP_FLAVOUR = 0;
 export const HOLD_TAP_TERM_MS = 200;
 
-/** Masque de modificateurs autorisé : LCTRL, LSHIFT, LALT, LGUI. Bits droits = (H). */
+/** Allowed modifier mask: LCTRL, LSHIFT, LALT, LGUI. Right-hand bits = (H). */
 export const ALLOWED_MODS_MASK = 0x0f;
 
 function checkKey({ usage, page, mods }) {
@@ -477,7 +467,7 @@ function checkKey({ usage, page, mods }) {
   }
 }
 
-/** Touche HID (TYPE 0x01) : `01 04 [usage LE16] [page] [mods]`. */
+/** HID key (TYPE 0x01): `01 04 [usage LE16] [page] [mods]`. */
 export function encodeKey({ usage, page = PAGE.KEYBOARD, mods = 0 }) {
   checkKey({ usage, page, mods });
   return concatBytes(BEHAVIOUR.KEY_PRESS, 4, u16le(usage), page, mods);
@@ -487,21 +477,21 @@ function checkLayer(layer) {
   if (!Number.isInteger(layer) || layer < 0 || layer > 0x1d) throw localizedError(RangeError, 'errors.records.layerIndex', { layer: String(layer) });
 }
 
-/** MO(couche) (TYPE 0x05) : `05 04 [couche u32 LE]`. */
+/** MO(layer) (TYPE 0x05): `05 04 [layer u32 LE]`. */
 export function encodeMo(layer) {
   checkLayer(layer);
   return concatBytes(BEHAVIOUR.MO, 4, u32le(layer));
 }
 
-/** Transparente (TYPE 0x0E) : `0e 00`. */
+/** Transparent (TYPE 0x0E): `0e 00`. */
 export function encodeTrans() {
   return new Uint8Array([BEHAVIOUR.TRANS, 0]);
 }
 
 /**
- * Souris (TYPE 0x0F, LEN 8) : `0f 08 [p1 u32 LE] [p2 i32 LE]`. p1 = 3 : boutons
- * (p2 = masque) ; p1 = 0, 1, 4, 6 : déplacement X, Y, molette verticale,
- * horizontale (p2 = pas signé).
+ * Mouse (TYPE 0x0F, LEN 8): `0f 08 [p1 u32 LE] [p2 i32 LE]`. p1 = 3: buttons
+ * (p2 = mask); p1 = 0, 1, 4, 6: X, Y movement, vertical, horizontal wheel
+ * (p2 = signed step).
  */
 export function encodeMouse(subtype, value) {
   if (!Number.isInteger(subtype) || subtype < 0 || subtype > 8) throw localizedError(RangeError, 'errors.records.mouseSubtype', { subtype: String(subtype) });
@@ -509,28 +499,27 @@ export function encodeMouse(subtype, value) {
   return concatBytes(BEHAVIOUR.MOUSE, 8, u32le(subtype), u32le(value >>> 0));
 }
 
-/** LED (TYPE 0x09, LEN 8) : `09 08 [opération u32 LE] [argument u32 LE]`. */
+/** LED (TYPE 0x09, LEN 8): `09 08 [operation u32 LE] [argument u32 LE]`. */
 export function encodeRgb(operation, argument = 0) {
   if (!Number.isInteger(operation) || operation < 0 || operation > 0xff) throw localizedError(RangeError, 'errors.records.ledOperation', { operation: String(operation) });
   if (!Number.isInteger(argument) || argument < 0 || argument > 0xffffffff) throw localizedError(RangeError, 'errors.records.ledArgument', { argument: String(argument) });
   return concatBytes(BEHAVIOUR.RGB_UG, 8, u32le(operation), u32le(argument));
 }
 
-/** Vrai si `action` (`[TYPE][LEN][données]`) est « aucune action » (`07 00`). */
 export function isNoneAction(action) {
   return action.length === 2 && action[0] === BEHAVIOUR.NONE && action[1] === 0x00;
 }
 
-/** Aucune action (TYPE 0x07) : `07 00`. */
+/** No action (TYPE 0x07): `07 00`. */
 export function encodeNone() {
   return new Uint8Array([BEHAVIOUR.NONE, 0]);
 }
 
 /**
- * Hold-tap (TYPE 0x03, LEN 21) avec hold = MO(couche) et tap = touche HID,
- * seule combinaison observée en capture. L'encodeur accepte d'autres flavours
- * et délais (décodage, tests) ; `writableKeyActionProblems` n'admet à l'écriture
- * que flavour 0, 200 ms et un tap sans modificateur.
+ * Hold-tap (TYPE 0x03, LEN 21) with hold = MO(layer) and tap = HID key, the
+ * only combination seen in captures. The encoder accepts other flavours and
+ * terms (decoding, tests); `writableKeyActionProblems` only allows writing
+ * flavour 0, 200 ms and a tap without modifier.
  */
 export function encodeHoldTap({ layer, tap, termMs = HOLD_TAP_TERM_MS, flavour = HOLD_TAP_FLAVOUR }) {
   checkLayer(layer);
@@ -555,26 +544,21 @@ export function encodeHoldTap({ layer, tap, termMs = HOLD_TAP_TERM_MS, flavour =
   );
 }
 
-// ---------------------------------------------------------------------------
-// Ce qui peut être écrit sur une touche
-// ---------------------------------------------------------------------------
-
-/** Sous-types de souris (p1) de déplacement et de défilement vus dans les configs de modules (C). */
+/** Mouse subtypes (p1) for movement and scroll seen in module configs (C). */
 export const MOUSE_MOVEMENT = Object.freeze({ X: 0, Y: 1, SCROLL_V: 4, SCROLL_H: 6 });
 /**
- * Opérations LED (rgb_ug, argument 0) vues dans un geste de module, seulement en
- * valeur combinée (capture strace-led.txt) : LED_BRIGHTNESS_UP 7, _DOWN 8,
+ * LED operations (rgb_ug, argument 0) seen in a module gesture, only as a
+ * combined value (capture strace-led.txt): LED_BRIGHTNESS_UP 7, _DOWN 8,
  * LED_SPEED_UP 9, _DOWN 10.
  */
 export const GESTURE_LED_OPERATIONS = Object.freeze([0x07, 0x08, 0x09, 0x0a]);
-/** Masques des boutons de souris admis dans un geste : M1 à M4 (vus en capture). */
+/** Mouse button masks allowed in a gesture: M1 to M4 (seen in captures). */
 export const MOUSE_BUTTON_MASKS = Object.freeze([1, 2, 4, 8]);
 
 /**
- * Problèmes qui interdisent d'écrire `action` dans un emplacement de geste de
- * module. Seules les formes vues en capture dans les configs de modules sont
- * admises ; les déplacements et défilements (`movement`) seulement là où le
- * modèle le permet (valeur combinée d'un axe).
+ * Problems that forbid writing `action` to a module gesture slot. Only shapes
+ * seen in captures of module configs are allowed; movements and scrolls
+ * (`movement`) only where the model permits it (combined value of an axis).
  */
 export function writableGestureActionProblems(action, { movement = false } = {}) {
   const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
@@ -616,13 +600,13 @@ function keyPressProblems(usage, page, mods) {
 }
 
 /**
- * Problèmes qui interdisent d'écrire `action` sur une touche de la couche
- * `layer`. Seules les formes et les valeurs observées en capture (C) sont
- * admises, plus les changements de couche connus par le décompilé (G) ; les
- * modificateurs droits, les sous-codes jamais vus, la souris autre qu'un bouton
- * (sous-type 3) et tout hold-tap autre que MO + touche, flavour 0, 200 ms, tap
- * sans modificateur sont refusés. Interdits aussi : trans sur la couche 0,
- * et toute référence à une couche absente de `layerIndices`.
+ * Problems that forbid writing `action` to a key of layer `layer`. Only
+ * shapes and values seen in captures (C) are allowed, plus the layer changes
+ * known from the decompiled code (G); right-hand modifiers, never-seen
+ * sub-codes, mouse actions other than a button (subtype 3) and any hold-tap
+ * other than MO + key, flavour 0, 200 ms, tap without modifier are refused.
+ * Also forbidden: trans on layer 0, and any reference to a layer missing from
+ * `layerIndices`.
  */
 export function writableKeyActionProblems(action, { layer, layerIndices }) {
   const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
@@ -644,7 +628,7 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
         problems.push(msg('protocol.problems.holdTapShape'));
         break;
       }
-      // Seule forme capturée (C) : `05 01 00 c8 00 …` = flavour 0, 200 ms, tap sans modificateur.
+      // Only captured shape (C): `05 01 00 c8 00 …` = flavour 0, 200 ms, tap without modifier.
       if (p.flavour !== HOLD_TAP_FLAVOUR) problems.push(msg('protocol.problems.holdTapFlavour', { flavour: p.flavour, allowed: HOLD_TAP_FLAVOUR }));
       if (p.termMs !== HOLD_TAP_TERM_MS) problems.push(msg('protocol.problems.holdTapTerm', { term: p.termMs, allowed: HOLD_TAP_TERM_MS }));
       if (readU32le(p.holdParams, 4) !== 0 || readU32le(p.tapParams, 4) !== 0) problems.push(msg('protocol.problems.holdTapP2'));
@@ -682,8 +666,8 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
       break;
     }
     case BEHAVIOUR.MOUSE: {
-      // Sur une touche, seul un bouton (sous-type 3, un bit) a été écrit en capture (C+J, M2).
-      // Les sous-types 0, 1, 4 et 6 n'ont été vus que dans des configs de modules.
+      // On a key, only a button (subtype 3, one bit) was written in a capture (C+J, M2).
+      // Subtypes 0, 1, 4 and 6 were only seen in module configs.
       const { subtype, value } = d.params;
       if (subtype !== 3) problems.push(msg('protocol.problems.mouseKeySubtype', { subtype }));
       else if (![1, 2, 4, 8, 0x10].includes(value)) problems.push(msg('protocol.problems.mouseKeyMask', { value }));

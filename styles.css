@@ -1,42 +1,43 @@
-/* Naya Create — configuration libre. Police système, aucun fichier externe.
-   Deux thèmes sur la palette de NayaFlow : sombre (d'origine) et clair. Chaque
-   couleur est une variable `light-dark(clair, sombre)` ; `color-scheme` choisit
-   la valeur : celui du système par défaut, ou celui forcé par l'attribut
-   `data-theme` de <html> (sélecteur « Thème » en bas de page). Les contrôles
-   natifs et les barres de défilement suivent `color-scheme`.
+/* Naya Create — free configuration. System font, no external file.
+   Two themes on the NayaFlow palette: dark (original) and light. Each colour
+   is a `light-dark(light, dark)` variable; `color-scheme` picks the value:
+   the system one by default, or the one forced by the `data-theme` attribute
+   of <html> (footer theme picker). Native controls and scrollbars follow
+   `color-scheme`.
 
-   Contrastes mesurés (WCAG 2.x), thème sombre :
-   - texte #dee3ea : 15,6:1 sur le fond #04080d, 11,2:1 sur popup #29292d ;
-   - secondaire #bab7c1 (--muted : aides, descriptions) : 10,2:1 sur le fond,
-     8,8:1 sur surface #1a1a1d, 7,3:1 sur popup ;
-   - faible #7f848b : 5,3:1 sur le fond, 4,6:1 sur surface, 3,9:1 sur popup
-     (insuffisant) ; seul usage : bouton Reset des modules, sur le fond ;
-   - boutons : blanc sur #4769ca 5,1:1 ; survol #00246b sur #7191f5 4,8:1
-     (blanc n'y donnerait que 3,0:1) ; blanc sur alerte #ac002e 7,5:1 ;
-   - accent #a9bcff : 10,8:1 sur le fond ; #00246b sur #a9bcff 7,7:1 ;
-   - alerte #f73e58 : 5,5:1 sur le fond ; blanc sur bandeau démo #5647ff 5,6:1.
+   Measured contrasts (WCAG 2.x), dark theme:
+   - text #dee3ea: 15.6:1 on background #04080d, 11.2:1 on popup #29292d;
+   - secondary #bab7c1 (--muted: help texts, descriptions): 10.2:1 on the
+     background, 8.8:1 on surface #1a1a1d, 7.3:1 on popup;
+   - faint #7f848b: 5.3:1 on the background, 4.6:1 on surface, 3.9:1 on popup
+     (insufficient); only use: modules Reset button, on the background;
+   - buttons: white on #4769ca 5.1:1; hover #00246b on #7191f5 4.8:1
+     (white would only give 3.0:1); white on alert #ac002e 7.5:1;
+   - accent #a9bcff: 10.8:1 on the background; #00246b on #a9bcff 7.7:1;
+   - alert #f73e58: 5.5:1 on the background; white on demo banner #5647ff 5.6:1.
 
-   Thème clair (fond #f3f5f9, surfaces et popups blancs) :
-   - texte #15181d : 16,3:1 sur le fond, 17,8:1 sur blanc ;
-   - secondaire #474d57 : 7,8:1 sur le fond, 8,5:1 sur blanc, 7,0:1 au minimum
-     sur les fonds de catégorie ; faible #5f656e : 5,4:1 sur le fond ;
-   - accent #3f5bc4 (bleu NayaFlow foncé) : 5,5:1 sur le fond, 6,0:1 sur blanc,
-     5,0:1 sur l'onglet actif #e4eafb, 5,0:1 au minimum sur les fonds de catégorie ;
-   - boutons : blanc sur #3f5bc4 6,0:1, survol blanc sur #2c4499 8,8:1 ;
-     blanc sur alerte #ac002e 7,5:1 ; blanc sur bandeau démo #5647ff 5,6:1 ;
-   - alerte #c01f3a 5,1:1 sur #fde8eb ; ok #17753a 5,0:1 sur #e3f3e8 ;
-     attention #845400 5,7:1 sur #fbf0d6 ;
-   - non textuel (3:1) : focus #3f5bc4 5,5:1 ; bord fort #7a808a 3,6:1 sur le
-     fond ; « modifié » #b45309 4,6:1 sur le fond, 4,2:1 au minimum sur les
-     fonds de catégorie ; interrupteur #1f8a45 4,4:1 sur blanc, 4,0:1 sur le fond ;
-     piste du curseur et interrupteur « off » #7a808a : 3,6:1 sur le fond,
-     4,0:1 sur blanc ; pouce blanc 4,0:1 sur la piste « off », 4,4:1 sur
-     l'interrupteur « on ». */
+   Light theme (background #f3f5f9, white surfaces and popups):
+   - text #15181d: 16.3:1 on the background, 17.8:1 on white;
+   - secondary #474d57: 7.8:1 on the background, 8.5:1 on white, at least
+     7.0:1 on the category backgrounds; faint #5f656e: 5.4:1 on the background;
+   - accent #3f5bc4 (dark NayaFlow blue): 5.5:1 on the background, 6.0:1 on
+     white, 5.0:1 on the active tab #e4eafb, at least 5.0:1 on the category
+     backgrounds;
+   - buttons: white on #3f5bc4 6.0:1, hover white on #2c4499 8.8:1;
+     white on alert #ac002e 7.5:1; white on demo banner #5647ff 5.6:1;
+   - alert #c01f3a 5.1:1 on #fde8eb; ok #17753a 5.0:1 on #e3f3e8;
+     warning #845400 5.7:1 on #fbf0d6;
+   - non-text (3:1): focus #3f5bc4 5.5:1; strong border #7a808a 3.6:1 on the
+     background; "modified" #b45309 4.6:1 on the background, at least 4.2:1 on
+     the category backgrounds; toggle #1f8a45 4.4:1 on white, 4.0:1 on the
+     background; slider track and "off" toggle #7a808a: 3.6:1 on the
+     background, 4.0:1 on white; white thumb 4.0:1 on the "off" track, 4.4:1
+     on the "on" toggle. */
 
 :root {
   color-scheme: light dark;
 
-  /* Palette NayaFlow : light-dark(clair, sombre) */
+  /* NayaFlow palette: light-dark(light, dark) */
   --nf-bg: light-dark(#f3f5f9, #04080d);
   --nf-surface: light-dark(#ffffff, #1a1a1d);
   --nf-popup: light-dark(#ffffff, #29292d);
@@ -58,7 +59,7 @@
   --nf-brand: #5647ff;
   --nf-switch-on: light-dark(#1f8a45, oklch(72.3% 0.219 149.579));
 
-  /* Rôles utilisés par la page */
+  /* Roles used by the page */
   --bg: var(--nf-bg);
   --panel: var(--nf-surface);
   --popup: var(--nf-popup);
@@ -82,9 +83,9 @@
   --shadow: light-dark(rgb(20 24 29 / 0.18), rgb(0 0 0 / 0.5));
   --shadow-soft: light-dark(rgb(20 24 29 / 0.2), rgb(0 0 0 / 0.3));
   --scrim: light-dark(rgb(20 24 29 / 0.45), rgb(0 0 0 / 0.6));
-  /* Contour des couleurs de LED : visible autour d'une LED blanche sur fond clair (3,6:1). */
+  /* LED colour outline: visible around a white LED on a light background (3.6:1). */
   --led-edge: light-dark(var(--nf-outline-strong), var(--nf-outline));
-  /* Pouce des interrupteurs (Modules) : blanc en clair, pour contraster avec la piste « off » et « on ». */
+  /* Toggle thumb (Modules): white in light theme, to contrast with both the "off" and "on" tracks. */
   --switch-thumb: light-dark(#ffffff, var(--nf-bg));
   --mono: ui-monospace, 'SFMono-Regular', 'DejaVu Sans Mono', Menlo, Consolas, monospace;
 
@@ -92,7 +93,7 @@
   --fs-base: 1rem;
   --fs-title: 1.5rem;
 
-  /* Catégories des touches (mode debug) : fond et contour. */
+  /* Key categories (debug mode): background and outline. */
   --cat-key: light-dark(#eef0f4, #1f252d);
   --cat-key-edge: light-dark(#7a808a, #8c9198);
   --cat-holdtap: light-dark(#e3ebfd, #15263f);
@@ -112,7 +113,7 @@
   --cat-unknown: light-dark(#fde4e2, #3a1714);
   --cat-unknown-edge: light-dark(#c01f3a, #f73e58);
 }
-/* Thème forcé par le sélecteur ; sans attribut, celui du système. */
+/* Theme forced by the picker; without the attribute, the system one. */
 :root[data-theme='light'] {
   color-scheme: light;
 }
@@ -124,7 +125,7 @@
   box-sizing: border-box;
 }
 
-/* Les règles « display » des conteneurs ne doivent pas annuler l'attribut hidden. */
+/* Container "display" rules must not override the hidden attribute. */
 [hidden] {
   display: none !important;
 }
@@ -203,8 +204,8 @@ a {
 }
 
 /* ---------------------------------------------------------------------------
-   Écran d'application : grille plein écran
-   bandeaux / barre du haut / [rail | zone principale | tiroir] / journal
+   App screen: full-screen grid
+   banners / top bar / [rail | main area | drawer] / log
    --------------------------------------------------------------------------- */
 .app {
   display: flex;
@@ -224,8 +225,8 @@ a {
   letter-spacing: 0.04em;
 }
 
-/* Barre du haut : titre, résumé de l'appareil, bouton des modifications ;
-   en dessous, les boutons de connexion et le message d'état. */
+/* Top bar: title, device summary, changes button;
+   below, the connection buttons and the status message. */
 .topbar {
   flex: none;
   display: grid;
@@ -323,7 +324,7 @@ a {
   border-color: var(--nf-action-hover);
   color: var(--accent-text);
 }
-/* Flash en échec : style d'alerte (blanc sur #ac002e, 7,5:1) ; le texte « échec de l'écriture » le dit aussi. */
+/* Failed flash: alert style (white on #ac002e, 7.5:1); the "write failed" text says it too. */
 .changes-button.has-failure,
 .changes-button.has-failure:hover:not(:disabled) {
   background: var(--nf-alert-strong);
@@ -360,7 +361,7 @@ a {
   grid-template-columns: 3rem minmax(0, 1fr) auto;
 }
 
-/* Rail de navigation (onglets verticaux) */
+/* Navigation rail (vertical tabs) */
 .rail {
   background: var(--bg);
   border-right: 1px solid var(--border);
@@ -392,7 +393,7 @@ a {
   background: var(--nf-selected);
   color: var(--accent);
 }
-/* Repère de l'onglet actif, collé au bord gauche du rail. */
+/* Active tab marker, stuck to the left edge of the rail. */
 .rail-tabs [role='tab'][aria-selected='true']::before {
   content: '';
   position: absolute;
@@ -407,8 +408,8 @@ a {
   width: 1.5rem;
   height: 1.5rem;
 }
-/* Libellé : nom accessible de l'onglet. Visuellement caché au repos (rogné,
-   mais toujours lu par les lecteurs d'écran), montré en infobulle au survol et au focus. */
+/* Label: accessible name of the tab. Visually hidden at rest (clipped, but
+   still read by screen readers), shown as a tooltip on hover and focus. */
 .rail-label {
   position: absolute;
   left: calc(100% + 0.6rem);
@@ -430,7 +431,7 @@ a {
   clip-path: none;
 }
 
-/* Zone principale : défile seule. */
+/* Main area: scrolls on its own. */
 main {
   min-width: 0;
   min-height: 0;
@@ -442,7 +443,7 @@ main:focus {
   outline: none;
 }
 
-/* Écran d'accueil (aucun profil lu) */
+/* Welcome screen (no profile read) */
 .welcome {
   max-width: 40rem;
   margin: 12vh auto 2rem;
@@ -458,7 +459,7 @@ main:focus {
   text-align: left;
 }
 
-/* Tiroir « Modifications à écrire » : colonne droite de l'espace de travail. */
+/* "Changes to write" drawer: right column of the workspace. */
 .drawer {
   width: min(28rem, 40vw);
   min-height: 0;
@@ -500,7 +501,7 @@ main:focus {
   border-color: transparent;
 }
 
-/* Tiroir du bas : journal des trames. */
+/* Bottom drawer: frame log. */
 .log-drawer {
   flex: none;
   display: flex;
@@ -534,7 +535,7 @@ main:focus {
   margin: 0.3rem 0;
 }
 
-/* Repli sous ~900 px : le rail passe en haut, le tiroir recouvre la zone principale. */
+/* Fallback below ~900 px: the rail moves to the top, the drawer covers the main area. */
 @media (max-width: 900px) {
   .topbar {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -553,7 +554,7 @@ main:focus {
     border-bottom: 1px solid var(--border);
     padding: 0.25rem 0.5rem;
   }
-  /* Sans profil, le rail est vide : pas de bande inutile. */
+  /* Without a profile the rail is empty: no useless strip. */
   .rail:has(> .rail-tabs[hidden]) {
     display: none;
   }
@@ -592,7 +593,7 @@ main:focus {
 }
 
 /* ---------------------------------------------------------------------------
-   Éléments communs
+   Common elements
    --------------------------------------------------------------------------- */
 .hint {
   color: var(--muted);
@@ -641,7 +642,7 @@ input[type='number'] {
   padding: 0.4rem 0.8rem;
 }
 
-/* Champs de saisie : bord fort (limite du composant lisible, 6,3:1 sur le fond). */
+/* Input fields: strong border (readable component boundary, 6.3:1 on the background). */
 select,
 input[type='search'],
 input[type='text'],
@@ -666,8 +667,8 @@ button:hover:not(:disabled),
   border-color: var(--border-strong);
 }
 
-/* Bouton d'action : texte blanc sur #4769ca (5,1:1) ; au survol, #00246b sur #7191f5 (4,8:1).
-   Thème clair : blanc sur #3f5bc4 (6,0:1), au survol blanc sur #2c4499 (8,8:1). */
+/* Action button: white text on #4769ca (5.1:1); on hover, #00246b on #7191f5 (4.8:1).
+   Light theme: white on #3f5bc4 (6.0:1), on hover white on #2c4499 (8.8:1). */
 button.primary {
   background: var(--nf-action);
   border-color: var(--nf-action);
@@ -680,7 +681,7 @@ button.primary:hover:not(:disabled) {
   color: var(--accent-text);
 }
 
-/* Bouton d'alerte : texte blanc sur #ac002e (7,5:1) ; au survol, bord #f73e58. */
+/* Alert button: white text on #ac002e (7.5:1); on hover, #f73e58 border. */
 button.danger {
   background: var(--nf-alert-strong);
   border-color: var(--nf-alert-strong);
@@ -781,7 +782,7 @@ dl.facts dd {
   margin: 0;
 }
 
-/* Onglets horizontaux (couches, modules, gestes) : onglet actif en couleur d'accent. */
+/* Horizontal tabs (layers, modules, gestures): active tab in the accent colour. */
 .tabs {
   display: flex;
   flex-wrap: wrap;
@@ -810,11 +811,10 @@ dl.facts dd {
   border-bottom-style: dashed;
 }
 
-/* Clavier : disposition physique relevée dans NayaFlow (src/ui/layout.js).
-   Le plateau garde ses proportions et suit la largeur disponible ; en dessous
-   d'une largeur lisible, il défile horizontalement. Les tailles de texte sont
-   en cqw (largeur du plateau) pour suivre l'échelle du dessin. Les détails de
-   la touche viennent sous le plateau. */
+/* Keyboard: physical layout measured in NayaFlow (src/ui/layout.js).
+   The board keeps its proportions and follows the available width; below a
+   readable width, it scrolls horizontally. Text sizes are in cqw (board
+   width) to follow the drawing's scale. Key details come below the board. */
 .keymap-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -854,10 +854,10 @@ dl.facts dd {
   font: inherit;
   cursor: pointer;
   overflow: visible;
-  /* Les boîtes englobantes se chevauchent (biseaux de B/N sous les barres
-     d'espace, Entrée/Suppr contre G/H) : seul le contour réel reçoit le
-     pointeur. Le bouton garde le focus clavier, le clic sur le contour (ou
-     sur le libellé, transparent au pointeur) remonte jusqu'à lui. */
+  /* Bounding boxes overlap (B/N bevels under the space bars, Enter/Delete
+     against G/H): only the real outline receives the pointer. The button
+     keeps keyboard focus; a click on the outline (or on the label, which is
+     pointer-transparent) bubbles up to it. */
   pointer-events: none;
 }
 .key .k-shape {
@@ -874,8 +874,8 @@ dl.facts dd {
   stroke-width: 1.6;
   pointer-events: all;
 }
-/* Anneau derrière la touche : invisible au repos, montre la sélection et la
-   recherche sans masquer le trait de la touche (catégorie ou « modifiée »). */
+/* Ring behind the key: invisible at rest, shows selection and search
+   without hiding the key's stroke (category or "modified"). */
 .key .k-ring {
   fill: none;
   stroke: transparent;
@@ -914,8 +914,8 @@ dl.facts dd {
   line-clamp: 3;
   overflow: hidden;
 }
-/* Pas de place pour le rappel « ⌂ » sous un libellé long : il reste dans
-   l'infobulle et le nom accessible. */
+/* No room for the "⌂" hint under a long label: it stays in the tooltip and
+   the accessible name. */
 .key.k-long2 .k-base {
   display: none;
 }
@@ -933,9 +933,9 @@ dl.facts dd {
   font-size: max(8.5px, 0.8cqw);
   color: var(--muted);
 }
-/* Catégories sur le plateau : fond et trait du contour (le nom accessible et
-   l'infobulle nomment aussi la catégorie). Avant les états, qui l'emportent à
-   spécificité égale. */
+/* Categories on the board: background and outline stroke (the accessible
+   name and the tooltip also name the category). Before the states, which win
+   at equal specificity. */
 .key.cat-key .k-body { fill: var(--cat-key); stroke: var(--cat-key-edge); }
 .key.cat-holdtap .k-body { fill: var(--cat-holdtap); stroke: var(--cat-holdtap-edge); }
 .key.cat-layer .k-body { fill: var(--cat-layer); stroke: var(--cat-layer-edge); }
@@ -954,19 +954,19 @@ dl.facts dd {
 .key:focus-visible {
   outline: none;
 }
-/* Anneau de focus sur le contour de la touche (pas sur sa boîte englobante). */
+/* Focus ring on the key outline (not on its bounding box). */
 .key:focus-visible .k-shape {
   filter: drop-shadow(0 0 1.5px var(--focus)) drop-shadow(0 0 1.5px var(--focus));
 }
 .key:focus-visible .k-body {
   stroke-width: 2.4;
 }
-/* États combinables :
-   - modifiée : trait de la touche orange + « ● » (en plus de la catégorie) ;
-   - trouvée : fond vert, anneau vert, « ◎ » ;
-   - sélectionnée : anneau épais couleur d'accent (prioritaire sur « trouvée »).
-   Le trait « modifiée » reste donc visible quand la touche est sélectionnée
-   ou trouvée. */
+/* Combinable states:
+   - modified: orange key stroke + "●" (on top of the category);
+   - found: green background, green ring, "◎";
+   - selected: thick accent-coloured ring (takes precedence over "found").
+   The "modified" stroke therefore stays visible when the key is selected
+   or found. */
 .key.modified .k-body {
   stroke: var(--modified);
   stroke-width: 2.4;
@@ -1010,7 +1010,7 @@ tr.modified td:first-child::before {
   cursor: not-allowed;
 }
 
-/* Zone centrale des modules (lecture seule). */
+/* Central module area (read-only). */
 .module-slot,
 .module-row {
   position: absolute;
@@ -1045,8 +1045,8 @@ tr.modified td:first-child::before {
   margin-right: 0.3rem;
 }
 
-/* Catégories dans la légende : couleur de fond + bord gauche (jamais la
-   couleur seule : chaque entrée est nommée). */
+/* Categories in the legend: background colour + left border (never colour
+   alone: every entry is named). */
 .legend .cat-key { background: var(--cat-key); border-left-color: var(--cat-key-edge); }
 .legend .cat-holdtap { background: var(--cat-holdtap); border-left-color: var(--cat-holdtap-edge); }
 .legend .cat-layer { background: var(--cat-layer); border-left-color: var(--cat-layer-edge); }
@@ -1073,7 +1073,7 @@ tr.modified td:first-child::before {
   padding: 0.05rem 0.5rem;
 }
 
-/* Détails et éditeur */
+/* Details and editor */
 .key-details {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1116,9 +1116,9 @@ tr.modified td:first-child::before {
   margin: 0;
 }
 
-/* Sélecteur graphique : bibliothèque d'actions à droite du plateau (en dessous
-   sur un écran étroit), panneau de la touche choisie sous le plateau. Pas de
-   couleur par catégorie : palette de la page. */
+/* Graphical picker: action library to the right of the board (below on a
+   narrow screen), chosen key panel under the board. No per-category colour:
+   page palette. */
 #view-keymap {
   container: keymap / inline-size;
 }
@@ -1128,7 +1128,7 @@ tr.modified td:first-child::before {
   gap: 1rem;
   min-width: 0;
 }
-/* Largeur de la vue (pas de l'écran) : le tiroir « Modifications » la réduit. */
+/* View width (not screen width): the changes drawer reduces it. */
 @container keymap (min-width: 1240px) {
   .keymap-layout {
     grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem);
@@ -1264,7 +1264,7 @@ button.tile:hover:not([aria-disabled='true']) {
   border-color: var(--border-strong);
 }
 
-/* Panneau de la touche choisie */
+/* Chosen key panel */
 .slots {
   display: flex;
   flex-wrap: wrap;
@@ -1364,7 +1364,7 @@ button.tile:hover:not([aria-disabled='true']) {
   font-weight: 600;
 }
 
-/* Tableaux */
+/* Tables */
 .table-wrap {
   overflow-x: auto;
 }
@@ -1399,7 +1399,7 @@ td code {
   margin-right: 0.3rem;
 }
 
-/* Plan et rapport de flash */
+/* Flash plan and report */
 ol.plan {
   padding-left: 1.4rem;
 }
@@ -1431,7 +1431,7 @@ ol.plan li {
   border-left: 5px solid var(--danger);
 }
 
-/* Journal : hauteur limitée, le <pre> défile seul (suivi du bas dans pushLog). */
+/* Log: limited height, the <pre> scrolls on its own (bottom-following in pushLog). */
 .log {
   max-height: min(16rem, 35vh);
   overflow: auto;
@@ -1454,7 +1454,7 @@ dialog {
 dialog::backdrop {
   background: var(--scrim);
 }
-/* Options repliées de la confirmation (sauvegarde avant écriture). */
+/* Collapsed options of the confirmation (backup before writing). */
 .dialog-options {
   margin: 0.6rem 0;
 }
@@ -1473,14 +1473,14 @@ dialog::backdrop {
   }
 }
 
-/* Modules : écran repris de NayaFlow (liste des configurations, éditeur avec
-   onglets Gestes / Réglages, curseurs, interrupteurs), sur la palette globale. */
+/* Modules: screen modelled on NayaFlow (config list, editor with Gestures /
+   Settings tabs, sliders, toggles), on the global palette. */
 .module-screen {
   --nf-element-high-emphasis: var(--nf-text);
   --nf-element-medium-emphasis: var(--nf-text-2);
   --nf-element-low-emphasis: var(--nf-text-faint);
   --nf-element-outline-variant: var(--nf-outline);
-  /* Piste du curseur et interrupteur « off » : 3:1 au moins sur le fond et les panneaux en clair. */
+  /* Slider track and "off" toggle: at least 3:1 on the background and panels in light theme. */
   --nf-element-deactivated: light-dark(var(--nf-outline-strong), var(--nf-outline));
   --nf-saturated-engaged-surface: var(--nf-accent);
   --nf-function-layer-5-lighter: var(--nf-surface);
@@ -1669,8 +1669,8 @@ dialog::backdrop {
   border: 1px solid transparent;
   border-radius: 4px;
 }
-/* Le padding des champs (0,8rem de chaque côté) ne laissait qu'un chiffre et demi
-   à côté des flèches natives (« 3( » pour 30) : padding réduit, trois chiffres tiennent. */
+/* The field padding (0.8rem on each side) left only one and a half digits
+   next to the native arrows ("3(" for 30): reduced padding, three digits fit. */
 .ms-value-box input.ms-value {
   padding: 0.2rem 0.25rem;
 }
@@ -1700,7 +1700,7 @@ dialog::backdrop {
   color: var(--nf-element-medium-emphasis);
 }
 
-/* Curseur : piste de 0,25rem, partie remplie et poignée en pilule, en couleur d'accent. */
+/* Slider: 0.25rem track, filled part and pill-shaped thumb, in the accent colour. */
 .ms-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -1718,7 +1718,7 @@ dialog::backdrop {
 .ms-slider::-webkit-slider-runnable-track {
   height: 0.25rem;
   border-radius: 999px;
-  /* Partie remplie jusqu'à la poignée (--fill, posé par le rendu). */
+  /* Filled part up to the thumb (--fill, set by the renderer). */
   background: linear-gradient(to right, var(--nf-saturated-engaged-surface) var(--fill, 0%), var(--nf-element-deactivated) var(--fill, 0%));
 }
 .ms-slider::-webkit-slider-thumb {
@@ -1754,7 +1754,7 @@ dialog::backdrop {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--nf-saturated-engaged-surface) 50%, transparent);
 }
 
-/* Interrupteur : vert quand activé, gris (couleur de contour désactivé) sinon. */
+/* Toggle: green when on, grey (disabled outline colour) otherwise. */
 .ms-toggle-row {
   display: flex;
   justify-content: space-between;
@@ -1778,8 +1778,8 @@ dialog::backdrop {
   background: var(--nf-element-deactivated);
 }
 .ms-switch:hover:not(:disabled) {
-  /* Survol : la piste garde la couleur de son état (la règle générale des boutons la
-     remplaçait par le gris de survol, ce qui effaçait le pouce et l'état « activé »). */
+  /* Hover: the track keeps its state colour (the generic button rule
+     replaced it with the hover grey, which hid the thumb and the "on" state). */
   background: var(--nf-element-deactivated);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--nf-saturated-engaged-surface) 50%, transparent);
 }
@@ -1819,7 +1819,7 @@ dialog::backdrop {
   }
 }
 
-/* Gestes des modules (onglet « Gestes ») : un bloc par geste, une ligne par emplacement. */
+/* Module gestures (Gestures tab): one block per gesture, one row per slot. */
 .gestures .nf-group-body {
   padding-top: 1rem;
 }
@@ -1858,7 +1858,7 @@ dialog::backdrop {
   font-size: 1rem;
 }
 
-/* Onglet LED : plateau coloré d'après la carte LED de la couche affichée. */
+/* LED tab: board coloured from the LED map of the displayed layer. */
 .led-maps button[aria-pressed='true'] {
   background: var(--accent);
   color: var(--accent-text);
@@ -1873,7 +1873,7 @@ dialog::backdrop {
   font: inherit;
   cursor: pointer;
   overflow: visible;
-  /* Boîtes englobantes qui se chevauchent : seul le contour reçoit le pointeur (comme .key). */
+  /* Overlapping bounding boxes: only the outline receives the pointer (as for .key). */
   pointer-events: none;
 }
 .led-key .led-shape {
@@ -1924,16 +1924,16 @@ dialog::backdrop {
   height: 2rem;
   padding: 0;
 }
-/* Ligne « Tout le clavier » de l'onglet LED, séparée des barres lumineuses. */
+/* "Whole keyboard" row of the LED tab, separated from the light bars. */
 .led-all {
   margin-top: 1rem;
   padding-top: 0.5rem;
   border-top: 1px solid var(--border);
 }
 
-/* Mode debug : classe `debug` sur <body>, mémorisée dans le navigateur.
-   `.debug-only` : contenu technique (index, octets, trames, aides longues) ;
-   `.normal-only` : version courte du mode normal. */
+/* Debug mode: `debug` class on <body>, stored in the browser.
+   `.debug-only`: technical content (indices, bytes, frames, long help texts);
+   `.normal-only`: short normal-mode version. */
 body:not(.debug) .debug-only {
   display: none !important;
 }
@@ -1953,7 +1953,7 @@ body.debug .normal-only {
 .device-brief .badge {
   cursor: help;
 }
-/* Raisons de « lecture seule » ou « problème », en clair à côté du badge. */
+/* "read-only" or "problem" reasons, in plain text next to the badge. */
 .device-brief .device-reasons {
   font-size: var(--fs-desc);
   color: var(--muted);
@@ -1969,8 +1969,8 @@ body.debug .normal-only {
   white-space: nowrap;
   cursor: pointer;
 }
-/* Ligne du pied de page : Lisez-moi · Mode debug · Thème, centrés sur une même
-   ligne (même hauteur de ligne, séparateurs à intervalles réguliers). */
+/* Footer row: README · Debug mode · Theme · Language, centred on one line
+   (same line height, evenly spaced separators). */
 .footer-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1986,8 +1986,8 @@ body.debug .normal-only {
 .footer-sep {
   color: var(--muted);
 }
-/* Thème : trois petits boutons-icônes (radio). L'actif a un fond et une bordure
-   (pas seulement une couleur) ; les autres n'ont qu'une bordure transparente. */
+/* Theme: three small icon buttons (radio). The active one has a background
+   and a border (not just a colour); the others only a transparent border. */
 .theme-picker {
   display: inline-flex;
   align-items: center;
@@ -2020,10 +2020,10 @@ body.debug .normal-only {
   border-color: var(--accent);
   color: var(--accent);
 }
-/* Mode normal : deuxième action d'une touche à double action (appui long),
-   en couleur d'accent sous l'action de l'appui court, précédée d'un repère de
-   maintien (« ⤓ ») pour ne pas dépendre de la couleur ; la phrase complète est
-   dans l'infobulle et le nom accessible. */
+/* Normal mode: second action of a dual-action key (long press), in the
+   accent colour under the short-press action, preceded by a hold marker
+   ("⤓") so as not to rely on colour; the full sentence is in the tooltip and
+   the accessible name. */
 .key .k-hold::before {
   content: '⤓\00a0';
 }
@@ -2037,15 +2037,15 @@ body.debug .normal-only {
   text-overflow: ellipsis;
 }
 
-/* Icônes des actions (src/ui/action-icons.js) : trait en currentColor, elles
-   prennent la couleur du texte de leur conteneur (aucune couleur ici). */
+/* Action icons (src/ui/action-icons.js): currentColor stroke, they take the
+   text colour of their container (no colour here). */
 .action-icon {
   width: 1.25rem;
   height: 1.25rem;
   flex: none;
   vertical-align: middle;
 }
-/* Couche : icône des calques suivie du numéro. */
+/* Layer: layers icon followed by the number. */
 .ai-layer {
   display: inline-flex;
   align-items: center;
@@ -2053,9 +2053,9 @@ body.debug .normal-only {
   font-weight: 650;
   line-height: 1;
 }
-/* Boutons texte avec icône (src/ui/button-icons.js) : icône à gauche, puis le
-   libellé, qui reste affiché ; l'icône ne rétrécit pas, le libellé peut passer
-   à la ligne. */
+/* Text buttons with an icon (src/ui/button-icons.js): icon on the left, then
+   the label, which stays visible; the icon does not shrink, the label may
+   wrap. */
 button.with-icon,
 .file-button.with-icon {
   display: inline-flex;
@@ -2070,15 +2070,15 @@ button.with-icon .action-icon,
 .file-button.with-icon {
   position: relative;
 }
-/* Fermer le tiroir : icône seule. */
+/* Close the drawer: icon only. */
 .icon-button .button-icon {
   width: 1.25rem;
   height: 1.25rem;
 }
 
-/* Effet LED de la couche (src/ui/effect-picker.js) : quatre boutons-radio
-   graphiques. L'actif a une bordure épaisse, un fond et une coche (pas
-   seulement une couleur). */
+/* Layer LED effect (src/ui/effect-picker.js): four graphical radio buttons.
+   The active one has a thick border, a background and a check mark (not
+   just a colour). */
 .effect-picker {
   display: flex;
   flex-wrap: wrap;
@@ -2127,7 +2127,7 @@ button.with-icon .action-icon,
 .effect-option[aria-checked='true'] .effect-check {
   display: block;
 }
-/* Lecture seule : radios toujours atteignables au clavier (aria-disabled, pas disabled). */
+/* Read-only: radios still keyboard-reachable (aria-disabled, not disabled). */
 .effect-option[aria-disabled='true'] {
   opacity: 0.6;
   cursor: not-allowed;
@@ -2150,7 +2150,7 @@ button.with-icon .action-icon,
   width: 1rem;
   height: 1rem;
 }
-/* Tuiles carrées : l'icône remplace le texte. */
+/* Square tiles: the icon replaces the text. */
 .tile.has-icon .action-icon {
   width: 1.4rem;
   height: 1.4rem;
@@ -2162,8 +2162,8 @@ button.with-icon .action-icon,
   width: 1.2rem;
   height: 1.2rem;
 }
-/* Raccourcis (tuiles larges) : icône à gauche, libellé et combinaison à droite ;
-   trois colonnes de la grille, pour que l'icône laisse la place au libellé. */
+/* Shortcuts (wide tiles): icon on the left, label and combination on the
+   right; three grid columns, so the icon leaves room for the label. */
 .tile.wide {
   grid-column: span 3;
   flex-direction: row;
@@ -2194,7 +2194,7 @@ button.tile.wide:hover:not([aria-disabled='true']) .action-icon,
   width: 1.35rem;
   height: 1.35rem;
 }
-/* Plateau Keymap : icône à la taille de la touche (unités du conteneur, comme le texte). */
+/* Keymap board: icon at key size (container units, like the text). */
 .key .k-icon {
   display: inline-flex;
   line-height: 1;
@@ -2224,7 +2224,7 @@ button.tile.wide:hover:not([aria-disabled='true']) .action-icon,
   width: max(10px, 1.05cqw);
   height: max(10px, 1.05cqw);
 }
-/* Plateau LED : même icône que la touche, en couleur d'encre (contraste sur la LED). */
+/* LED board: same icon as the key, in ink colour (contrast on the LED). */
 .led-key-label .action-icon {
   width: max(12px, 1.6cqw);
   height: max(12px, 1.6cqw);
@@ -2234,7 +2234,7 @@ button.tile.wide:hover:not([aria-disabled='true']) .action-icon,
   height: max(10px, 1.3cqw);
 }
 
-/* Langue : deux petits boutons texte (radio), même logique visuelle que le thème. */
+/* Language: two small text buttons (radio), same visual logic as the theme. */
 .locale-picker {
   display: inline-flex;
   align-items: center;

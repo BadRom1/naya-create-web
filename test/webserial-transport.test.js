@@ -1,4 +1,4 @@
-// Transport Web Serial contre un faux SerialPort (flux WHATWG de Node).
+// Web Serial transport against a fake SerialPort (Node WHATWG streams).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,10 +11,10 @@ import {
 import { setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
-/** Faux SerialPort : mêmes règles que Chrome pour close() (flux non verrouillés). */
+/** Fake SerialPort: same close() rules as Chrome (streams must be unlocked). */
 class MockPort extends EventTarget {
   constructor() {
     super();
@@ -61,7 +61,7 @@ class MockPort extends EventTarget {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-test('ouverture : 115200 bauds, tampon de 4096 octets, puis DTR actif, usbInfo = getInfo()', async () => {
+test('open: 115200 baud, 4096-byte buffer, then DTR on, usbInfo = getInfo()', async () => {
   const port = new MockPort();
   const t = await WebSerialTransport.open(port);
   assert.deepEqual(port.calls, [
@@ -72,7 +72,7 @@ test('ouverture : 115200 bauds, tampon de 4096 octets, puis DTR actif, usbInfo =
   await t.close();
 });
 
-test('lecture en boucle vers setOnData, écriture vers le port', async () => {
+test('read loop to setOnData, write to the port', async () => {
   const port = new MockPort();
   const t = await WebSerialTransport.open(port);
   const got = [];
@@ -86,7 +86,7 @@ test('lecture en boucle vers setOnData, écriture vers le port', async () => {
   await t.close();
 });
 
-test('close() : annule le lecteur, libère les verrous, ferme le port ; écriture ensuite refusée', async () => {
+test('close(): cancels the reader, releases the locks, closes the port; later writes refused', async () => {
   const port = new MockPort();
   const t = await WebSerialTransport.open(port);
   await t.close();
@@ -96,7 +96,7 @@ test('close() : annule le lecteur, libère les verrous, ferme le port ; écritur
   await t.close(); // idempotent
 });
 
-test('événement disconnect : onDisconnect une seule fois, écriture refusée, close() tolérant', async () => {
+test('disconnect event: onDisconnect only once, write refused, close() tolerant', async () => {
   const port = new MockPort();
   let n = 0;
   const t = await WebSerialTransport.open(port, { onDisconnect: () => n++ });
@@ -109,7 +109,7 @@ test('événement disconnect : onDisconnect une seule fois, écriture refusée, 
   assert.equal(t.closed, true);
 });
 
-test('requestLeftPort : filtre limité au Left (jamais le Right 0x00C8)', async () => {
+test('requestLeftPort: filter limited to the Left (never the Right 0x00C8)', async () => {
   let opts = null;
   const serial = { requestPort: async (o) => ((opts = o), 'port') };
   assert.equal(await requestLeftPort(serial), 'port');
@@ -124,12 +124,12 @@ test('isWebSerialAvailable', () => {
   assert.equal(isWebSerialAvailable(undefined), false);
 });
 
-test('I5 : close() aboutit même si une écriture ne se termine jamais', async () => {
+test('I5: close() completes even if a write never finishes', async () => {
   const port = new MockPort();
   const origOpen = port.open.bind(port);
   port.open = async (o) => {
     await origOpen(o);
-    // Puits d'écriture bloqué : write() ne se résout jamais.
+    // Stuck write sink: write() never resolves.
     port.writable = new WritableStream({ write: () => new Promise(() => {}) });
   };
   const t = await WebSerialTransport.open(port, { closeTimeoutMs: 30 });

@@ -1,24 +1,23 @@
 /**
  * @module ui/icons
  *
- * Icônes de l'écran des modules, reprises de NayaFlow avec l'accord de
- * l'utilisateur : icônes des modules Touch, Track et Tune (24×24), icônes
- * Material « outlined » des réglages (speed, trending_up, trending_flat,
- * rotate_right, fitness_center, vibration ; Material Icons, Apache 2.0) et
- * icône du bouton Reset. Seuls les tracés sont repris ; la couleur suit le
- * texte (`currentColor`).
+ * Icons of the modules screen, taken from NayaFlow with the user's consent:
+ * Touch, Track and Tune module icons (24×24), Material "outlined" setting
+ * icons (speed, trending_up, trending_flat, rotate_right, fitness_center,
+ * vibration; Material Icons, Apache 2.0) and the Reset button icon. Only the
+ * paths are reused; the colour follows the text (`currentColor`).
  *
- * API publique : `icon(name, { label? }) → SVGElement` (décorative, `aria-hidden`,
- * sauf si `label` est fourni) ; `iconRootAttrs` et `iconSvg`, constructeur commun
- * avec les icônes des actions (`action-icons.js`).
+ * Public API: `icon(name, { label?, className? }) → SVGElement | null`
+ * (decorative, `aria-hidden`, unless `label` is given); `iconRootAttrs` and
+ * `iconSvg`, builder shared with the action icons (`action-icons.js`).
  *
- * Icônes au trait dessinées pour le projet (actions, boutons, effets, thème) :
- * - `STROKE` : attributs de la racine (trait `currentColor` de 1,75, bouts et
- *   angles arrondis, pas de remplissage) ; `DOT` : petit détail plein ;
- * - `path(d, extra?)`, `rect(x, y, w, h, rx, extra?)`, `circle(cx, cy, r, extra?)` :
- *   formes `[balise, attributs]` ;
- * - `strokeIconSpec(id, shapes, className) → { attrs, shapes }` : description
- *   pure du SVG (racine 24×24 décorative, `data-icon`, `STROKE`).
+ * Stroke icons drawn for the project (actions, buttons, effects, theme):
+ * - `STROKE`: root attributes (1.75 `currentColor` stroke, round caps and
+ *   joins, no fill); `DOT`: small filled detail;
+ * - `path(d, extra?)`, `rect(x, y, w, h, rx, extra?)`, `circle(cx, cy, r, extra?)`:
+ *   `[tag, attributes]` shapes;
+ * - `strokeIconSpec(id, shapes, className) → { attrs, shapes }`: pure SVG
+ *   description (decorative 24×24 root, `data-icon`, `STROKE`).
  */
 
 import { svg } from './dom.js';
@@ -71,15 +70,15 @@ const PATHS = {
 };
 
 /**
- * Attributs de la racine d'une icône 24×24 : décorative (`aria-hidden`), ou
- * image nommée si `label` est fourni. Partagé avec `action-icons.js`.
+ * Root attributes of a 24×24 icon: decorative (`aria-hidden`), or a named
+ * image when `label` is given. Shared with `action-icons.js`.
  */
 export function iconRootAttrs({ className = 'icon', label = null } = {}) {
   const a11y = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' };
   return { class: className, viewBox: '0 0 24 24', width: '24', height: '24', focusable: 'false', ...a11y };
 }
 
-/** Construit le SVG d'une icône : `shapes` = `[[balise, attributs], …]`. Partagé avec `action-icons.js`. */
+/** Builds an icon's SVG: `shapes` = `[[tag, attributes], …]`. Shared with `action-icons.js`. */
 export function iconSvg(attrs, shapes) {
   return svg('svg', attrs, shapes.map(([tag, a]) => svg(tag, a)));
 }
@@ -92,14 +91,13 @@ export const STROKE = Object.freeze({
   'stroke-linejoin': 'round',
 });
 
-/** Petit détail plein (point, trou de serrure, goutte). */
+/** Small filled detail (dot, keyhole, drop). */
 export const DOT = Object.freeze({ fill: 'currentColor', stroke: 'none' });
 
 export const path = (d, extra = {}) => ['path', { d, ...extra }];
 export const rect = (x, y, width, height, rx, extra = {}) => ['rect', { x, y, width, height, rx, ...extra }];
 export const circle = (cx, cy, r, extra = {}) => ['circle', { cx, cy, r, ...extra }];
 
-/** Description pure d'une icône au trait : racine 24×24 décorative, `data-icon` et `STROKE`. */
 export function strokeIconSpec(id, shapes, className) {
   return { attrs: { ...iconRootAttrs({ className }), 'data-icon': id, ...STROKE }, shapes };
 }

@@ -1,32 +1,32 @@
 /**
  * @module device/webserial-transport
  *
- * Transport de `Session` au-dessus de Web Serial (`navigator.serial`,
- * Chrome/Edge/Chromium, contexte sécurisé : https ou localhost).
+ * `Session` transport on top of Web Serial (`navigator.serial`,
+ * Chrome/Edge/Chromium, secure context: https or localhost).
  *
- * Interface du transport (voir `device/session.js`) :
+ * Transport interface (see `device/session.js`):
  * `write(Uint8Array) → Promise<void>`, `setOnData(cb)`, `close() → Promise<void>`.
  *
- * Seule la moitié **Left** (VID 0x37D1, PID 0x0064) est proposée au choix de
- * l'utilisateur : le Right (PID 0x00C8) n'est jamais demandé ni ouvert.
+ * Only the **Left** half (VID 0x37D1, PID 0x0064) is offered to the user:
+ * the Right (PID 0x00C8) is never requested nor opened.
  *
- * API publique :
+ * Public API:
  * - `NAYA_VENDOR_ID` (0x37D1), `NAYA_LEFT_PRODUCT_ID` (0x0064),
  *   `LEFT_PORT_FILTER` (`{ usbVendorId, usbProductId }`), `SERIAL_OPTIONS`.
  * - `isWebSerialAvailable(nav = globalThis.navigator) → boolean`.
- * - `requestLeftPort(serial = navigator.serial) → Promise<SerialPort>` :
- *   fenêtre de choix du navigateur, filtrée sur le Left. À n'appeler que depuis
- *   un geste de l'utilisateur (clic).
- * - `WebSerialTransport.open(port, { onDisconnect?, onError?, closeTimeoutMs? }) → Promise<WebSerialTransport>` :
- *   `port.open({ baudRate: 115200, bufferSize: 4096 })`, puis DTR actif, puis boucle de lecture.
- *   - `close()` : si une écriture est restée bloquée, l'écrivain est abandonné
- *     (`abort`) et chaque étape est bornée par `closeTimeoutMs` (1 s).
- *   - `usbInfo` : `port.getInfo()` (`{ usbVendorId, usbProductId }`), à passer
- *     à `new Session(transport, { usbInfo })`.
- *   - `onDisconnect()` : appelé une fois si le port disparaît (câble débranché,
- *     clavier éteint) ; le transport est alors inutilisable.
- *   - `onError(error)` : erreur de lecture non due à une fermeture.
- *   - `disconnected`, `closed` : état en lecture seule.
+ * - `requestLeftPort(serial = navigator.serial) → Promise<SerialPort>`:
+ *   browser port picker, filtered on the Left. Call only from a user gesture
+ *   (click).
+ * - `WebSerialTransport.open(port, { onDisconnect?, onError?, closeTimeoutMs? }) → Promise<WebSerialTransport>`:
+ *   `port.open({ baudRate: 115200, bufferSize: 4096 })`, then DTR on, then the read loop.
+ *   - `close()`: if a write is stuck, the writer is aborted and each step is
+ *     bounded by `closeTimeoutMs` (1 s).
+ *   - `usbInfo`: `port.getInfo()` (`{ usbVendorId, usbProductId }`), to pass
+ *     to `new Session(transport, { usbInfo })`.
+ *   - `onDisconnect()`: called once if the port goes away (cable unplugged,
+ *     keyboard off); the transport is then unusable.
+ *   - `onError(error)`: read error not caused by a close.
+ *   - `disconnected`, `closed`: read-only state.
  */
 
 import { localizedError } from '../i18n/index.js';
@@ -35,12 +35,12 @@ export const NAYA_VENDOR_ID = 0x37d1;
 export const NAYA_LEFT_PRODUCT_ID = 0x0064;
 export const LEFT_PORT_FILTER = Object.freeze({ usbVendorId: NAYA_VENDOR_ID, usbProductId: NAYA_LEFT_PRODUCT_ID });
 /**
- * Le débit n'a sans doute pas d'importance sur un CDC-ACM (PROTOCOL.md §1).
- * `bufferSize` : tampon de lecture plus grand que les 255 octets par défaut,
- * pour qu'une réponse de 249 octets et ce qui la suit ne débordent pas.
+ * The baud rate most likely does not matter on CDC-ACM (PROTOCOL.md §1).
+ * `bufferSize`: read buffer larger than the default 255 bytes, so a 249-byte
+ * response and whatever follows it do not overflow.
  */
 export const SERIAL_OPTIONS = Object.freeze({ baudRate: 115200, bufferSize: 4096 });
-/** Délai maximal de chaque étape de fermeture quand une écriture est restée bloquée. */
+/** Maximum duration of each close step when a write is stuck. */
 export const CLOSE_STEP_TIMEOUT_MS = 1000;
 
 export function isWebSerialAvailable(nav = globalThis.navigator) {
@@ -70,7 +70,6 @@ export class WebSerialTransport {
     this._disconnectHandler = () => this._handleDisconnect();
   }
 
-  /** Ouvre le port et démarre la lecture. */
   static async open(port, options) {
     const t = new WebSerialTransport(port, options);
     await t._open();
@@ -91,7 +90,7 @@ export class WebSerialTransport {
       try {
         await this.port.close();
       } catch {
-        // déjà fermé
+        // already closed
       }
       throw e;
     }
@@ -115,7 +114,7 @@ export class WebSerialTransport {
     }
   }
 
-  /** Attend `promise` au plus `closeTimeoutMs` ; vrai si elle a abouti. */
+  /** Waits for `promise` at most `closeTimeoutMs`; true if it settled. */
   async _bounded(promise) {
     let timer;
     const timedOut = new Promise((resolve) => {
@@ -129,8 +128,8 @@ export class WebSerialTransport {
   }
 
   /**
-   * Boucle de lecture : un nouveau lecteur est repris tant que le port reste
-   * lisible (une erreur de lecture non fatale libère le flux puis en recrée un).
+   * A new reader is taken as long as the port stays readable (a non-fatal read
+   * error releases the stream, then a new reader is created).
    */
   async _readLoop() {
     while (!this._closing && !this.disconnected && this.port.readable) {
@@ -147,14 +146,14 @@ export class WebSerialTransport {
           try {
             this.onError(e);
           } catch {
-            // un gestionnaire défaillant ne doit pas arrêter la boucle
+            // a failing handler must not stop the loop
           }
         }
       } finally {
         try {
           reader.releaseLock();
         } catch {
-          // lecteur déjà libéré
+          // reader already released
         }
         if (this._reader === reader) this._reader = null;
       }
@@ -168,15 +167,15 @@ export class WebSerialTransport {
       try {
         this.onDisconnect();
       } catch {
-        // rien
+        // ignored
       }
     }
   }
 
   /**
-   * Fermeture propre : annulation du lecteur, fin de la boucle (qui libère le
-   * verrou), libération de l'écrivain, puis fermeture du port. Chaque étape
-   * tolère un port déjà disparu.
+   * Clean close: cancel the reader, wait for the loop to end (it releases the
+   * lock), release the writer, then close the port. Each step tolerates a port
+   * that has already gone away.
    */
   async close() {
     if (this.closed) return;
@@ -185,26 +184,26 @@ export class WebSerialTransport {
       try {
         await this._reader.cancel();
       } catch {
-        // port disparu
+        // port gone
       }
     }
     if (this._loop) {
       try {
         await this._loop;
       } catch {
-        // déjà signalé
+        // already reported
       }
     }
     const stuck = this._pendingWrites > 0;
     if (this._writer) {
       if (stuck) {
-        // Écriture bloquée : on abandonne le flux plutôt que d'attendre sa fin.
+        // Stuck write: abort the stream rather than wait for it to finish.
         await this._bounded(Promise.resolve().then(() => this._writer.abort(localizedError(Error, 'errors.transport.closing'))));
       }
       try {
         this._writer.releaseLock();
       } catch {
-        // déjà libéré
+        // already released
       }
       this._writer = null;
     }
@@ -214,7 +213,7 @@ export class WebSerialTransport {
       try {
         await closing;
       } catch {
-        // port déjà fermé ou disparu
+        // port already closed or gone
       }
     }
     this.port.removeEventListener?.('disconnect', this._disconnectHandler);

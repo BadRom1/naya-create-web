@@ -1,102 +1,104 @@
 /**
  * @module model/module-settings
  *
- * Table unique des réglages des modules Naya (Touch = pavé tactile, Track =
- * trackball, Tune = molette) et de leurs gestes (emplacements, regroupement
- * de NayaFlow, ce qui est modifiable). Utilisée par le modèle
- * (`setModuleSetting`, `setModuleGesture`, `diffToWritePlan`), la liste blanche
- * (contenu de WRITE MODULE CONFIG DATA) et l'interface. Il ne dépend que de
- * `protocol/records.js` (décodage et formes d'actions admises).
- * Choix assumé : `protocol/whitelist.js` et `device/fake-keyboard.js` importent
- * ce module de `model/` (table partagée, sans dépendance en retour).
+ * Single table of the Naya module settings (Touch = touchpad, Track =
+ * trackball, Tune = dial) and of their gestures (slots, NayaFlow grouping,
+ * what is editable). Used by the model (`setModuleSetting`, `setModuleGesture`,
+ * `diffToWritePlan`), the whitelist (WRITE MODULE CONFIG DATA content) and the
+ * UI. Depends only on `protocol/records.js` (decoding, allowed action shapes)
+ * and i18n.
+ * Deliberate choice: `protocol/whitelist.js` and `device/fake-keyboard.js`
+ * import this module from `model/` (shared table, no dependency back).
  *
- * Faits établis par la capture `strace-modules.txt` (26/11/2026, 8 écritures
- * relues à l'identique) :
- * - le type d'une config vient de son entrée dans la liste des configs
- *   (3e octet, `entry.b2`) : 0x00 TOUCH, 0x01 TRACK, 0x02 TUNE, 0x80 vide ;
- *   l'index de la config ne dit rien de son type ;
- * - un flux de config compte 40 enregistrements, index 0x00-0x27 ; les
- *   emplacements de réglages sont, par index (comme NayaCore) : Touch et Track
- *   0x00-0x04, Tune 0x00-0x07 ; au-delà, ce sont des emplacements de gestes ;
- * - un réglage s'écrit `[index] 01 01 [valeur u8]`.
+ * Facts established by capture `strace-modules.txt` (26/11/2026, 8 writes
+ * read back identical):
+ * - a config's type comes from its entry in the config list (3rd byte,
+ *   `entry.b2`): 0x00 TOUCH, 0x01 TRACK, 0x02 TUNE, 0x80 empty; the config
+ *   index says nothing about its type;
+ * - a config stream holds 40 records, indices 0x00-0x27; setting slots are, by
+ *   index (as in NayaCore): Touch and Track 0x00-0x04, Tune 0x00-0x07; above
+ *   that, gesture slots;
+ * - a setting is written `[index] 01 01 [u8 value]`.
  *
- * Bornes et valeurs par défaut : celles de l'interface NayaFlow 1.25.1, pas
- * celles du firmware (inconnues). L'index 0x04 (MODE) n'est réglable nulle part
- * dans NayaFlow : il n'est jamais écrit. Toute valeur écrite reste < 0x80
- * (NayaCore étend chaque octet en signé à la lecture).
+ * Bounds and defaults: those of the NayaFlow 1.25.1 UI, not the firmware's
+ * (unknown). Index 0x04 (MODE) is not adjustable anywhere in NayaFlow: it is
+ * never written. Every written value stays < 0x80 (NayaCore sign-extends each
+ * byte on read).
  *
- * « Crans par tour » (Tune 0x05) : l'octet stocké est un **angle** en degrés,
- * `Math.trunc(360 / crans)` (100 → 3, 25 → 14, 36 → 10 en capture). L'octet fait
- * foi ; pour l'afficher, `crans = Math.floor(360 / angle)`, ramené dans 5-170
- * (l'angle 2 donnerait 180, hors des bornes du curseur).
+ * "Ticks per turn" (Tune 0x05): the stored byte is an **angle** in degrees,
+ * `Math.trunc(360 / ticks)` (100 → 3, 25 → 14, 36 → 10 in capture). The byte
+ * is authoritative; for display, `ticks = Math.floor(360 / angle)`, clamped to
+ * 5-170 (angle 2 would give 180, outside the slider bounds).
  *
- * API publique :
+ * `msg[]` below = deferred i18n messages (`msg()` of `i18n/index.js`).
+ *
+ * Public API:
  * - `MODULE_TYPE` `{ TOUCH, TRACK, TUNE, EMPTY }`, `CONFIG_RECORD_COUNT` (0x28),
  *   `MODE_INDEX` (0x04), `TICK_ANGLE_INDEX` (0x05).
  * - `moduleTypeInfo(typeByte) → { type, key, name, title, settingSlots } | null`.
- * - `settingSlotCount(typeByte) → number` (0 si type inconnu ou vide).
+ * - `settingSlotCount(typeByte) → number` (0 for an unknown or empty type).
  * - `isSettingSlot(typeByte, index)`, `isGestureSlot(typeByte, index)`.
- * - `settingDefs(typeByte) → SettingDef[]` : réglages dans l'ordre d'affichage
- *   de NayaFlow, puis MODE (lecture seule). `settingDef(typeByte, index)`.
+ * - `settingDefs(typeByte) → SettingDef[]`: settings in NayaFlow display order,
+ *   then MODE (read-only). `settingDef(typeByte, index)`.
  *   `SettingDef = { index, key, name, label, description, control: 'slider'|'toggle'|'readonly',
- *   min, max, defaultValue, unit, icon }` (bornes et défaut en unités de l'interface).
- * - `ticksToAngle(crans)`, `angleToTicks(angle)` (crans affichés, bornés à 5-170 ;
- *   null si angle ≤ 0), `TICKS_MIN`, `TICKS_MAX`, `TICK_ANGLES`
- *   (ensemble des angles atteignables depuis 5-170 crans).
- * - `encodeSetting(typeByte, index, valeurInterface) → octet` (lève `RangeError`),
- *   `decodeSetting(typeByte, index, octet) → valeurInterface | null`.
- * - `settingWriteProblems({ configIndex, typeByte, index, value }) → string[]` :
- *   validation d'un octet à écrire (config, type, index, octet), commune au
- *   modèle, au plan et à la liste blanche. `encodeSetting` contrôle en plus la
- *   saisie en unités de l'interface (crans 5-170) avant conversion.
- * - `settingRecordShapeProblems(raw) → string[]` : `raw` doit être `[i] 01 01 [v]`.
- * - `moduleConfigTypes(profile) → Map<indexConfig, typeByte>` (d'après la liste lue).
+ *   min, max, defaultValue, unit, icon }` (bounds and default in UI units).
+ * - `ticksToAngle(ticks)`, `angleToTicks(angle)` (displayed ticks, clamped to
+ *   5-170; null unless a positive integer), `TICKS_MIN`, `TICKS_MAX`, `TICK_ANGLES`
+ *   (set of angles reachable from 5-170 ticks).
+ * - `encodeSetting(typeByte, index, uiValue) → byte` (throws `RangeError`),
+ *   `decodeSetting(typeByte, index, byte) → uiValue | null`.
+ * - `settingWriteProblems({ configIndex, typeByte, index, value }) → msg[]`:
+ *   validation of a byte to write (config, type, index, byte), shared by the
+ *   model, the plan and the whitelist. `encodeSetting` additionally checks the
+ *   input in UI units (ticks 5-170) before conversion.
+ * - `settingRecordShapeProblems(raw) → msg[]`: `raw` must be `[i] 01 01 [v]`.
+ * - `moduleConfigTypes(profile) → Map<configIndex, typeByte>` (from the list read).
  * - `gestureSlotName(typeByte, index)`, `moduleRecordName(typeByte, index)`
- *   (réglage ou geste, sinon null).
- * - Gestes (capture `strace-gestes.txt`, 26/11/2026, 7 écritures relues à
- *   l'identique) : un geste s'écrit comme une touche, `[index][TYPE][LEN][données]` ;
- *   l'effacer, c'est écrire `07 00`.
- *   - `gestureGroups(typeByte) → GestureGroup[]` : onglets et gestes visibles dans
- *     NayaFlow, dans son ordre. `GestureGroup = { key, label, gestures: Gesture[] }`,
+ *   (setting or gesture, otherwise null).
+ * - Gestures (capture `strace-gestes.txt`, 26/11/2026, 7 writes read back
+ *   identical): a gesture is written like a key, `[index][TYPE][LEN][data]`;
+ *   clearing it means writing `07 00`.
+ *   - `gestureGroups(typeByte) → GestureGroup[]`: tabs and gestures visible in
+ *     NayaFlow, in its order. `GestureGroup = { key, label, gestures: Gesture[] }`,
  *     `Gesture = { key, label, kind: 'axis'|'single', first, second, combinable,
- *     halves: [{ slot, label, readonly, combinedOnly }], readonly, nayaflow }` ; pour un
- *     axe, `first` est l'emplacement qui reçoit la 1re action d'une valeur
- *     combinée (octet bas du code NayaCore), `second` la 2e ; `combinable` : l'axe
- *     propose tout le catalogue `COMBINED_VALUES` ; `combinedOnly` : moitié qui ne
- *     s'écrit qu'avec l'autre, en valeur combinée (Tune 0x14) ; `readonly` :
- *     raison de la lecture seule, `nayaflow` : ce que NayaFlow affiche.
+ *     halves: [{ slot, label, readonly, combinedOnly }], readonly, nayaflow }`; for an
+ *     axis, `first` is the slot receiving the 1st action of a combined value
+ *     (low byte of the NayaCore code), `second` the 2nd; `combinable`: the axis
+ *     offers the whole `COMBINED_VALUES` catalogue; `combinedOnly`: half written
+ *     only together with the other one, as a combined value (Tune 0x14);
+ *     `readonly`: reason for read-only, `nayaflow`: what NayaFlow displays.
  *   - `gestureOfSlot(typeByte, index) → { group, gesture, half } | null`.
- *   - `COMBINED_VALUES` : catalogue des valeurs combinées de NayaFlow, valeurs LED
- *     comprises : `{ [clé]: { label, nayaflow, first, second } }`, où `first` et
- *     `second` sont des descripteurs d'action `{ mouse: [p1, p2] }`,
- *     `{ key: [usage, page] }` ou `{ led: opération }` ;
+ *   - `COMBINED_VALUES`: NayaFlow catalogue of combined values, LED values
+ *     included: `{ [key]: { label, nayaflow, first, second } }`, where `first` and
+ *     `second` are action descriptors `{ mouse: [p1, p2] }`,
+ *     `{ key: [usage, page] }` or `{ led: operation }`;
  *     `combinedActions(key, inverted) → { first, second }` (actions),
  *     `combinedValueOf(firstAction, secondAction) → { key, inverted, label } | null`.
- *   - `gestureWriteProblems({ configIndex, typeByte, index, action }) → string[]` :
- *     validation d'une action à écrire dans un geste (emplacement modifiable,
- *     forme admise), commune au modèle, au plan et à la liste blanche.
- *   - `combinedPairProblems(typeByte, records, indexes) → string[]` : un
- *     déplacement, défilement ou LED n'est admis qu'en paire complète formant une
- *     valeur du catalogue, dans le sens de NayaFlow ; une moitié `combinedOnly`
- *     seulement avec l'autre, en valeur du catalogue ou « aucune action » des
- *     deux côtés ; `records` = enregistrements écrits (plan : config cible ;
- *     liste blanche : ceux de la trame).
- *   - `combinedPartnerSlots(typeByte, records, changedIndexes) → number[]` :
- *     emplacements à écrire en plus pour qu'une valeur combinée parte entière.
+ *   - `gestureWriteProblems({ configIndex, typeByte, index, action }) → msg[]`:
+ *     validation of an action to write into a gesture (editable slot, allowed
+ *     shape), shared by the model, the plan and the whitelist.
+ *   - `combinedPairProblems(typeByte, records, indexes) → msg[]`: a pointer
+ *     move, scroll or LED action is only allowed as a complete pair forming a
+ *     catalogue value, in NayaFlow's direction; a `combinedOnly` half only with
+ *     the other one, as a catalogue value or "no action" on both sides;
+ *     `records` = records written (plan: target config; whitelist: those of the
+ *     frame).
+ *   - `combinedPartnerSlots(typeByte, records, changedIndexes) → number[]`:
+ *     extra slots to write so that a combined value goes out whole.
  *
- * Capture `strace-gestes2.txt` (26/11/2026, 14:22-14:28, 3 flashs, 8 écritures
- * accusées) : valeurs combinées Volume sur les pincer/écarter Touch et Tune,
- * déplacement du pointeur sur la rotation du Track ; NayaFlow n'écrit le pincer
- * Tune (0x14) qu'avec l'écarter (0x15) ; une action LED simple part comme une
- * touche nulle `01 04 00 00 00 00` (jamais écrite ici). Capture `strace-led.txt`
- * (15:13, 1 flash, 3 écritures) : une valeur combinée LED s'écrit en rgb_ug.
+ * Capture `strace-gestes2.txt` (26/11/2026, 14:22-14:28, 3 flashes, 8 writes
+ * acknowledged): Volume combined values on Touch and Tune pinch/spread,
+ * pointer move on Track rotation; NayaFlow writes Tune pinch (0x14) only
+ * together with spread (0x15); a single LED action goes out as a null key
+ * `01 04 00 00 00 00` (never written here). Capture `strace-led.txt` (15:13,
+ * 1 flash, 3 writes): an LED combined value is written as rgb_ug.
  */
 
 import { decodeAction, encodeKey, encodeMouse, encodeRgb, isNoneAction, writableGestureActionProblems } from '../protocol/records.js';
 import { localizedError, msg, t } from '../i18n/index.js';
 
 export const MODULE_TYPE = Object.freeze({ TOUCH: 0x00, TRACK: 0x01, TUNE: 0x02, EMPTY: 0x80 });
-/** Nombre d'enregistrements d'une config (index 0x00-0x27) ; NayaCore rejette un index ≥ 0x28. */
+/** Records per config (indices 0x00-0x27); NayaCore rejects an index ≥ 0x28. */
 export const CONFIG_RECORD_COUNT = 0x28;
 export const MODE_INDEX = 0x04;
 export const TICK_ANGLE_INDEX = 0x05;
@@ -136,40 +138,40 @@ export function isGestureSlot(typeByte, index) {
 }
 
 // ---------------------------------------------------------------------------
-// Crans par tour ↔ angle
+// Ticks per turn ↔ angle
 // ---------------------------------------------------------------------------
 
 export const TICKS_MIN = 5;
 export const TICKS_MAX = 170;
 
-/** Angle stocké pour un nombre de crans (troncature, comme NayaCore). */
+/** Stored angle for a tick count (truncated, as NayaCore does). */
 export function ticksToAngle(ticks) {
   return Math.trunc(360 / ticks);
 }
 
 /**
- * Nombre de crans affiché pour un angle lu : `Math.floor(360 / angle)`, ramené
- * dans les bornes du curseur (5-170). null si l'angle ne se convertit pas.
+ * Displayed tick count for a read angle: `Math.floor(360 / angle)`, clamped to
+ * the slider bounds (5-170). null if the angle cannot be converted.
  */
 export function angleToTicks(angle) {
   if (!Number.isInteger(angle) || angle <= 0) return null;
   return Math.min(TICKS_MAX, Math.max(TICKS_MIN, Math.floor(360 / angle)));
 }
 
-/** Angles atteignables depuis l'interface NayaFlow (5 à 170 crans). */
+/** Angles reachable from the NayaFlow UI (5 to 170 ticks). */
 export const TICK_ANGLES = Object.freeze(
   new Set(Array.from({ length: TICKS_MAX - TICKS_MIN + 1 }, (_, i) => ticksToAngle(TICKS_MIN + i))),
 );
 
 // ---------------------------------------------------------------------------
-// Table des réglages
+// Settings table
 // ---------------------------------------------------------------------------
 
 const ALL = [MODULE_TYPE.TOUCH, MODULE_TYPE.TRACK, MODULE_TYPE.TUNE];
 
 /**
- * Réglages, dans l'ordre d'affichage de NayaFlow (orderId) ; `defaultValue`
- * peut dépendre du type. Bornes et défauts : interface NayaFlow.
+ * Settings in NayaFlow display order (orderId); `defaultValue` may depend on
+ * the type. Bounds and defaults: NayaFlow UI.
  */
 const SETTINGS = [
   {
@@ -304,7 +306,7 @@ function resolve(def, typeByte) {
   });
 }
 
-/** Réglages d'un type, ordre NayaFlow, MODE en dernier (lecture seule). */
+/** Settings of a type, NayaFlow order, MODE last (read-only). */
 export function settingDefs(typeByte) {
   if (!TYPES[typeByte]) return [];
   return SETTINGS.filter((d) => d.types.includes(typeByte)).map((d) => resolve(d, typeByte));
@@ -315,21 +317,21 @@ export function settingDef(typeByte, index) {
   return d && TYPES[typeByte] ? resolve(d, typeByte) : null;
 }
 
-/** Libellé d'un réglage en message différé (paramètre d'une erreur ou d'un problème). */
+/** Setting label as a deferred message (parameter of an error or a problem). */
 function settingLabelMsg(typeByte, index) {
   return msg(SETTINGS.find((x) => x.index === index && x.types.includes(typeByte)).label);
 }
 
 // ---------------------------------------------------------------------------
-// Encodage et validation
+// Encoding and validation
 // ---------------------------------------------------------------------------
 
 const hex2 = (n) => n.toString(16).padStart(2, '0');
 const hx = (n) => (Number.isInteger(n) && n >= 0 ? `0x${hex2(n)}` : String(n));
-/** « config c, enregistrement 0xii » (début des problèmes d'écriture). */
+/** "config c, record 0xii" (prefix of write problems). */
 const whereMsg = (configIndex, index) => msg('model.problems.where', { config: String(configIndex), record: hx(index) });
 
-/** Valeur de l'interface → octet stocké. Lève `RangeError` (valeur hors bornes, non entière…). */
+/** UI value → stored byte. Throws `RangeError` (out of bounds, not an integer…). */
 export function encodeSetting(typeByte, index, value) {
   const def = settingDef(typeByte, index);
   if (!def || def.control === 'readonly') throw localizedError(RangeError, 'errors.moduleSettings.notEditable', { index: hx(index) });
@@ -340,18 +342,18 @@ export function encodeSetting(typeByte, index, value) {
   return index === TICK_ANGLE_INDEX ? ticksToAngle(value) : value;
 }
 
-/** Octet stocké → valeur de l'interface (crans pour l'angle). null si non convertible. */
+/** Stored byte → UI value (ticks for the angle). null if not convertible. */
 export function decodeSetting(typeByte, index, byte) {
   if (!Number.isInteger(byte)) return null;
   return index === TICK_ANGLE_INDEX && typeByte === MODULE_TYPE.TUNE ? angleToTicks(byte) : byte;
 }
 
 /**
- * Problèmes qui interdisent d'écrire l'octet `value` dans le réglage `index`
- * de la config `configIndex`, de type `typeByte` (lu dans la liste). Vide = autorisé.
- * Validation de l'octet stocké, commune au modèle, au plan et à la liste blanche
- * (`encodeSetting` contrôle seulement la saisie, en unités de l'interface).
- * `value` absent (`undefined`) : seul l'emplacement (config, type, index) est contrôlé.
+ * Problems that forbid writing byte `value` into setting `index` of config
+ * `configIndex`, of type `typeByte` (read from the list). Empty = allowed.
+ * Validates the stored byte; shared by the model, the plan and the whitelist
+ * (`encodeSetting` only checks the input, in UI units).
+ * `value` omitted (`undefined`): only the slot (config, type, index) is checked.
  */
 export function settingWriteProblems({ configIndex, typeByte, index, value }) {
   const where = whereMsg(configIndex, index);
@@ -368,7 +370,7 @@ export function settingWriteProblems({ configIndex, typeByte, index, value }) {
   if (index >= info.settingSlots) return [msg('model.problems.gestureSlotNotSetting', { where, module: info.name })];
   const def = settingDef(typeByte, index);
   if (!def || def.control === 'readonly') return [msg('model.problems.unknownSetting', { where, module: info.name })];
-  if (value === undefined) return []; // contrôle de l'emplacement seul
+  if (value === undefined) return []; // slot check only
   const label = settingLabelMsg(typeByte, index);
   if (!Number.isInteger(value) || value < 0 || value > 0xff) return [msg('model.problems.byteInvalid', { where, label, value: String(value) })];
   if (value >= 0x80) return [msg('model.problems.byteTooHigh', { where, label, value: hx(value) })];
@@ -382,7 +384,7 @@ export function settingWriteProblems({ configIndex, typeByte, index, value }) {
   return [];
 }
 
-/** Un réglage existant ou écrit doit être exactement `[i] 01 01 [v]`. */
+/** An existing or written setting must be exactly `[i] 01 01 [v]`. */
 export function settingRecordShapeProblems(raw) {
   if (!raw || raw.length !== 4 || raw[1] !== 0x01 || raw[2] !== 0x01) {
     const bytes = raw ? Array.from(raw, hex2).join(' ') : msg('model.problems.absent');
@@ -391,13 +393,13 @@ export function settingRecordShapeProblems(raw) {
   return [];
 }
 
-/** Types des configs d'après la liste lue : `Map<index, typeByte>`. */
+/** Config types from the list read: `Map<index, typeByte>`. */
 export function moduleConfigTypes(profile) {
   return new Map((profile?.moduleConfigList?.entries ?? []).map((e) => [e.index, e.b2]));
 }
 
 // ---------------------------------------------------------------------------
-// Noms des emplacements de gestes (table de NayaCore, rapport (c))
+// Gesture slot names (NayaCore table, report (c))
 // ---------------------------------------------------------------------------
 
 const fingerSlots = (pinch) => [
@@ -419,23 +421,23 @@ export function gestureSlotName(typeByte, index) {
   return GESTURE_NAMES[typeByte]?.[index] ?? null;
 }
 
-/** Nom NayaCore d'un enregistrement de config : réglage ou geste, sinon null. */
+/** NayaCore name of a config record: setting or gesture, otherwise null. */
 export function moduleRecordName(typeByte, index) {
   if (isSettingSlot(typeByte, index)) return settingDef(typeByte, index)?.name ?? null;
   return gestureSlotName(typeByte, index);
 }
 
 // ---------------------------------------------------------------------------
-// Gestes : regroupement de NayaFlow et emplacements modifiables
+// Gestures: NayaFlow grouping and editable slots
 // ---------------------------------------------------------------------------
 
 const LOCKED = 'model.gestures.readonly.locked';
 
-/** Clés de traduction des textes de chaque geste, groupe ou moitié (problèmes d'écriture). */
+/** Translation keys of each gesture, group or half (for write problems). */
 const TEXT_KEYS = new WeakMap();
 const textOf = (k) => (k === null ? null : typeof k === 'string' ? t(k) : t(k.key, k.params));
 const msgOf = (k) => (k === null ? null : typeof k === 'string' ? msg(k) : msg(k.key, k.params));
-/** Remplace les champs `keys` de `obj` (déjà présents, ordre conservé) par des accesseurs traduits. */
+/** Replaces the `keys` fields of `obj` (already present, order kept) with translating getters. */
 function withTexts(obj, keys) {
   for (const [prop, k] of Object.entries(keys)) Object.defineProperty(obj, prop, { get: () => textOf(k), enumerable: true });
   TEXT_KEYS.set(obj, keys);
@@ -443,10 +445,9 @@ function withTexts(obj, keys) {
 }
 
 /**
- * Moitiés d'un axe : `[emplacement, libellé, lectureSeule?]`, dans l'ordre
- * d'affichage. `opts.combinable` : l'axe propose le catalogue des valeurs
- * combinées ; `opts.combinedOnly` : emplacements qui ne s'écrivent qu'en valeur
- * combinée (avec l'autre moitié).
+ * Axis halves: `[slot, label, readonly?]`, in display order. `opts.combinable`:
+ * the axis offers the combined-value catalogue; `opts.combinedOnly`: slots
+ * written only as a combined value (with the other half).
  */
 const gestureTexts = (label, opts) => ({
   label,
@@ -494,7 +495,7 @@ const single = (key, label, slot, opts = {}) =>
     },
     gestureTexts(label, opts),
   );
-/** Groupe de gestes (onglet de NayaFlow). */
+/** Gesture group (NayaFlow tab). */
 const group = (key, label, gestures) => withTexts({ key, label: null, gestures }, { label });
 
 const UP = 'model.gestures.half.up';
@@ -503,15 +504,15 @@ const LEFT = 'model.gestures.half.left';
 const RIGHT = 'model.gestures.half.right';
 
 /**
- * Gestes affichés par NayaFlow (rapport UI §2, table des emplacements (c)).
- * Axes combinables (`combinable`, tout le catalogue `COMBINED_VALUES`) : ceux
- * où une lecture ou une capture montre une valeur combinée (orientation
- * `first`/`second` vérifiée sur le clavier), plus les pincer/écarter 2 doigts
- * Touch et Tune (capture `strace-gestes2.txt`). Ailleurs (molette Tune, Tune 2
- * et 3 doigts horizontal, axes `lockedToSplit` de NayaFlow : Touch 3 et 4
- * doigts), les moitiés se modifient séparément.
- * Masqués comme dans NayaFlow : doubles appuis, RELEASE_n, pincer 3/4 doigts du
- * Touch, Tune 4 doigts, Track 0x0f-0x13, emplacements `00 00`.
+ * Gestures displayed by NayaFlow (UI report §2, slot table (c)).
+ * Combinable axes (`combinable`, whole `COMBINED_VALUES` catalogue): those
+ * where a read or a capture shows a combined value (`first`/`second`
+ * orientation checked on the keyboard), plus Touch and Tune 2-finger
+ * pinch/spread (capture `strace-gestes2.txt`). Elsewhere (Tune dial, Tune 2-
+ * and 3-finger horizontal, NayaFlow `lockedToSplit` axes: Touch 3 and 4
+ * fingers), the halves are edited separately.
+ * Hidden as in NayaFlow: double taps, RELEASE_n, Touch 3/4-finger pinch,
+ * Tune 4 fingers, Track 0x0f-0x13, `00 00` slots.
  */
 const GESTURE_GROUPS = {
   [MODULE_TYPE.TOUCH]: [
@@ -574,14 +575,14 @@ const GESTURE_GROUPS = {
         0x14,
         0x15,
         [[0x14, 'model.gestures.half.pinch'], [0x15, 'model.gestures.half.spread']],
-        // NayaFlow n'écrit 0x14 qu'avec 0x15, en valeur combinée (capture strace-gestes2.txt).
+        // NayaFlow writes 0x14 only together with 0x15, as a combined value (capture strace-gestes2.txt).
         { combinable: true, combinedOnly: [0x14] },
       ),
       single('tap:tune:2_fingers', 'model.gestures.tap', 0x0e),
     ]),
     group('3_fingers', 'model.gestures.group.threeFingers', [
-      // 0x18 : NayaFlow y écrit une touche (C_VOLUME_UP, capture strace-gestes2.txt) ;
-      // 0x19 n'a jamais été écrit autrement qu'en action LED (touche nulle).
+      // 0x18: NayaFlow writes a key there (C_VOLUME_UP, capture strace-gestes2.txt);
+      // 0x19 was never written other than as an LED action (null key).
       axis(
         'vertical:tune:3_fingers',
         'model.gestures.vertical',
@@ -607,7 +608,7 @@ export function gestureGroups(typeByte) {
   return GESTURE_GROUPS[typeByte] ?? [];
 }
 
-/** Geste et moitié qui contiennent un emplacement (null si l'emplacement n'est pas affiché par NayaFlow). */
+/** Gesture and half containing a slot (null if NayaFlow does not display the slot). */
 export function gestureOfSlot(typeByte, index) {
   for (const group of gestureGroups(typeByte)) {
     for (const gesture of group.gestures) {
@@ -619,20 +620,20 @@ export function gestureOfSlot(typeByte, index) {
 }
 
 /**
- * Catalogue des valeurs combinées de NayaFlow (`flow-bg-server.exe`, frontendType
- * « value »), dans son ordre. Les valeurs LED (V_LED_BRIGHTNESS, V_LED_SPEED)
- * s'écrivent en rgb_ug `09 08 [op] 00 00 00 00` (capture strace-led.txt) ; une
- * action LED **simple** dans une moitié, elle, part comme une touche nulle
- * `01 04 00 00 00 00` (confirmé deux fois) et n'est jamais proposée. L'actionCode NayaFlow
- * est « 1re - 2e » : `first` va à l'emplacement de l'octet bas du code NayaCore,
- * `second` à l'autre (règle vérifiée sur les lectures : Touch 0x0e/0x0d,
- * Track 0x06/0x05 et 0x09/0x0a, Tune 0x11/0x10 et 0x14/0x15 écrits en capture).
- * Action : `{ mouse: [p1, p2] }` (souris `0f 08`), `{ key: [usage, page] }`
- * (touche `01 04`, sans modificateur) ou `{ led: opération }` (rgb_ug `09 08`).
+ * NayaFlow catalogue of combined values (`flow-bg-server.exe`, frontendType
+ * "value"), in its order. LED values (V_LED_BRIGHTNESS, V_LED_SPEED) are
+ * written as rgb_ug `09 08 [op] 00 00 00 00` (capture strace-led.txt); a
+ * **single** LED action in one half goes out as a null key
+ * `01 04 00 00 00 00` (confirmed twice) and is never offered. The NayaFlow
+ * actionCode is "1st - 2nd": `first` goes to the slot of the NayaCore code's
+ * low byte, `second` to the other (rule checked on reads: Touch 0x0e/0x0d,
+ * Track 0x06/0x05 and 0x09/0x0a, Tune 0x11/0x10 and 0x14/0x15 written in capture).
+ * Action: `{ mouse: [p1, p2] }` (mouse `0f 08`), `{ key: [usage, page] }`
+ * (key `01 04`, no modifier) or `{ led: operation }` (rgb_ug `09 08`).
  */
 const KEYBOARD = 0x07;
 const CONSUMER = 0x0c;
-/** Valeur du catalogue : libellé traduit à la lecture (`labelKey` non énumérable). */
+/** Catalogue value: label translated on access (`labelKey` is non-enumerable). */
 const combined = (labelKey, fields) =>
   Object.defineProperty(
     {
@@ -673,7 +674,7 @@ function encodeCombinedAction(a) {
   return encodeKey({ usage: a.key[0], page: a.key[1], mods: 0 });
 }
 
-/** Actions des deux emplacements d'une valeur combinée (`inverted` : sens inversé). */
+/** Actions of both slots of a combined value (`inverted`: reversed direction). */
 export function combinedActions(key, inverted = false) {
   const v = Object.hasOwn(COMBINED_VALUES, key) ? COMBINED_VALUES[key] : null;
   if (!v) throw localizedError(RangeError, 'errors.moduleSettings.combinedUnknown', { key: String(key) });
@@ -683,7 +684,7 @@ export function combinedActions(key, inverted = false) {
 
 const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** Valeur combinée reconnue dans les actions des deux emplacements d'un axe, sinon null. */
+/** Combined value recognised in the actions of an axis's two slots, otherwise null. */
 export function combinedValueOf(firstAction, secondAction) {
   if (!firstAction || !secondAction) return null;
   for (const key of Object.keys(COMBINED_VALUES)) {
@@ -695,19 +696,19 @@ export function combinedValueOf(firstAction, secondAction) {
   return null;
 }
 
-/** Valeur du catalogue faite de déplacements, défilements ou LED (jamais écrits en moitié isolée). */
+/** Catalogue value made of pointer moves, scrolls or LED actions (never written as a lone half). */
 const isPairOnlyValue = (v) => Boolean(v.first.mouse) || v.first.led !== undefined;
 
-/** Déplacement, défilement ou LED : ne s'écrit qu'en valeur combinée complète. */
+/** Pointer move, scroll or LED action: written only as a complete combined value. */
 function isPairOnlyAction(action) {
   const d = decodeAction(action);
   return (d.behaviour === 'mouse' && d.params.subtype !== 3) || d.behaviour === 'rgb_ug';
 }
 
 /**
- * Problèmes qui interdisent d'écrire `action` (`[TYPE][LEN][données]`) dans
- * l'emplacement `index` de la config `configIndex`, de type `typeByte` (lu dans
- * la liste). Vide = autorisé. Commune au modèle, au plan et à la liste blanche.
+ * Problems that forbid writing `action` (`[TYPE][LEN][data]`) into slot
+ * `index` of config `configIndex`, of type `typeByte` (read from the list).
+ * Empty = allowed. Shared by the model, the plan and the whitelist.
  */
 export function gestureWriteProblems({ configIndex, typeByte, index, action }) {
   const where = whereMsg(configIndex, index);
@@ -735,15 +736,14 @@ function combinableAxes(typeByte) {
 const combinedOnlySlots = (g) => g.halves.filter((h) => h.combinedOnly).map((h) => h.slot);
 
 /**
- * Sur un axe combinable, un déplacement, un défilement ou une LED n'est admis qu'en
- * valeur combinée complète : les deux emplacements présents dans `records`,
- * formant une valeur du catalogue, dans le sens de NayaFlow (une paire
- * inversée, ou deux fois le même sens, est refusée). Une moitié `combinedOnly`
- * (Tune 0x14) ne s'écrit qu'avec l'autre, en valeur du catalogue ou « aucune
- * action » des deux côtés (seules formes vues en capture). Seuls les axes dont
- * un emplacement figure dans `indexes` sont contrôlés. Plan : `records` =
- * config cible ; liste blanche : les enregistrements de la trame (une moitié
- * isolée y est donc refusée).
+ * On a combinable axis, a pointer move, scroll or LED action is only allowed as
+ * a complete combined value: both slots present in `records`, forming a
+ * catalogue value, in NayaFlow's direction (a reversed pair, or the same
+ * direction twice, is refused). A `combinedOnly` half (Tune 0x14) is written
+ * only with the other one, as a catalogue value or "no action" on both sides
+ * (the only shapes seen in capture). Only axes with a slot in `indexes` are
+ * checked. Plan: `records` = target config; whitelist: the frame's records (so
+ * a lone half is refused there).
  */
 export function combinedPairProblems(typeByte, records, indexes) {
   const byIndex = new Map(records.map((r) => [r.index, r]));
@@ -774,11 +774,11 @@ export function combinedPairProblems(typeByte, records, indexes) {
 }
 
 /**
- * Emplacements à écrire en plus des `changedIndexes` pour qu'une valeur
- * combinée parte entière dans la même commande (l'autre moitié peut être
- * inchangée sur l'appareil) : axe portant un déplacement, un défilement ou une LED, ou
- * moitié `combinedOnly` modifiée (dans ce sens seulement : l'autre moitié
- * modifiée seule n'entraîne pas la moitié `combinedOnly`).
+ * Slots to write in addition to `changedIndexes` so that a combined value goes
+ * out whole in the same command (the other half may be unchanged on the
+ * device): axis carrying a pointer move, scroll or LED action, or a modified
+ * `combinedOnly` half (one way only: the other half modified alone does not
+ * pull in the `combinedOnly` half).
  */
 export function combinedPartnerSlots(typeByte, records, changedIndexes) {
   const byIndex = new Map(records.map((r) => [r.index, r]));

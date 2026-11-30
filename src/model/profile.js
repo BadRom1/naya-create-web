@@ -1,62 +1,64 @@
 /**
  * @module model/profile
  *
- * Profil d'un clavier Naya Create (Left) : ce qu'on lit, ce qu'on édite, ce
- * qu'on compare et ce qu'on sauvegarde. Aucune entrée/sortie ici : tout est pur.
+ * Profile of a Naya Create keyboard (Left): what is read, edited, compared and
+ * backed up. No I/O here: everything is pure.
  *
- * API publique :
+ * `msg[]` below = deferred i18n messages (`msg()` of `i18n/index.js`). Errors
+ * are localized: English `message`, plus `code` (dictionary key) and `params`.
+ *
+ * Public API:
  * - `class Profile`
  *   - `Profile.fromStreams({ fw, layerList, layers, moduleConfigList, moduleConfigs, ledMaps, activityTimeouts })`
- *     où `layerList` / `moduleConfigList` sont des flux (octet `00` retiré),
- *     `layers` / `moduleConfigs` / `ledMaps` des tableaux `[{ index, stream }]`
- *     et `activityTimeouts` 12 octets (ou null). Lève `MalformedStreamError`
- *     si un flux ne se découpe pas exactement.
- *   - champs : `fw` (« a.b.c.d » ou null), `layerList` `{ raw, entries }`
- *     (entrées de `parseList`, plus `orderId` = `b1` et `effect` = `b2`, l'effet
- *     LED de la couche, voir `model/layer-effects`),
+ *     where `layerList` / `moduleConfigList` are streams (`00` byte removed),
+ *     `layers` / `moduleConfigs` / `ledMaps` arrays `[{ index, stream }]`
+ *     and `activityTimeouts` 12 bytes (or null). Throws `MalformedStreamError`
+ *     if a stream does not split exactly.
+ *   - fields: `fw` ("a.b.c.d" or null), `layerList` `{ raw, entries }`
+ *     (`parseList` entries, plus `orderId` = `b1` and `effect` = `b2`, the
+ *     layer's LED effect, see `model/layer-effects`),
  *     `layers` `[{ index, records }]`, `moduleConfigList` `{ raw, entries }`,
  *     `moduleConfigs` `[{ index, records }]`, `ledMaps` `[{ index, records }]`,
- *     `activityTimeouts` (Uint8Array(12) ou null).
+ *     `activityTimeouts` (Uint8Array(12) or null).
  *   - `layerIndices`, `layer(i)`, `moduleConfig(i)`, `ledMap(i)`, `streams()`, `clone()`.
- *   Un Profile n'est jamais modifié en place par ce module : les fonctions
- *   d'édition renvoient une copie.
+ *   This module never mutates a Profile: edit functions return a copy.
  * - `fwToString(bytes4) → 'a.b.c.d'`.
- * - `profileFromReadBlocks({ fw, blocks, activityTimeouts }) → Profile` :
- *   assemble un profil à partir des lectures REMAP brutes (voir `checkCleanRead`
- *   pour la forme de `blocks`).
- * - `structuralProblems(profile) → string[]` : 3 couches de 74 touches, 4 configs,
- *   une carte LED par couche, index uniques, délais de 12 octets…
- * - `checkCleanRead(profile, stats) → string[]` : vide si la lecture est propre.
- *   `stats = { bytesDiscarded, invalidFrames, unexpectedFrames, blocks }` avec
- *   `blocks = [{ cmd, index, packets: [{ id, status, data }] }]` (une entrée par
- *   lecture REMAP).
- * - `setKey(profile, layer, keyIndex, action) → Profile` (action = `[TYPE][LEN][données]`).
- * - `setModuleGesture(profile, configIndex, index, action) → Profile` : action
- *   `[TYPE][LEN][données]` d'un geste de module ; lève `RangeError` si
- *   `gestureWriteProblems` le refuse.
- * - `setModuleSetting(profile, configIndex, settingIndex, value) → Profile` :
- *   `value` est l'octet stocké (voir `model/module-settings` pour l'encodage) ;
- *   lève `RangeError` si `settingWriteProblems` le refuse.
- * - `layerListEntry(profile, layer) → entrée | null` : entrée de la couche dans
- *   la liste des couches.
- * - `replaceLayerListEntry(profile, layer, raw) → Profile` : remplace l'entrée
- *   (octets bruts `[index][order_id][effet][len][nom]`) de la couche `layer` ;
- *   lève `RangeError` si la couche est absente de la liste ou y figure deux fois.
- * - `setLayerEffect(profile, layer, effect) → Profile` : change l'effet LED
- *   (0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl) de l'entrée `layer` de la liste
- *   des couches ; order_id et nom restent ceux lus. Lève `RangeError` si
- *   l'effet n'est pas défini ou si la couche est absente de la liste.
- * - `setLedValues(profile, mapIndex, ledIndices, value) → Profile` : donne la
- *   valeur `value` (3 octets `[H lo][H hi][S]`, voir `model/led-colors`) aux
- *   LED `ledIndices` de la carte LED `mapIndex` ; lève `RangeError` si
- *   `ledValueProblems` la refuse ou si une LED est absente de la carte.
- * - `compareProfiles(expected, actual) → Difference[]` : écarts sur les données
- *   REMAP (listes, couches, configs, cartes LED), enregistrement par enregistrement.
- * - `diffToWritePlan(deviceProfile, targetProfile) → WriteCommand[]` ; lève
- *   `PlanError` (champ `errors`) au lieu de produire un plan partiel.
+ * - `profileFromReadBlocks({ fw, blocks, activityTimeouts }) → Profile`:
+ *   builds a profile from raw REMAP reads (see `checkCleanRead` for the shape
+ *   of `blocks`).
+ * - `structuralProblems(profile) → msg[]`: 3 layers of 74 keys, 4 configs,
+ *   one LED map per layer, unique indices, 12-byte timeouts…
+ * - `checkCleanRead(profile, stats) → msg[]`: empty if the read is clean.
+ *   `stats = { bytesDiscarded, invalidFrames, unexpectedFrames, blocks }` with
+ *   `blocks = [{ cmd, index, packets: [{ id, status, data }] }]` (one entry per
+ *   REMAP read).
+ * - `setKey(profile, layer, keyIndex, action) → Profile` (action = `[TYPE][LEN][data]`).
+ * - `setModuleGesture(profile, configIndex, index, action) → Profile`: module
+ *   gesture action `[TYPE][LEN][data]`; throws `RangeError` if
+ *   `gestureWriteProblems` refuses it.
+ * - `setModuleSetting(profile, configIndex, settingIndex, value) → Profile`:
+ *   `value` is the stored byte (see `model/module-settings` for the encoding);
+ *   throws `RangeError` if `settingWriteProblems` refuses it.
+ * - `layerListEntry(profile, layer) → entry | null`: the layer's entry in the
+ *   layer list.
+ * - `replaceLayerListEntry(profile, layer, raw) → Profile`: replaces the entry
+ *   (raw bytes `[index][order_id][effect][len][name]`) of layer `layer`;
+ *   throws `RangeError` if the layer is missing from the list or listed twice.
+ * - `setLayerEffect(profile, layer, effect) → Profile`: changes the LED effect
+ *   (0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl) of entry `layer` of the layer
+ *   list; order_id and name stay as read. Throws `RangeError` if the effect is
+ *   undefined or the layer is missing from the list.
+ * - `setLedValues(profile, mapIndex, ledIndices, value) → Profile`: gives value
+ *   `value` (3 bytes `[H lo][H hi][S]`, see `model/led-colors`) to LEDs
+ *   `ledIndices` of LED map `mapIndex`; throws `RangeError` if
+ *   `ledValueProblems` refuses it or an LED is missing from the map.
+ * - `compareProfiles(expected, actual) → Difference[]`: differences in REMAP
+ *   data (lists, layers, configs, LED maps), record by record.
+ * - `diffToWritePlan(deviceProfile, targetProfile) → WriteCommand[]`; throws
+ *   `PlanError` (field `errors`: msg[]) instead of producing a partial plan.
  *   `WriteCommand = { type: 0x30, cmd, index, data: Uint8Array, description }`.
- * - `LED_PER_COMMAND` (60) : LED par commande WRITE LED MAP DATA.
- * - `toBackup(profile, meta?) → object` / `fromBackup(json) → Profile` ; lève
+ * - `LED_PER_COMMAND` (60): LEDs per WRITE LED MAP DATA command.
+ * - `toBackup(profile, meta?) → object` / `fromBackup(json) → Profile`; throws
  *   `BackupError`. `BACKUP_FORMAT`, `BACKUP_VERSION`.
  */
 
@@ -101,7 +103,7 @@ export function fwToString(bytes) {
   return Array.from(bytes).join('.');
 }
 
-/** Messages sans doublon (comparés par leur texte). */
+/** Messages without duplicates (compared by text). */
 function uniqueMsgs(list) {
   const seen = new Set();
   return list.filter((m) => !seen.has(String(m)) && seen.add(String(m)));
@@ -122,7 +124,7 @@ export class Profile {
     this.activityTimeouts = activityTimeouts;
   }
 
-  /** Construit un profil à partir des flux réassemblés (§6.1). */
+  /** Builds a profile from reassembled streams (§6.1). */
   static fromStreams({ fw = null, layerList, layers, moduleConfigList, moduleConfigs, ledMaps, activityTimeouts = null }) {
     const list = (raw) => ({ raw: raw.slice(), entries: parseList(raw) });
     const layerListOf = (raw) => {
@@ -166,7 +168,7 @@ export class Profile {
     return this.ledMaps.find((m) => m.index === i);
   }
 
-  /** Flux reconstitués à partir des enregistrements (octets bruts). */
+  /** Streams rebuilt from the records (raw bytes). */
   streams() {
     const s = (items) => items.map(({ index, records }) => ({ index, stream: serializeRecords(records) }));
     return {
@@ -186,10 +188,10 @@ export class Profile {
 }
 
 /**
- * Profil à partir des lectures REMAP brutes d'une séquence §8 :
- * `blocks = [{ cmd, index, packets: [{ id, status, data }] }]`. Chaque bloc est
- * réassemblé par `joinPackets` (octet d'index retiré de chaque paquet). Utilisé
- * par `Session.readProfile` comme par les tests qui rejouent les captures.
+ * Profile from the raw REMAP reads of a §8 sequence:
+ * `blocks = [{ cmd, index, packets: [{ id, status, data }] }]`. Each block is
+ * reassembled by `joinPackets` (index byte removed from each packet). Used by
+ * `Session.readProfile` and by the tests that replay captures.
  */
 export function profileFromReadBlocks({ fw = null, blocks, activityTimeouts = null }) {
   const R = CMD.REMAP;
@@ -220,7 +222,7 @@ export function profileFromReadBlocks({ fw = null, blocks, activityTimeouts = nu
 }
 
 // ---------------------------------------------------------------------------
-// Lecture propre
+// Clean read
 // ---------------------------------------------------------------------------
 
 function duplicateIndexes(records) {
@@ -230,7 +232,7 @@ function duplicateIndexes(records) {
   return [...dup];
 }
 
-/** Contrôles de structure communs à la lecture propre et à l'import de sauvegarde. */
+/** Structure checks shared by the clean-read check and backup import. */
 export function structuralProblems(profile) {
   const p = [];
   const listIdx = profile.layerList.entries.map((e) => e.index);
@@ -268,8 +270,8 @@ export function structuralProblems(profile) {
 }
 
 /**
- * Problèmes qui rendent une lecture impropre à servir de base à une écriture.
- * Liste vide = lecture propre.
+ * Problems that make a read unfit to serve as the base of a write.
+ * Empty list = clean read.
  */
 export function checkCleanRead(profile, stats) {
   const p = [];
@@ -289,7 +291,7 @@ export function checkCleanRead(profile, stats) {
 }
 
 // ---------------------------------------------------------------------------
-// Édition
+// Editing
 // ---------------------------------------------------------------------------
 
 function replaceRecord(records, index, raw, parse) {
@@ -302,10 +304,10 @@ function replaceRecord(records, index, raw, parse) {
 }
 
 /**
- * Remplace l'action de la touche `keyIndex` (0x00-0x49) de la couche `layer`.
- * Renvoie un nouveau profil. Refuse : index hors touches, action non
- * inscriptible (voir `writableKeyActionProblems`), trans sur la couche 0,
- * changement de couche vers une couche inexistante.
+ * Replaces the action of key `keyIndex` (0x00-0x49) of layer `layer`. Returns
+ * a new profile. Refuses: index outside the keys, non-writable action (see
+ * `writableKeyActionProblems`), trans on layer 0, layer switch to a
+ * non-existent layer.
  */
 export function setKey(profile, layer, keyIndex, action) {
   if (!Number.isInteger(keyIndex) || keyIndex < KEY_FIRST || keyIndex > KEY_LAST) {
@@ -322,10 +324,10 @@ export function setKey(profile, layer, keyIndex, action) {
 }
 
 /**
- * Change l'effet LED d'une couche : seul l'octet d'effet de son entrée dans la
- * liste des couches change ; index, order_id, longueur et nom restent ceux lus.
- * Refuse (RangeError) : effet hors 0..3, couche absente de la liste ou
- * présente deux fois.
+ * Changes a layer's LED effect: only the effect byte of its layer list entry
+ * changes; index, order_id, length and name stay as read.
+ * Refuses (RangeError): effect outside 0..3, layer missing from the list or
+ * listed twice.
  */
 export function setLayerEffect(profile, layer, effect) {
   const problems = layerEffectProblems(effect);
@@ -337,15 +339,14 @@ export function setLayerEffect(profile, layer, effect) {
   return replaceLayerListEntry(profile, layer, raw);
 }
 
-/** Entrée de la couche `layer` dans la liste des couches, ou null. */
 export function layerListEntry(profile, layer) {
   return profile?.layerList.entries.find((e) => e.index === layer) ?? null;
 }
 
 /**
- * Remplace l'entrée de la couche `layer` dans la liste des couches par `raw`
- * (octets bruts d'une entrée). Renvoie un nouveau profil. Refuse (RangeError) :
- * couche absente de la liste ou présente plusieurs fois.
+ * Replaces layer `layer`'s entry in the layer list with `raw` (raw bytes of an
+ * entry). Returns a new profile. Refuses (RangeError): layer missing from the
+ * list or listed more than once.
  */
 export function replaceLayerListEntry(profile, layer, raw) {
   const entries = profile.layerList.entries;
@@ -357,10 +358,10 @@ export function replaceLayerListEntry(profile, layer, raw) {
 }
 
 /**
- * Donne une couleur (3 octets `[H lo][H hi][S]`) à des LED d'une carte LED.
- * Seuls les enregistrements nommés sont remplacés ; les autres gardent leurs
- * octets lus. Refuse (RangeError) : carte absente, LED absente, valeur hors
- * bornes (`ledValueProblems` : teinte 0..359 et saturation 0..100).
+ * Gives a colour (3 bytes `[H lo][H hi][S]`) to LEDs of an LED map. Only the
+ * named records are replaced; the others keep their bytes as read. Refuses
+ * (RangeError): missing map, missing LED, out-of-range value
+ * (`ledValueProblems`: hue 0..359 and saturation 0..100).
  */
 export function setLedValues(profile, mapIndex, ledIndices, value) {
   const bytes = value instanceof Uint8Array ? value : Uint8Array.from(value);
@@ -374,12 +375,12 @@ export function setLedValues(profile, mapIndex, ledIndices, value) {
 }
 
 /**
- * Modifie un réglage de module : l'enregistrement devient `[i] 01 01 [value]`.
- * `value` est l'octet stocké (pour les crans, l'angle : voir `encodeSetting`).
- * Le type de module vient de l'entrée de la config dans la liste, jamais de
- * l'index. Refuse (RangeError) : config 0 ou absente de la liste, type sans
- * réglage, MODE (0x04), emplacement de geste, valeur hors bornes ou non entière,
- * enregistrement existant qui n'est pas `01 01`. Renvoie un nouveau profil.
+ * Changes a module setting: the record becomes `[i] 01 01 [value]`. `value` is
+ * the stored byte (for ticks, the angle: see `encodeSetting`). The module type
+ * comes from the config's entry in the list, never from the index. Refuses
+ * (RangeError): config 0 or missing from the list, type without settings,
+ * MODE (0x04), gesture slot, out-of-range or non-integer value, existing record
+ * that is not `01 01`. Returns a new profile.
  */
 export function setModuleSetting(profile, configIndex, settingIndex, value) {
   const cfg = profile.moduleConfig(configIndex);
@@ -398,11 +399,11 @@ export function setModuleSetting(profile, configIndex, settingIndex, value) {
 }
 
 /**
- * Remplace l'action d'un emplacement de geste de module (`action` =
- * `[TYPE][LEN][données]`, `07 00` pour effacer). Le type vient de la liste des
- * configs. Refuse (RangeError) ce que `gestureWriteProblems` refuse : config 0,
- * emplacement masqué ou en lecture seule, forme d'action non admise. La
- * cohérence d'une valeur combinée (deux emplacements) est contrôlée par le plan.
+ * Replaces the action of a module gesture slot (`action` = `[TYPE][LEN][data]`,
+ * `07 00` to clear). The type comes from the config list. Refuses (RangeError)
+ * whatever `gestureWriteProblems` refuses: config 0, hidden or read-only slot,
+ * disallowed action shape. Consistency of a combined value (two slots) is
+ * checked by the plan.
  */
 export function setModuleGesture(profile, configIndex, index, action) {
   const cfg = profile.moduleConfig(configIndex);
@@ -419,7 +420,7 @@ export function setModuleGesture(profile, configIndex, index, action) {
 }
 
 // ---------------------------------------------------------------------------
-// Comparaison
+// Comparison
 // ---------------------------------------------------------------------------
 
 function compareRecordSets(area, index, expected, actual, out) {
@@ -438,15 +439,17 @@ function compareRecordSets(area, index, expected, actual, out) {
       actual: ra ? toHex(ra.raw) : null,
     });
   }
-  // Appelée seulement quand les flux diffèrent : si chaque enregistrement est
-  // identique, c'est leur ordre qui change.
+  // Only called when the streams differ: if every record is identical, their
+  // order is what changed.
   if (out.length === 0) out.push({ area, index, record: null, expected: msg('model.compare.sameOrder'), actual: msg('model.compare.otherOrder') });
 }
 
 /**
- * Écarts entre deux profils sur les données REMAP (listes, couches, configs,
- * cartes LED). Le firmware et les délais d'activité ne sont pas comparés.
- * `Difference = { area, index, record, expected, actual }` (hex).
+ * Differences between two profiles in REMAP data (lists, layers, configs, LED
+ * maps). Firmware and activity timeouts are not compared.
+ * `Difference = { area, index, record, expected, actual }`: `expected` /
+ * `actual` are hex, null when absent, or a deferred message (item present,
+ * record order changed).
  */
 export function compareProfiles(expected, actual) {
   const out = [];
@@ -484,9 +487,10 @@ export function compareProfiles(expected, actual) {
 }
 
 // ---------------------------------------------------------------------------
-// Plan d'écriture différentielle (§10.4)
+// Differential write plan (§10.4)
 // ---------------------------------------------------------------------------
 
+/** English `message`; `code` = 'errors.plan.refused', `params.errors`; `errors`: the msg[] list. */
 export class PlanError extends Error {
   constructor(errors) {
     const params = { errors: joinMsgs(errors) };
@@ -498,10 +502,10 @@ export class PlanError extends Error {
 }
 
 /**
- * Enregistrements modifiés entre deux jeux de même index, par index croissant.
- * Ajoute une erreur si les ensembles d'index diffèrent, ou si leur ordre
- * diffère : le clavier garde l'ordre de ses enregistrements (une écriture
- * remplace sur place), la relecture ne pourrait donc jamais égaler la cible.
+ * Changed records between two sets with the same indices, by ascending index.
+ * Adds an error if the index sets differ, or if their order differs: the
+ * keyboard keeps its record order (a write replaces in place), so the readback
+ * could never equal the target.
  */
 function changedRecords(what, before, after, errors) {
   const b = new Map(before.map((r) => [r.index, r]));
@@ -520,11 +524,10 @@ function changedRecords(what, before, after, errors) {
 }
 
 /**
- * Entrées de la liste des couches dont l'effet change. Seul l'octet d'effet
- * est inscriptible : mêmes entrées, dans le même ordre, avec le même index,
- * order_id, longueur et nom (ni ajout, ni suppression, ni renommage). Un
- * nouvel effet doit être défini (0..3) ; un effet lu indéfini mais inchangé
- * n'est pas écrit.
+ * Layer list entries whose effect changes. Only the effect byte is writable:
+ * same entries, same order, same index, order_id, length and name (no
+ * addition, removal or renaming). A new effect must be defined (0..3); an
+ * undefined effect read but left unchanged is not written.
  */
 function layerListChanges(dev, tgt, errors) {
   const before = dev.layerList.entries;
@@ -552,8 +555,8 @@ function layerListChanges(dev, tgt, errors) {
 }
 
 /**
- * Commande du plan : `description` est un texte dans la langue courante (relu à
- * chaque accès) ; `descriptionMsg` (non énumérable) en est le message différé.
+ * Plan command: `description` is text in the current locale (re-rendered on
+ * each access); `descriptionMsg` (non-enumerable) is its deferred message.
  */
 function withDescription(command, description) {
   Object.defineProperty(command, 'description', { get: () => String(description), enumerable: true });
@@ -561,7 +564,7 @@ function withDescription(command, description) {
   return command;
 }
 
-/** LED par commande WRITE LED MAP DATA : `[carte]` + 60 × 4 octets = 241 ≤ MAX_DATA. */
+/** LEDs per WRITE LED MAP DATA command: `[map]` + 60 × 4 bytes = 241 ≤ MAX_DATA. */
 export const LED_PER_COMMAND = Math.floor((MAX_DATA - 1) / 4);
 
 function pushCommand(commands, errors, cmd, index, changes, label) {
@@ -576,34 +579,32 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
 }
 
 /**
- * Plan d'écriture qui amène l'appareil (`deviceProfile`, lu sur le clavier) à
- * l'état `targetProfile`. Ordre (celui de NayaFlow) : WRITE LAYER LIST d'abord
- * si l'effet LED d'au moins une couche change (index 00, DATA = `00` + les
- * seules entrées modifiées, brutes, dans l'ordre de la liste), puis WRITE
- * LAYER DATA par couche croissante, puis
- * WRITE MODULE CONFIG DATA par config croissante, puis WRITE LED MAP DATA par
- * couche croissante. DATA = `[index]` + enregistrements modifiés, bruts, par
- * index croissant. Toute anomalie lève `PlanError` (jamais de plan partiel).
+ * Write plan that brings the device (`deviceProfile`, read from the keyboard)
+ * to state `targetProfile`. Order (NayaFlow's): WRITE LAYER LIST first if the
+ * LED effect of at least one layer changes (index 00, DATA = `00` + only the
+ * modified entries, raw, in list order), then WRITE LAYER DATA by ascending
+ * layer, then WRITE MODULE CONFIG DATA by ascending config, then WRITE LED MAP
+ * DATA by ascending layer. DATA = `[index]` + modified records, raw, by
+ * ascending index. Any anomaly throws `PlanError` (never a partial plan).
  *
- * Restrictions v1 (rien d'écrit ne repose sur une hypothèse) :
- * - touches 0x00-0x49 seulement, actions admises par `writableKeyActionProblems` ;
- * - configs de modules, d'après le type lu dans la liste des configs :
- *   réglages (`[i] 01 01 [v]` avant comme après) validés par
- *   `settingWriteProblems` (bornes de l'interface NayaFlow, MODE jamais écrit) ;
- *   gestes validés par `gestureWriteProblems` (emplacements modifiables dans
- *   NayaFlow, formes d'actions vues en capture) et `combinedPairProblems`
- *   (déplacement ou défilement seulement en valeur combinée complète, admise
- *   pour l'axe, dans le sens observé) ; les deux moitiés d'une valeur combinée
- *   partent toujours dans la même commande, même si l'une est inchangée ;
- * - cartes LED : une nouvelle valeur doit avoir une teinte 0..359 et une
- *   saturation 0..100 (contrôle de bornes, `ledValueProblems`) ; seules les
- *   LED modifiées sont écrites, par commandes de 60 LED au plus
- *   (`LED_PER_COMMAND`) : au-delà, plusieurs WRITE LED MAP DATA successives
- *   pour la même carte, dans l'ordre croissant des LED ;
- * - liste des couches : seul l'octet d'effet change (0..3, `layerEffectProblems`) ;
- *   index, order_id, longueur et nom identiques, ni ajout ni suppression de couche ;
- * - liste des configs de modules : jamais écrite ;
- * - mêmes index et même ordre d'enregistrements que sur l'appareil.
+ * v1 restrictions (nothing written relies on a hypothesis):
+ * - keys 0x00-0x49 only, actions allowed by `writableKeyActionProblems`;
+ * - module configs, according to the type read from the config list:
+ *   settings (`[i] 01 01 [v]` both before and after) validated by
+ *   `settingWriteProblems` (NayaFlow UI bounds, MODE never written);
+ *   gestures validated by `gestureWriteProblems` (slots editable in NayaFlow,
+ *   action shapes seen in capture) and `combinedPairProblems` (pointer move,
+ *   scroll or LED only as a complete combined value allowed for the axis, in
+ *   the observed direction); both halves of a combined value always go out in
+ *   the same command, even if one is unchanged;
+ * - LED maps: a new value must have hue 0..359 and saturation 0..100 (range
+ *   check, `ledValueProblems`); only modified LEDs are written, in commands of
+ *   at most 60 LEDs (`LED_PER_COMMAND`): beyond that, several successive WRITE
+ *   LED MAP DATA for the same map, in ascending LED order;
+ * - layer list: only the effect byte changes (0..3, `layerEffectProblems`);
+ *   index, order_id, length and name identical, no layer added or removed;
+ * - module config list: never written;
+ * - same indices and same record order as on the device.
  */
 export function diffToWritePlan(deviceProfile, targetProfile) {
   const errors = [];
@@ -643,9 +644,9 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
   const configCmds = [];
   for (const { index } of byIndex(dev.moduleConfigs)) {
     const changes = changedRecords(msg('model.plan.what.config', { index }), dev.moduleConfig(index).records, tgt.moduleConfig(index).records, errors);
-    // Le type vient de l'entrée de liste lue sur l'appareil, jamais de l'index.
+    // The type comes from the list entry read on the device, never from the index.
     const typeByte = dev.moduleConfigList.entries.find((e) => e.index === index)?.b2;
-    // Une valeur combinée part entière : l'autre moitié est écrite même inchangée.
+    // A combined value goes out whole: the other half is written even if unchanged.
     if (changes.length) {
       const changedSet = new Set(changes.map((c) => c.after.index));
       for (const slot of combinedPartnerSlots(typeByte, tgt.moduleConfig(index).records, changedSet)) {
@@ -676,14 +677,14 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
     if (changes.length) {
       const changed = new Set(changes.map((c) => c.after.index));
       errors.push(...combinedPairProblems(typeByte, tgt.moduleConfig(index).records, changed).map((p) => msg('model.plan.configPrefix', { config: index, problem: p })));
-      // (`changed` comprend les moitiés ajoutées ci-dessus.)
+      // (`changed` includes the halves added above.)
     }
     pushCommand(configCmds, errors, CMD.REMAP.WRITE_MODULE_CONFIG_DATA, index, changes, msg('model.plan.cmd.moduleConfigData', { index }));
   }
-  // LED : `[H lo][H hi][S]` (teinte et saturation tronquées, luminosité non
-  // transmise) ; seule une valeur dans les bornes (teinte 0..359, saturation
-  // 0..100) est écrite. Le firmware n'écrit que les LED listées : une grosse
-  // modification part en plusieurs commandes pour la même carte.
+  // LED: `[H lo][H hi][S]` (truncated hue and saturation, brightness not
+  // sent); only an in-range value (hue 0..359, saturation 0..100) is written.
+  // The firmware writes only the listed LEDs: a large change goes out as
+  // several commands for the same map.
   const ledCmds = [];
   for (const { index } of byIndex(dev.ledMaps)) {
     const changes = changedRecords(msg('model.plan.what.ledMap', { index }), dev.ledMap(index).records, tgt.ledMap(index).records, errors);
@@ -710,7 +711,7 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
 }
 
 // ---------------------------------------------------------------------------
-// Sauvegarde JSON
+// JSON backup
 // ---------------------------------------------------------------------------
 
 export const BACKUP_FORMAT = 'naya-create-web-backup';
@@ -723,7 +724,10 @@ export class BackupError extends Error {
   }
 }
 
-/** `BackupError` traduisible : `detail` est un message différé (ou un texte). */
+/**
+ * Localized `BackupError`: English `message` "invalid backup: …",
+ * `code` = 'errors.backup.invalid', `params.detail` = deferred message (or text).
+ */
 function backupError(detail) {
   return localize(new BackupError(render(detail, 'en')), 'errors.backup.invalid', { detail });
 }
@@ -751,14 +755,14 @@ function decodedView(profile) {
       index,
       records: records.map((r) => ({ index: r.index, value: toHex(r.value) })),
     })),
-    // Hypothèse (H) : trois durées en millisecondes (u32 LE).
+    // Hypothesis (H): three durations in milliseconds (u32 LE).
     activityTimeouts: timeouts && timeouts.length === 12 ? [0, 4, 8].map((o) => readU32le(timeouts, o)) : null,
   };
 }
 
 /**
- * Sauvegarde JSON d'un profil. `meta` : champs libres (`createdAt` remplace la
- * date courante). Seule la partie `raw` fait foi à la relecture.
+ * JSON backup of a profile. `meta`: free fields (`createdAt` overrides the
+ * current date). Only the `raw` part is authoritative when read back.
  */
 export function toBackup(profile, meta = {}) {
   const { createdAt = new Date().toISOString(), ...rest } = meta;
@@ -783,10 +787,10 @@ export function toBackup(profile, meta = {}) {
 }
 
 /**
- * Relit une sauvegarde (objet ou texte JSON). Seule la partie `raw` est lue ;
- * elle est revalidée avec les mêmes parseurs et contrôles de structure qu'une
- * lecture. Un profil importé ne s'écrit jamais tel quel : il sert de cible à
- * `diffToWritePlan(lectureAppareil, profilImporté)`.
+ * Reads a backup (object or JSON text). Only the `raw` part is read; it is
+ * revalidated with the same parsers and structure checks as a device read. An
+ * imported profile is never written as is: it is the target of
+ * `diffToWritePlan(deviceRead, importedProfile)`.
  */
 export function fromBackup(json) {
   let obj = json;

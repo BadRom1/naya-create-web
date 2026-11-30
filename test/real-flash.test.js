@@ -1,8 +1,8 @@
-// Non-régression sur le premier flash réel fait avec cet outil (25/11/2026, Create
-// Left, firmware 0.3.41.0) : touche 0x1b de la couche 2 passée de none à Mute
-// (usage HID 0x7F), puis retour à l'état d'origine. Seules les trames d'écriture,
-// leurs accusés et SET ACTIVITY TIMEOUTS sont repris du journal : ils ne contiennent
-// aucun UUID de couche ni de config.
+// Regression test for the first real flash done with this tool (25/11/2026,
+// Create Left, firmware 0.3.41.0): key 0x1b of layer 2 changed from none to Mute
+// (HID usage 0x7F), then back to the original state. Only the write frames, their
+// acks and SET ACTIVITY TIMEOUTS are copied from the log: they contain no layer
+// or config UUID.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -16,7 +16,7 @@ import { readEpisodes } from './helpers/fixtures.js';
 import { FAST_TIMING, LEFT_USB } from './helpers/replay-transport.js';
 import { setLocale } from '../src/i18n/index.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const REAL = {
@@ -31,18 +31,18 @@ const original = readEpisodes('lecture')[0].profile;
 const mute = () => setKey(original, 2, 0x1b, encodeKey({ usage: 0x7f, page: 0x07, mods: 0 }));
 const frames = (plan) => planToFrames(plan).map((f) => toHex(f));
 
-test('flash réel : le plan reproduit la trame écrite sur le vrai clavier', () => {
+test('real flash: the plan reproduces the frame written to the real keyboard', () => {
   assert.deepEqual(frames(diffToWritePlan(original, mute())), [REAL.write]);
 });
 
-test('flash réel : le retour reproduit la trame de restauration', () => {
+test('real flash: going back reproduces the restore frame', () => {
   const target = mute();
   assert.deepEqual(frames(diffToWritePlan(target, original)), [REAL.restore]);
-  // Le retour équivaut à remettre none à la main.
+  // Going back is equivalent to setting none by hand.
   assert.deepEqual(frames(diffToWritePlan(target, setKey(target, 2, 0x1b, encodeNone()))), [REAL.restore]);
 });
 
-test('flash réel : contrôle de format des réponses réelles (accusé d’écriture et de SET ACTIVITY TIMEOUTS)', () => {
+test('real flash: format check of the real replies (write ack and SET ACTIVITY TIMEOUTS ack)', () => {
   const ack = decodeFrame(Uint8Array.from(REAL.ack.split(' '), (h) => parseInt(h, 16)));
   assert.deepEqual(
     { src: ack.src, dst: ack.dst, id: ack.id, type: ack.type, cmd: ack.cmd, status: ack.status, data: toHex(ack.data) },
@@ -54,9 +54,9 @@ test('flash réel : contrôle de format des réponses réelles (accusé d’écr
 });
 
 /**
- * Journal chronologique des trames des deux sens : `write` du faux clavier pour
- * hôte → clavier, son callback `setOnData` (enveloppé avant la création de la
- * session, qui l'installe dans son constructeur) pour clavier → hôte.
+ * Chronological log of frames in both directions: the fake keyboard's `write`
+ * for host → keyboard, its `setOnData` callback (wrapped before the session is
+ * created, since the session installs it in its constructor) for keyboard → host.
  */
 function recordTraffic(fake) {
   const log = [];
@@ -75,17 +75,17 @@ function recordTraffic(fake) {
   return log;
 }
 
-/** Première réponse reçue après l'envoi de `hex` (à partir de `from`). */
+/** First reply received after `hex` was sent (starting at `from`). */
 function replyAfter(log, hex, from = 0) {
   const i = log.findIndex((e, k) => k >= from && e.dir === 'out' && e.hex === hex);
-  assert.notEqual(i, -1, `trame non envoyée : ${hex}`);
+  assert.notEqual(i, -1, `frame not sent: ${hex}`);
   return log.slice(i + 1).find((e) => e.dir === 'in')?.hex;
 }
 
-test('flash réel : la session envoie exactement les trames du journal, aller et retour, et le faux clavier y répond comme le vrai', async () => {
-  // Les 12 octets d'ACTIVITY TIMEOUTS de la fixture anonymisée sont ceux du clavier
-  // réel (seuls les UUID ont été remplacés) : la trame SET envoyée doit donc être
-  // identique, octet pour octet, à celle du journal réel.
+test('real flash: the session sends exactly the logged frames, there and back, and the fake keyboard answers like the real one', async () => {
+  // The 12 ACTIVITY TIMEOUTS bytes of the anonymised fixture are those of the real
+  // keyboard (only the UUIDs were replaced): the SET frame sent must therefore be
+  // identical, byte for byte, to the one in the real log.
   const fake = new FakeKeyboard({ profile: original, seed: 7 });
   const traffic = recordTraffic(fake);
   const session = new Session(fake, { usbInfo: LEFT_USB, timing: FAST_TIMING });
@@ -103,7 +103,7 @@ test('flash réel : la session envoie exactement les trames du journal, aller et
     const sent = fake.received.slice(before).map((f) => toHex(f.raw));
     assert.equal(sent[0], expected);
     assert.equal(sent.at(-2), REAL.setTimeouts);
-    // Sens clavier → hôte : l'accusé reçu juste après chaque écriture, puis après SET.
+    // Keyboard → host direction: the ack received right after each write, then after SET.
     assert.equal(replyAfter(traffic, expected, from), REAL.ack);
     assert.equal(replyAfter(traffic, REAL.setTimeouts, from), REAL.setTimeoutsAck);
   }

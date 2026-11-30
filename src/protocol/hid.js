@@ -1,23 +1,23 @@
 /**
  * @module protocol/hid
  *
- * Noms des usages HID standard (HID Usage Tables, USB-IF). Ce sont des données
- * de la norme HID, pas de Naya : page 0x07 (Keyboard/Keypad) complète de 0x04 à
- * 0xE7, et une sélection de la page 0x0C (Consumer).
+ * Names of standard HID usages (HID Usage Tables, USB-IF). This is HID
+ * standard data, not Naya-specific: page 0x07 (Keyboard/Keypad) complete from
+ * 0x04 to 0xE7, and a selection of page 0x0C (Consumer).
  *
- * API publique :
- * - `PAGE` : `{ KEYBOARD: 0x07, CONSUMER: 0x0C }`.
- * - `KEYBOARD_USAGES` : `{ [usage]: nom }` (0x04-0xE7 ; les codes réservés
- *   0xA5-0xAF et 0xDE-0xDF sont absents).
- * - `CONSUMER_USAGES` : `{ [usage]: nom }` (sélection).
- * - `MODIFIER_BITS` : bits du masque de modificateurs `{ LCTRL: 0x01, … RGUI: 0x80 }`.
- * - `usageName(page, usage) → string` : nom, ou « page 0xPP usage 0xUUUU ».
+ * Public API:
+ * - `PAGE`: `{ KEYBOARD: 0x07, CONSUMER: 0x0C }`.
+ * - `KEYBOARD_USAGES`: `{ [usage]: name }` (0x04-0xE7; the reserved codes
+ *   0xA5-0xAF and 0xDE-0xDF are absent).
+ * - `CONSUMER_USAGES`: `{ [usage]: name }` (selection).
+ * - `MODIFIER_BITS`: bits of the modifier mask `{ LCTRL: 0x01, … RGUI: 0x80 }`.
+ * - `usageName(page, usage) → string`: name, or "page 0xPP usage 0xUUUU".
  * - `modifierNames(mask) → string[]`.
  */
 
 export const PAGE = Object.freeze({ KEYBOARD: 0x07, CONSUMER: 0x0c });
 
-/** Bits du masque de modificateurs (même ordre que les usages 0xE0-0xE7). */
+/** Modifier mask bits (same order as usages 0xE0-0xE7). */
 export const MODIFIER_BITS = Object.freeze({
   LCTRL: 0x01,
   LSHIFT: 0x02,
@@ -122,7 +122,7 @@ function buildKeyboard() {
     0xa2: 'CLEAR_AGAIN',
     0xa3: 'CRSEL',
     0xa4: 'EXSEL',
-    // 0xA5-0xAF : réservés
+    // 0xA5-0xAF: reserved
     0xb0: 'KP_00',
     0xb1: 'KP_000',
     0xb2: 'THOUSANDS_SEPARATOR',
@@ -169,7 +169,7 @@ function buildKeyboard() {
     0xdb: 'KP_OCTAL',
     0xdc: 'KP_DECIMAL',
     0xdd: 'KP_HEXADECIMAL',
-    // 0xDE-0xDF : réservés
+    // 0xDE-0xDF: reserved
     0xe0: 'LCTRL',
     0xe1: 'LSHIFT',
     0xe2: 'LALT',
@@ -184,13 +184,13 @@ function buildKeyboard() {
 
 export const KEYBOARD_USAGES = buildKeyboard();
 
-/** Sélection de la page Consumer (0x0C). */
+/** Selection of the Consumer page (0x0C). */
 export const CONSUMER_USAGES = Object.freeze({
   0x30: 'C_POWER',
   0x6f: 'C_BRIGHTNESS_UP',
   0x70: 'C_BRIGHTNESS_DOWN',
-  0xb3: 'C_FAST_FORWARD', // vu dans une config de module Tune (capture)
-  0xb4: 'C_REWIND', // idem
+  0xb3: 'C_FAST_FORWARD', // seen in a Tune module config (capture)
+  0xb4: 'C_REWIND', // same
   0xb5: 'C_NEXT',
   0xb6: 'C_PREV',
   0xb7: 'C_STOP',

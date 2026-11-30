@@ -1,26 +1,26 @@
 /**
  * @module ui/keycodes
  *
- * Mode « Trouver une touche », partie sans DOM : conversion de `KeyboardEvent.code`
- * (position physique de la touche, indépendante de la disposition du système)
- * en usage HID de la page 0x07, puis recherche des positions d'une couche qui
- * produisent cet usage. Les correspondances viennent des normes UI Events
- * (« KeyboardEvent code Values », W3C) et HID Usage Tables (USB-IF), pas de Naya.
+ * « Find a key » mode, DOM-free part: converts `KeyboardEvent.code` (physical
+ * key position, independent of the OS layout) to a HID usage of page 0x07,
+ * then finds the positions of a layer that produce this usage. The mapping
+ * comes from the UI Events ("KeyboardEvent code Values", W3C) and HID Usage
+ * Tables (USB-IF) standards, not from Naya.
  *
- * API publique :
- * - `CODE_TO_USAGE` : `{ [code]: usage }` (page 0x07).
+ * Public API:
+ * - `CODE_TO_USAGE`: `{ [code]: usage }` (page 0x07).
  * - `usageForCode(code) → number | null`.
- * - `usagesForCode(code) → number[]` : usages recherchés pour ce code
- *   (« Backslash » couvre aussi #~ ISO, 0x32, comme le prévoit UI Events).
- * - `findKeyPositions(layerRecords, usages) → number[]` : index (0x00-0x49,
- *   triés) dont l'enregistrement est un key_press page 0x07 de l'un de ces
- *   usages, ou un hold-tap dont le tap l'est. Le masque de modificateurs de
- *   l'enregistrement est ignoré (LCTRL+Z produit aussi Z).
- * - `findMessage({ code, usage, positions }, { plain }) → string` : texte du résultat
- *   (`plain` : places sans index hexadécimal, pour le mode normal).
- * - `FIND_EDITABLE_SELECTOR` : éléments où la saisie doit passer (champs, dialogues).
- * - `shouldInterceptFindKey(event, { dialogOpen }) → 'pass' | 'exit' | 'block' | 'find'` :
- *   décision du mode pour un `keydown`/`keyup` (voir la fonction).
+ * - `usagesForCode(code) → number[]`: usages searched for this code
+ *   ("Backslash" also covers ISO #~, 0x32, as UI Events specifies).
+ * - `findKeyPositions(layerRecords, usages) → number[]`: indices (0x00-0x49,
+ *   sorted) whose record is a page 0x07 key_press of one of these usages, or
+ *   a hold-tap whose tap is. The record's modifier mask is ignored (LCTRL+Z
+ *   also produces Z).
+ * - `findMessage({ code, usage, positions }, { plain }) → string`: result text
+ *   (`plain`: places without hex index, for normal mode).
+ * - `FIND_EDITABLE_SELECTOR`: elements where typing must pass through (fields, dialogs).
+ * - `shouldInterceptFindKey(event, { dialogOpen }) → 'pass' | 'exit' | 'block' | 'find'`:
+ *   mode decision for a `keydown`/`keyup` (see the function).
  */
 
 import { KEYBOARD_USAGES, PAGE } from '../protocol/hid.js';
@@ -31,8 +31,8 @@ import { t } from '../i18n/index.js';
 
 function buildTable() {
   const t = {};
-  for (let i = 0; i < 26; i++) t[`Key${String.fromCharCode(65 + i)}`] = 0x04 + i; // KeyA-KeyZ
-  for (let i = 1; i <= 9; i++) t[`Digit${i}`] = 0x1d + i; // Digit1-Digit9 : 0x1E-0x26
+  for (let i = 0; i < 26; i++) t[`Key${String.fromCharCode(65 + i)}`] = 0x04 + i;
+  for (let i = 1; i <= 9; i++) t[`Digit${i}`] = 0x1d + i; // Digit1-Digit9: 0x1E-0x26
   t.Digit0 = 0x27;
   Object.assign(t, {
     Enter: 0x28,
@@ -53,7 +53,7 @@ function buildTable() {
     Slash: 0x38,
     CapsLock: 0x39,
   });
-  for (let i = 1; i <= 12; i++) t[`F${i}`] = 0x39 + i; // F1-F12 : 0x3A-0x45
+  for (let i = 1; i <= 12; i++) t[`F${i}`] = 0x39 + i; // F1-F12: 0x3A-0x45
   Object.assign(t, {
     PrintScreen: 0x46,
     ScrollLock: 0x47,
@@ -75,7 +75,7 @@ function buildTable() {
     NumpadAdd: 0x57,
     NumpadEnter: 0x58,
   });
-  for (let i = 1; i <= 9; i++) t[`Numpad${i}`] = 0x58 + i; // Numpad1-Numpad9 : 0x59-0x61
+  for (let i = 1; i <= 9; i++) t[`Numpad${i}`] = 0x58 + i; // Numpad1-Numpad9: 0x59-0x61
   Object.assign(t, {
     Numpad0: 0x62,
     NumpadDecimal: 0x63,
@@ -84,7 +84,7 @@ function buildTable() {
     Power: 0x66,
     NumpadEqual: 0x67,
   });
-  for (let i = 13; i <= 24; i++) t[`F${i}`] = 0x5b + i; // F13-F24 : 0x68-0x73
+  for (let i = 13; i <= 24; i++) t[`F${i}`] = 0x5b + i; // F13-F24: 0x68-0x73
   Object.assign(t, {
     Help: 0x75,
     Select: 0x77,
@@ -116,7 +116,7 @@ function buildTable() {
     ShiftRight: 0xe5,
     AltRight: 0xe6,
     MetaRight: 0xe7,
-    // Anciens noms (navigateurs antérieurs à UI Events final).
+    // Legacy names (browsers predating the final UI Events spec).
     OSLeft: 0xe3,
     OSRight: 0xe7,
   });
@@ -125,7 +125,7 @@ function buildTable() {
 
 export const CODE_TO_USAGE = buildTable();
 
-/** Usages équivalents : la touche « Backslash » est \| (US) ou #~ (ISO) selon le clavier. */
+/** Equivalent usages: the "Backslash" key is \| (US) or #~ (ISO) depending on the keyboard. */
 const EQUIVALENT_USAGES = Object.freeze({ 0x31: [0x31, 0x32] });
 
 export function usageForCode(code) {
@@ -146,7 +146,7 @@ export function findKeyPositions(layerRecords, usages) {
   if (!wanted.size) return [];
   const out = [];
   for (const r of layerRecords ?? []) {
-    // Seules les touches de la grille (0x00-0x49) : ni emplacements de module, ni second jeu.
+    // Grid keys only (0x00-0x49): neither module slots nor the second set.
     if (r.kind !== 'key') continue;
     const d = decodeAction(actionOf(r));
     const direct = keyboardUsageOf(d);
@@ -162,7 +162,7 @@ export function findMessage({ code, usage, positions }, { plain = false } = {}) 
   if (usage === null || usage === undefined) {
     return t(plain ? 'find.unknownPlain' : 'find.unknown', { code: code || '?' });
   }
-  // Mode normal : place complète (colonne comprise) et nom du plateau (« Maj », « ⌫ »).
+  // Normal mode: full place (column included) and keycap name (e.g. « ⌫ »).
   const where = plain ? describePlace : whereHex;
   const raw = KEYBOARD_USAGES[usage] ?? `0x${usage.toString(16)}`;
   const name = plain ? plainUsageName(raw) : shortUsageName(raw);
@@ -173,19 +173,19 @@ export function findMessage({ code, usage, positions }, { plain = false } = {}) 
   return t('find.many', { name, count: positions.length, list: positions.map(where).join(', ') });
 }
 
-/** Cibles dont la saisie n'est jamais captée par le mode « Trouver une touche ». */
+/** Targets whose input is never captured by « Find a key » mode. */
 export const FIND_EDITABLE_SELECTOR = 'dialog, input, select, textarea, [contenteditable]';
 
 const hasModifier = (e) => Boolean(e.ctrlKey || e.altKey || e.metaKey || e.shiftKey);
 
 /**
- * Décide du sort d'une touche pendant le mode « Trouver une touche ».
- * `event` suffit à ressembler à un `KeyboardEvent` (`type`, `key`, `repeat`,
- * modificateurs, `target`). Résultat :
- * - `'pass'` : on ne touche à rien (dialogue ouvert, ou saisie dans un champ) ;
- * - `'exit'` : Échap sans modificateur, enfoncée : sortie du mode ;
- * - `'block'` : effet habituel bloqué, sans recherche (relâchement, répétition) ;
- * - `'find'` : effet habituel bloqué, puis recherche de la touche.
+ * Decides what to do with a key during « Find a key » mode.
+ * `event` only needs to look like a `KeyboardEvent` (`type`, `key`, `repeat`,
+ * modifiers, `target`). Result:
+ * - `'pass'`: leave it alone (dialog open, or typing in a field);
+ * - `'exit'`: Escape pressed without modifier: leave the mode;
+ * - `'block'`: default effect blocked, no search (release, repeat);
+ * - `'find'`: default effect blocked, then search for the key.
  */
 export function shouldInterceptFindKey(event, { dialogOpen = false } = {}) {
   if (dialogOpen) return 'pass';

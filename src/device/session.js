@@ -1,79 +1,85 @@
 /**
  * @module device/session
  *
- * Dialogue avec la moitié Left d'un clavier Naya Create au-dessus d'un
- * transport abstrait (Web Serial dans le navigateur, faux clavier en test).
+ * Dialogue with the Left half of a Naya Create keyboard over an abstract
+ * transport (Web Serial in the browser, fake keyboard in tests).
  *
- * Interface exacte du transport (`Transport`) :
+ * Exact transport interface (`Transport`):
  * ```
  * {
- *   write(bytes: Uint8Array): Promise<void>,   // envoie une trame entière
- *   setOnData(cb: (chunk: Uint8Array) => void): void, // octets reçus, en morceaux quelconques
+ *   write(bytes: Uint8Array): Promise<void>,   // sends one whole frame
+ *   setOnData(cb: (chunk: Uint8Array) => void): void, // received bytes, in arbitrary chunks
  *   close(): Promise<void>,
  * }
  * ```
- * Le transport Web Serial ouvrira le port (DTR actif, le débit n'a sans doute
- * pas d'importance, §1), lira `port.readable` en boucle vers `cb`, et passera
- * `port.getInfo()` (`{ usbVendorId, usbProductId }`) comme `usbInfo`.
+ * The Web Serial transport (`device/webserial-transport.js`) opens the port
+ * (DTR on; the baud rate most likely does not matter, §1), reads
+ * `port.readable` in a loop into `cb`, and `port.getInfo()`
+ * (`{ usbVendorId, usbProductId }`) is passed as `usbInfo`.
  *
- * Règles appliquées (PROTOCOL.md §1, §7, §8, §10, §11) :
- * - une seule requête en vol ; 15 ms avant chaque écriture et ~25 ms entre deux
- *   commandes ; délai de réponse 1,5 s (tout est réglable par `timing`) ;
- * - une trame n'est prise pour la réponse d'une requête qu'une fois la requête
- *   réellement envoyée (`sent`) ; avant, elle est inattendue ;
- * - `transport.write` est bornée par `writeTimeoutMs` (3 s) : au-delà, la session
- *   est marquée non fiable, l'écriture est verrouillée et `close()` aboutit quand même ;
- * - toute trame sortante passe par `whitelist.assertAllowed` puis `encodeFrame`
- *   (méthode `_send`, seul chemin vers `transport.write`) ;
- * - une réponse dont TYPE/CMD/SRC/DST ne correspondent pas à la requête en vol
- *   est une trame inattendue : comptée, elle rend la session impropre à
- *   l'écriture ; pendant un flash, elle arrête tout. KEYSCAN EVENT (FE 0x1009)
- *   est ignoré mais compté ;
- * - les octets qui traînent au début de `detect()` (~200 ms), et après chaque
- *   MEDIA ID sans réponse, sont jetés et les compteurs remis à zéro ensuite :
- *   seuls comptent les incidents postérieurs.
+ * Rules enforced (PROTOCOL.md §1, §7, §8, §10, §11):
+ * - a single request in flight; 15 ms before each write and ~25 ms between
+ *   two commands; 1.5 s response timeout (all adjustable through `timing`);
+ * - a frame is only taken as the response to a request once the request has
+ *   actually been sent (`sent`); before that, it is unexpected;
+ * - `transport.write` is bounded by `writeTimeoutMs` (3 s): past that, the
+ *   session is marked unreliable, writing is locked and `close()` still
+ *   completes;
+ * - every outgoing frame goes through `whitelist.assertAllowed` then
+ *   `encodeFrame` (method `_send`, the only path to `transport.write`);
+ * - a response whose TYPE/CMD/SRC/DST do not match the request in flight is an
+ *   unexpected frame: it is counted and makes the session unfit for writing;
+ *   during a flash, it stops everything. KEYSCAN EVENT (FE 0x1009) is ignored
+ *   but counted;
+ * - bytes lingering at the start of `detect()` (~200 ms), and after each
+ *   unanswered MEDIA ID, are dropped and the counters reset afterwards: only
+ *   later incidents count.
  *
- * API publique :
+ * Public API:
  * - `new Session(transport, { usbInfo?, timing?, onLog?, sleep? })`
- *   - `onLog(entry)` : `{ kind: 'frame', dir: 'H>K'|'K>H', hex, time }` pour
- *     chaque trame, ou `{ kind: 'event', level: 'info'|'warn'|'error', message, time }`.
- *   - `timing` : `{ preWriteMs: 15, interCommandMs: 25, responseTimeoutMs: 1500, drainMs: 200, writeTimeoutMs: 3000 }`.
- * - `detect() → Promise<{ side: 'left', fw }>` : MEDIA ID (3 essais, écho exact
- *   exigé) puis GET FW VERSION.
- * - `readProfile() → Promise<Profile>` : séquence §8 puis GET ACTIVITY TIMEOUTS.
- *   `readProblems` donne ensuite les écarts à une lecture propre.
- * - `canWrite() → boolean` et `writeBlockers() → string[]`.
- * - `flash(plan, { target, simulate = false }) → Promise<FlashReport>` :
- *   `target` (le profil visé, celui d'où vient le plan) est obligatoire pour un
- *   flash réel : le plan est recalculé depuis la dernière lecture et doit être
- *   identique. En simulation, renvoie les trames exactes sans rien envoyer,
- *   dont la trame SET ACTIVITY TIMEOUTS qui suit un flash réel (`followUp`).
- *   Un flash qui a commencé à écrire ne lève plus : il renvoie un rapport
- *   (`ok: false` en cas d'échec, y compris si la relecture finale échoue ;
- *   `profile` devient alors null et l'écriture reste verrouillée).
- * - `close() → Promise<void>` : attend la fin de l'opération en cours ; deux
- *   appels renvoient la même promesse.
- * - Lecture seule : `busy`, `fw`, `profile`, `activityTimeouts`, `stats`,
+ *   - `onLog(entry)`: `{ kind: 'frame', dir: 'H>K'|'K>H', hex, time }` for
+ *     each frame, or `{ kind: 'event', level: 'info'|'warn'|'error', message, time }`
+ *     (`message` is a deferred message).
+ *   - `timing`: `{ preWriteMs: 15, interCommandMs: 25, responseTimeoutMs: 1500, drainMs: 200, writeTimeoutMs: 3000 }`.
+ * - `detect() → Promise<{ side: 'left', fw }>`: MEDIA ID (3 tries, exact echo
+ *   required) then GET FW VERSION.
+ * - `readProfile() → Promise<Profile>`: §8 sequence then GET ACTIVITY TIMEOUTS.
+ *   `readProblems` then lists the deviations from a clean read.
+ * - `canWrite() → boolean` and `writeBlockers() → (msg | string)[]` (deferred
+ *   messages; empty = writing allowed).
+ * - `flash(plan, { target, simulate = false }) → Promise<FlashReport>`:
+ *   `target` (the target profile the plan comes from) is mandatory for a real
+ *   flash: the plan is recomputed from the last read and must be identical.
+ *   In simulation, returns the exact frames without sending anything,
+ *   including the SET ACTIVITY TIMEOUTS frame that follows a real flash
+ *   (`followUp`). Once a flash has started writing it no longer throws: it
+ *   returns a report (`ok: false` on failure, including when the final
+ *   readback fails; `profile` is then null and writing stays locked).
+ * - `close() → Promise<void>`: waits for the current operation to finish; two
+ *   calls return the same promise.
+ * - Read-only: `busy`, `fw`, `profile`, `activityTimeouts`, `stats`,
  *   `readProblems`, `writeLocked`, `unreliable`.
- * - `planToFrames(plan, { moduleConfigTypes, layerListEntries }?) → Uint8Array[]` : trames d'un plan
- *   (mêmes fonctions que le flash). `moduleConfigTypes` (`Map<config, type>`, voir
- *   `model/module-settings`) est requis dès que le plan écrit une config de module ;
- *   `layerListEntries` (entrées de la liste des couches lue, `profile.layerList.entries`)
- *   dès qu'il écrit la liste des couches (effet LED d'une couche).
- * - `writeContext(profile) → { moduleConfigTypes, layerListEntries }` : contexte de
- *   liste blanche d'un plan calculé depuis la lecture `profile`.
- * - `activityTimeoutsFrame(timeouts) → Uint8Array` : trame SET ACTIVITY TIMEOUTS
- *   (liste blanche comprise).
- * - Constantes : `DEFAULT_TIMING`, `WRITABLE_FW` ('0.3.41.0'), `NAYA_CREATE_VID` (0x37D1),
+ * - `planToFrames(plan, { moduleConfigTypes, layerListEntries }?) → Uint8Array[]`: frames of a plan
+ *   (same functions as the flash). `moduleConfigTypes` (`Map<config, type>`, see
+ *   `model/module-settings`) is required as soon as the plan writes a module config;
+ *   `layerListEntries` (entries of the layer list read, `profile.layerList.entries`)
+ *   as soon as it writes the layer list (LED effect of a layer).
+ * - `writeContext(profile) → { moduleConfigTypes, layerListEntries }`: whitelist
+ *   context of a plan computed from the read `profile`.
+ * - `activityTimeoutsFrame(timeouts) → Uint8Array`: SET ACTIVITY TIMEOUTS frame
+ *   (whitelist included).
+ * - Constants: `DEFAULT_TIMING`, `WRITABLE_FW` ('0.3.41.0'), `NAYA_CREATE_VID` (0x37D1),
  *   `NAYA_CREATE_PID` (0x0064), `MEDIA_ID_ECHO`, `FOLLOW_UP_DESCRIPTION`.
- *   Erreurs : `SessionError` (champ `code`).
+ *   Errors: `SessionError` with `kind` (short machine code: 'timeout',
+ *   'closed', 'bad-plan'…), `code` (i18n dictionary key) and `params`; a
+ *   frame refused by the whitelist throws `WhitelistError`.
  *
  * `FlashReport = { ok, simulated, frames?, followUp?: { description, frame: hex | null },
  *   written: [{ description, frame, ack }],
  *   failure: null | { command, description, reason }, verification: null |
  *   { identical, differences: Difference[] | null, problems, error? },
  *   readback: null | { differences, error? },
- *   activityTimeouts: null | { set, readBack, unchanged }, profile }`.
+ *   activityTimeouts: null | { set, readBack, unchanged, error? }, profile }`.
  */
 
 import { bytesEqual, fromHex, toHex } from '../protocol/bytes.js';
@@ -92,15 +98,14 @@ export const DEFAULT_TIMING = Object.freeze({
   drainMs: 200,
   writeTimeoutMs: 3000,
 });
-/** Seule version de firmware observée (PROTOCOL.md) : toute autre reste en lecture seule. */
+/** Only firmware version observed (PROTOCOL.md): any other stays read-only. */
 export const WRITABLE_FW = '0.3.41.0';
-/** VID USB des claviers Naya Create. */
 export const NAYA_CREATE_VID = 0x37d1;
-/** PID USB attendu pour la moitié Left. */
+/** USB PID expected for the Left half. */
 export const NAYA_CREATE_PID = 0x0064;
-/** Libellé de la trame qui suit les écritures d'un flash réel (§10.2, étapes 8-9). */
+/** Label of the frame that follows the writes of a real flash (§10.2, steps 8-9). */
 export const FOLLOW_UP_DESCRIPTION = msg('device.session.followUp');
-/** Écho exact de MEDIA ID REQUEST par le Left (§7.1). */
+/** Exact echo of MEDIA ID REQUEST by the Left (§7.1). */
 export const MEDIA_ID_ECHO = fromHex('aa 50 00 00 fe 03 10 01 00 11 04');
 
 const MAX_MEDIA_ID_TRIES = 3;
@@ -109,8 +114,13 @@ const MAX_PACKETS = 256;
 const R = CMD.REMAP;
 const S = CMD.SYSTEM;
 
+/**
+ * Session error. `kind`: short machine code of the error ('timeout', 'closed',
+ * 'bad-plan', 'write-timeout'…), the one to test in code; `code`: i18n
+ * dictionary key of the text and `params` its parameters (set by `localize`);
+ * `message`: English text.
+ */
 export class SessionError extends Error {
-  /** `kind` : nature de l'erreur ('timeout', 'closed'…) ; `code` : clé du texte traduisible. */
   constructor(kind, key, params = {}) {
     super(translate('en', key, params));
     this.name = 'SessionError';
@@ -121,7 +131,7 @@ export class SessionError extends Error {
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Objet trame d'une commande d'écriture du plan. */
+/** Frame object of a plan write command. */
 function writeFrameObject(command) {
   if (!command || command.type !== TYPE.REMAP || !(command.data instanceof Uint8Array)) {
     throw new SessionError('bad-plan', 'errors.session.badCommand');
@@ -130,7 +140,7 @@ function writeFrameObject(command) {
   return { src: ADDR.HOST, dst: ADDR.LEFT, id: 0, type: command.type, cmd: command.cmd, status: 0, data: command.data };
 }
 
-/** Contexte de liste blanche d'un plan calculé depuis la lecture `profile`. */
+/** Whitelist context of a plan computed from the read `profile`. */
 export function writeContext(profile) {
   return {
     moduleConfigTypes: profile ? moduleConfigTypes(profile) : null,
@@ -138,7 +148,7 @@ export function writeContext(profile) {
   };
 }
 
-/** Trames exactes d'un plan d'écriture (liste blanche comprise). */
+/** Exact frames of a write plan (whitelist included). */
 export function planToFrames(plan, { moduleConfigTypes: types = null, layerListEntries = null } = {}) {
   if (!Array.isArray(plan)) throw new SessionError('bad-plan', 'errors.session.planArray');
   return plan.map((c) => {
@@ -148,7 +158,7 @@ export function planToFrames(plan, { moduleConfigTypes: types = null, layerListE
   });
 }
 
-/** Trame SET ACTIVITY TIMEOUTS avec les 12 octets lus (liste blanche comprise). */
+/** SET ACTIVITY TIMEOUTS frame with the 12 bytes read (whitelist included). */
 export function activityTimeoutsFrame(timeouts) {
   const f = { src: ADDR.HOST, dst: ADDR.LEFT, id: 0, type: TYPE.SYSTEM, cmd: S.SET_ACTIVITY_TIMEOUTS, status: 0, data: timeouts };
   assertAllowed(f, { writeEnabled: true, activityTimeouts: timeouts });
@@ -162,7 +172,7 @@ function samePlan(a, b) {
   );
 }
 
-/** Vérifie l'accusé exact d'une écriture (§10.3). Renvoie la raison d'un rejet, ou null. */
+/** Checks the exact ack of a write (§10.3). Returns the reason for a rejection, or null. */
 function ackProblem(command, ack) {
   if (ack.type !== command.type || ack.cmd !== command.cmd) return msg('device.session.ack.typeCmd');
   if (ack.src !== ADDR.LEFT || ack.dst !== ADDR.HOST) return msg('device.session.ack.srcDst');
@@ -209,11 +219,7 @@ export class Session {
     transport.setOnData((chunk) => this._onData(chunk));
   }
 
-  // -------------------------------------------------------------------------
-  // État exposé
-  // -------------------------------------------------------------------------
-
-  /** Vrai tant qu'une opération ou une requête est en cours (garde `beforeunload`). */
+  /** True while an operation or request is in progress (`beforeunload` guard). */
   get busy() {
     return this._ops > 0 || this._pending !== null;
   }
@@ -238,12 +244,12 @@ export class Session {
     return this._writeLocked;
   }
 
-  /** Vrai après une écriture série restée sans fin (`writeTimeoutMs`). */
+  /** True after a serial write that never completed (`writeTimeoutMs`). */
   get unreliable() {
     return this._unreliable;
   }
 
-  /** Compteurs depuis la fin de la purge de `detect()`. */
+  /** Counters since the end of the `detect()` purge. */
   get stats() {
     return {
       framesReceived: this.parser.stats.frames,
@@ -253,16 +259,12 @@ export class Session {
     };
   }
 
-  // -------------------------------------------------------------------------
-  // Réception
-  // -------------------------------------------------------------------------
-
   _log(entry) {
     if (this.onLog) {
       try {
         this.onLog({ ...entry, time: Date.now() });
       } catch {
-        // un journal défaillant ne doit pas casser la session
+        // a failing log must not break the session
       }
     }
   }
@@ -287,7 +289,7 @@ export class Session {
       return;
     }
     const p = this._pending;
-    // Une trame reçue avant l'envoi effectif de la requête ne peut pas en être la réponse.
+    // A frame received before the request was actually sent cannot be its response.
     if (p && p.sent && f.type === p.type && f.cmd === p.cmd && f.src === ADDR.LEFT && f.dst === ADDR.HOST) {
       this._settle(p, null, f);
       return;
@@ -312,28 +314,24 @@ export class Session {
     else p.resolve(frame);
   }
 
-  // -------------------------------------------------------------------------
-  // Émission
-  // -------------------------------------------------------------------------
-
   /**
-   * Seul chemin vers `transport.write` : liste blanche, cadrage, délais, journal.
-   * `pending` : requête à laquelle la trame appartient ; si elle a été réglée
-   * pendant les délais (trame parasite stricte), rien n'est envoyé.
+   * Only path to `transport.write`: whitelist, framing, delays, log.
+   * `pending`: the request the frame belongs to; if it was settled during the
+   * delays (strict stray frame), nothing is sent.
    */
   async _send(frameObj, pending = null) {
     if (this._closed) throw new SessionError('closed', 'errors.session.closed');
     const ctx = {
       writeEnabled: this._writeEnabled,
       activityTimeouts: this._activityTimeouts,
-      // D'après la dernière lecture : types des configs (contenu des écritures de
-      // configs) et liste des couches (contenu de WRITE LAYER LIST).
+      // From the last read: config types (content of config writes) and layer
+      // list (content of WRITE LAYER LIST).
       ...writeContext(this._profile),
     };
     const frame = { id: 0, status: 0, ...frameObj, data: frameObj.data instanceof Uint8Array ? frameObj.data : Uint8Array.from(frameObj.data ?? []) };
     assertAllowed(frame, ctx);
     const raw = encodeFrame(frame);
-    // Contrôle sur les octets réellement envoyés.
+    // Check the bytes actually sent too.
     assertAllowed(decodeFrame(raw), ctx);
     const wait = this._lastEnd + this.timing.interCommandMs - Date.now();
     if (wait > 0) await this.sleep(wait);
@@ -345,12 +343,12 @@ export class Session {
     return raw;
   }
 
-  /** `transport.write` bornée dans le temps : une écriture sans fin rend la session non fiable. */
+  /** Time-bounded `transport.write`: a never-ending write makes the session unreliable. */
   async _write(raw) {
     if (this._unreliable) throw new SessionError('unreliable', 'errors.session.unreliable');
     const ms = this.timing.writeTimeoutMs;
     const write = Promise.resolve().then(() => this.transport.write(raw));
-    write.catch(() => {}); // une écriture abandonnée ne doit pas lever plus tard
+    write.catch(() => {}); // an abandoned write must not throw later
     if (!(ms > 0) || !Number.isFinite(ms)) return write;
     let timer;
     const timeout = new Promise((_, reject) => {
@@ -371,7 +369,7 @@ export class Session {
     return undefined;
   }
 
-  /** Envoie une requête et attend la réponse de même TYPE/CMD venant du Left. */
+  /** Sends a request and waits for the response with the same TYPE/CMD from the Left. */
   async _request(frameObj, { strict = false } = {}) {
     if (this._pending) throw new SessionError('busy', 'errors.session.requestInFlight');
     let p;
@@ -398,7 +396,7 @@ export class Session {
     return this._request({ src: ADDR.HOST, dst: ADDR.LEFT, type: TYPE.SYSTEM, cmd, data }, opts);
   }
 
-  /** Sérialise les opérations publiques ; `close()` attend la dernière. */
+  /** Serialises public operations; `close()` waits for the last one. */
   _exclusive(fn) {
     if (this._closed || this._closing) return Promise.reject(new SessionError('closed', 'errors.session.closed'));
     this._ops++;
@@ -412,13 +410,9 @@ export class Session {
     });
   }
 
-  // -------------------------------------------------------------------------
-  // Détection
-  // -------------------------------------------------------------------------
-
   /**
-   * Jette pendant `drainMs` tout ce qui arrive, puis remet le parseur et les
-   * compteurs à zéro. Seulement avant toute lecture (détection).
+   * Drops everything that arrives for `drainMs`, then resets the parser and
+   * the counters. Only before any read (detection).
    */
   async _purge(why) {
     this._event('info', msg('device.session.events.purge', { why }));
@@ -445,7 +439,7 @@ export class Session {
         } catch (e) {
           if (e.kind !== 'timeout') throw e;
           this._event('warn', msg('device.session.events.mediaIdNoResponse', { attempt, max: MAX_MEDIA_ID_TRIES }));
-          // Un écho tardif décalerait toutes les réponses suivantes : on le jette.
+          // A late echo would shift every following response: drop it.
           if (attempt < MAX_MEDIA_ID_TRIES) await this._purge(msg('device.session.events.detectionRetry'));
         }
       }
@@ -465,11 +459,7 @@ export class Session {
     });
   }
 
-  // -------------------------------------------------------------------------
-  // Lecture
-  // -------------------------------------------------------------------------
-
-  /** Une lecture REMAP multi-paquets (§6.1), avec réessai sur Busy. */
+  /** One multi-packet REMAP read (§6.1), retried on Busy. */
   async _readBlock(cmd, index) {
     for (let attempt = 0; attempt <= MAX_BUSY_RETRIES; attempt++) {
       const packets = [];
@@ -497,7 +487,7 @@ export class Session {
     throw new SessionError('busy', 'errors.session.keyboardBusy', { command: commandName(TYPE.REMAP, cmd), index, tries: MAX_BUSY_RETRIES });
   }
 
-  /** Séquence de lecture REMAP §8 (sans les délais d'activité). */
+  /** REMAP read sequence §8 (without the activity timeouts). */
   async _readRemap() {
     const blocks = [];
     const read = async (cmd, index) => {
@@ -544,11 +534,7 @@ export class Session {
     });
   }
 
-  // -------------------------------------------------------------------------
-  // Écriture
-  // -------------------------------------------------------------------------
-
-  /** Raisons qui interdisent l'écriture (liste vide = écriture permise). */
+  /** Reasons that forbid writing (empty list = writing allowed). */
   writeBlockers() {
     const b = [];
     if (this._closed) b.push(msg('device.session.blockers.closed'));
@@ -590,12 +576,11 @@ export class Session {
     return this._exclusive(() => this._flash(plan, target));
   }
 
-  /** Contexte de liste blanche d'un plan : types des configs et liste des couches de la dernière lecture. */
   _planContext() {
     return writeContext(this._profile);
   }
 
-  /** Trame envoyée après une relecture identique (aucune pour un plan vide). */
+  /** Frame sent after an identical readback (none for an empty plan). */
   _simulatedFollowUp(plan) {
     if (!plan.length) return null;
     const t = this._activityTimeouts;
@@ -603,7 +588,7 @@ export class Session {
     return { description: FOLLOW_UP_DESCRIPTION, frame: toHex(activityTimeoutsFrame(t)) };
   }
 
-  /** Après un échec qui laisse l'état du clavier inconnu : plus aucun plan possible. */
+  /** After a failure that leaves the keyboard state unknown: no plan possible any more. */
   _forgetProfile(why) {
     this._writeLocked = true;
     this._profile = null;
@@ -614,7 +599,7 @@ export class Session {
     const blockers = this.writeBlockers();
     if (blockers.length) throw new SessionError('write-not-allowed', 'errors.session.writeForbidden', { blockers: joinMsgs(blockers) });
     if (!target) throw new SessionError('bad-plan', 'errors.session.targetRequired');
-    planToFrames(plan, this._planContext()); // forme et liste blanche, avant tout envoi
+    planToFrames(plan, this._planContext()); // shape and whitelist, before sending anything
     if (!samePlan(plan, diffToWritePlan(this._profile, target))) {
       throw new SessionError('bad-plan', 'errors.session.planMismatch');
     }
@@ -650,12 +635,12 @@ export class Session {
       if (ack) reason = ackProblem(command, ack);
       report.written.push({ description: command.descriptionMsg ?? command.description, frame: toHex(encodeFrame(writeFrameObject(command))), ack: ack ? toHex(ack.raw) : null });
       if (reason) {
-        // Arrêt immédiat : plus aucune écriture dans cette session.
+        // Stop immediately: no more writes in this session.
         this._writeLocked = true;
         report.failure = { command: i, description: command.descriptionMsg ?? command.description, reason };
         this._event('error', msg('device.session.events.writeRefused', { description: command.descriptionMsg ?? command.description, reason }));
         if (this._unreliable) {
-          // Le transport ne répond plus : une relecture ne ferait qu'accumuler les délais.
+          // The transport no longer responds: a readback would only pile up timeouts.
           this._forgetProfile(msg('device.session.unknownAfterInterrupt'));
           report.readback = { differences: null, error: msg('device.session.readbackUnreliable') };
           return report;
@@ -673,9 +658,9 @@ export class Session {
       }
     }
 
-    // Relecture complète et comparaison octet pour octet (§10.2, étape 7).
-    // Les écritures sont accusées : un échec ici ne doit pas lever (le profil
-    // en mémoire serait périmé), il donne un rapport d'échec.
+    // Full readback and byte-for-byte comparison (§10.2, step 7).
+    // The writes have been acked: a failure here must not throw (the in-memory
+    // profile would be stale), it yields a failure report.
     let readback;
     try {
       const blocks = await this._readRemap();
@@ -695,7 +680,7 @@ export class Session {
       return report;
     }
 
-    // SET puis GET ACTIVITY TIMEOUTS avec les 12 octets lus (§10.2, étapes 8-9).
+    // SET then GET ACTIVITY TIMEOUTS with the 12 bytes read (§10.2, steps 8-9).
     let after;
     try {
       let set;
@@ -726,10 +711,6 @@ export class Session {
     return report;
   }
 
-  // -------------------------------------------------------------------------
-  // Fermeture
-  // -------------------------------------------------------------------------
-
   close() {
     if (!this._closePromise) this._closePromise = this._close();
     return this._closePromise;
@@ -740,7 +721,7 @@ export class Session {
     await this._chain;
     this._closed = true;
     if (typeof this.transport.close !== 'function') return;
-    // Un transport bloqué (écriture sans fin) ne doit pas empêcher la fermeture.
+    // A stuck transport (never-ending write) must not prevent closing.
     const ms = this.timing.writeTimeoutMs;
     const closing = Promise.resolve().then(() => this.transport.close());
     if (!(ms > 0) || !Number.isFinite(ms)) return closing;

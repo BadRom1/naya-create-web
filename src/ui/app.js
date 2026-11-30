@@ -1,22 +1,21 @@
 /**
  * @module ui/app
  *
- * Contrôleur de la page : connexion (Web Serial ou mode démo), lecture,
- * édition de la keymap et des réglages des modules, sauvegarde, plan et flash,
- * journal.
+ * Page controller: connection (Web Serial or demo mode), read, editing of the
+ * keymap and module settings, backup, plan and flash, log.
  *
- * Règles :
- * - la référence est toujours `session.profile` (dernière lecture du
- *   clavier) ; la cible (`state.target`) est ce que l'utilisateur veut écrire ;
- *   le plan est toujours `diffToWritePlan(session.profile, cible)` ;
- * - aucun port n'est ouvert sans clic sur « Connecter » (pas de `getPorts()`) ;
- * - tous les boutons d'action sont désactivés pendant une opération ;
- * - le mode « Trouver une touche » n'envoie rien au clavier : il écoute les
- *   touches reçues par le navigateur et ne fait que surligner la grille ;
- * - mode debug (`state.debug`, mémorisé dans le stockage local, désactivé par
- *   défaut) : classe `debug` sur <body> pour le HTML statique (`.debug-only`,
- *   `.normal-only`), et `debug` passé aux vues pour ce qui est construit en JS.
- *   Sans lui, la page ne montre que ce qui sert à modifier le clavier.
+ * Rules:
+ * - the reference is always `session.profile` (last read of the keyboard);
+ *   the target (`state.target`) is what the user wants to write; the plan is
+ *   always `diffToWritePlan(session.profile, target)`;
+ * - no port is opened without a click on "Connect the Create Left" (no `getPorts()`);
+ * - every action button is disabled during an operation;
+ * - "Find a key" mode sends nothing to the keyboard: it
+ *   listens to keys received by the browser and only highlights the grid;
+ * - debug mode (`state.debug`, stored in local storage, off by default):
+ *   `debug` class on <body> for static HTML (`.debug-only`, `.normal-only`),
+ *   and `debug` passed to views for what is built in JS. Without it, the page
+ *   only shows what is needed to modify the keyboard.
  */
 
 import { toHex } from '../protocol/bytes.js';
@@ -100,19 +99,19 @@ import { errorMessage, getLocale, localizedError, msg, onLocaleChange, resolveLo
 
 const LOG_MAX_LINES = 5000;
 
-/** Texte réservé au mode debug, dans une ligne d'état ou un message. */
+/** Text shown only in debug mode, inside a status line or a message. */
 const dbg = (text) => h('span', { class: 'debug-only' }, text);
 
-/** Texte réservé au mode normal (version courte d'un texte technique). */
+/** Text shown only in normal mode (short version of a technical text). */
 const plainOnly = (text) => h('span', { class: 'normal-only' }, text);
 
-/** Texte recalculé à chaque affichage (paramètre de message, erreur montrée par une vue). */
+/** Text recomputed on every render (message parameter, error shown by a view). */
 const lazy = (fn) => ({ toString: fn });
 
-/** Erreur montrée par une vue : retraduite à chaque rendu. */
+/** Error shown by a view: re-translated on every render. */
 const errorLabel = (e) => lazy(() => errorText(e));
 
-/** Vues de premier niveau, une par onglet du rail (`#tab-<vue>` → `#view-<vue>`). */
+/** Top-level views, one per rail tab (`#tab-<view>` → `#view-<view>`). */
 const VIEWS = ['keymap', 'modules', 'led', 'backup'];
 
 const state = {
@@ -126,48 +125,48 @@ const state = {
   editor: null,
   editorError: null,
   editorQuery: '',
-  pickerSlot: 'tap', // emplacement actif du sélecteur : 'tap' (Appui) | 'hold' (Appui long)
+  pickerSlot: 'tap', // selector's active slot: 'tap' | 'hold'
   pickerError: null,
-  libraryTab: 'basic', // onglet de la bibliothèque d'actions
+  libraryTab: 'basic',
   libraryQuery: '',
-  libraryClosed: new Set(), // groupes repliés ('onglet:groupe')
-  detailedEditorOpen: false, // bloc « Éditeur détaillé » (mode debug)
+  libraryClosed: new Set(), // collapsed groups ('tab:group')
+  detailedEditorOpen: false, // "Detailed editor" block (debug mode)
   busy: false,
   disconnected: false,
   report: null,
   simulation: null,
   findMode: false,
-  found: null, // { code, usage, positions } : dernier résultat du mode Trouver
-  moduleConfig: null, // config de module affichée (index de la liste)
+  found: null, // { code, usage, positions }: last find-mode result
+  moduleConfig: null, // displayed module config (list index)
   moduleTab: 'settings', // 'settings' | 'gestures'
-  moduleTicks: new Map(), // config → nombre de crans choisi (affiché tant qu'il donne l'angle de la cible)
+  moduleTicks: new Map(), // config → chosen tick count (shown while it yields the target angle)
   moduleError: null,
   moduleRawOpen: false,
-  moduleGestureGroup: null, // onglet de gestes affiché (clé du groupe)
-  gestureEdit: null, // { config, slot, ed, query, error } : éditeur de geste ouvert
-  ledMap: null, // carte LED affichée (index de couche)
-  ledSelected: null, // LED choisie dans l'onglet LED (index) ou null
+  moduleGestureGroup: null, // displayed gestures tab (group key)
+  gestureEdit: null, // { config, slot, ed, query, error }: open gesture editor
+  ledMap: null, // displayed LED map (layer index)
+  ledSelected: null, // LED selected in the LED tab (index) or null
   ledError: null,
   ledRawOpen: false,
-  ledAllColor: DEFAULT_LED_COLOR, // couleur choisie dans la ligne « Tout le clavier » de l'onglet LED
-  debug: loadDebugSetting(safeLocalStorage()), // mode debug : tout le détail technique (sinon, seulement ce qui sert à modifier le clavier)
+  ledAllColor: DEFAULT_LED_COLOR, // colour chosen in the "Whole keyboard" row of the LED tab
+  debug: loadDebugSetting(safeLocalStorage()), // debug mode: full technical detail (otherwise only what is needed to modify the keyboard)
 };
 
-// Entrées brutes du journal : mises en forme à l'affichage (dans la langue courante).
+// Raw log entries: formatted at display time (in the current locale).
 const logEntries = [];
 let logRenderPending = false;
 
 // ---------------------------------------------------------------------------
-// État dérivé
+// Derived state
 // ---------------------------------------------------------------------------
 
 const reference = () => state.session?.profile ?? null;
 
-// Les profils ne sont jamais modifiés en place (chaque édition crée un nouveau
-// profil) : la comparaison est mise en cache tant que la paire est la même.
+// Profiles are never mutated in place (each edit creates a new profile):
+// the comparison is cached as long as the pair is the same.
 let diffCache = { ref: null, target: null, diffs: [] };
 
-/** Différences lecture → cible (tableau partagé : ne pas le modifier). */
+/** Differences read → target (shared array: do not mutate). */
 function differences() {
   const ref = reference();
   if (!ref || !state.target) return [];
@@ -190,7 +189,7 @@ function planInfo() {
   }
 }
 
-/** Éditeur affiché : écriture autorisée sur ce clavier, ou mode démo. */
+/** Editor shown: writing allowed on this keyboard, or demo mode. */
 function canEdit() {
   if (!reference() || !state.target || state.busy || state.disconnected) return false;
   return state.mode === 'demo' || state.session.canWrite();
@@ -199,15 +198,15 @@ function canEdit() {
 const actionsLocked = () => state.busy || state.disconnected;
 
 // ---------------------------------------------------------------------------
-// Messages et journal
+// Messages and log
 // ---------------------------------------------------------------------------
 
 let statusView = () => t('app.status.noKeyboard');
 
 /**
- * Ligne d'état : fonction qui renvoie un texte ou des morceaux (dont
- * `dbg(...)`, visibles en mode debug seulement) ; elle est rappelée au
- * changement de langue. Un texte simple est aussi accepté.
+ * Status line: a function returning a text or fragments (including
+ * `dbg(...)`, visible in debug mode only); it is called again on locale
+ * change. A plain text is also accepted.
  */
 function setStatus(view) {
   statusView = typeof view === 'function' ? view : () => view;
@@ -224,7 +223,7 @@ function errorText(e) {
   return errorMessage(e);
 }
 
-// Erreur affichée : gardée telle quelle pour être retraduite au changement de langue.
+// Displayed error: kept as is so it can be re-translated on locale change.
 let currentError = null;
 
 function setError(e) {
@@ -238,7 +237,7 @@ function renderError() {
   el.hidden = !currentError;
 }
 
-/** Textes d'état gardés sous forme de fonction (sélecteur → fonction), réécrits au changement de langue. */
+/** Status texts kept as functions (selector → function), rewritten on locale change. */
 const liveTexts = new Map();
 
 function setLiveText(selector, view) {
@@ -271,13 +270,13 @@ function scheduleLogRender() {
   });
 }
 
-/** Événement de l'interface : `message` est un `msg(...)` (ou un texte recalculé), traduit à l'affichage. */
+/** UI event: `message` is a `msg(...)` (or a lazy text), translated at display time. */
 function logEvent(level, message) {
   pushLog({ kind: 'event', level, message: msg('app.log.interface', { message }), time: Date.now() });
 }
 
 // ---------------------------------------------------------------------------
-// Opérations (toujours une à la fois)
+// Operations (always one at a time)
 // ---------------------------------------------------------------------------
 
 async function run(label, fn) {
@@ -340,7 +339,7 @@ async function teardown() {
     try {
       await transport.close();
     } catch {
-      // port disparu
+      // port gone
     }
   }
   Object.assign(state, {
@@ -363,12 +362,12 @@ async function teardown() {
 
 async function onConnect() {
   if (state.session || state.busy || !isWebSerialAvailable()) return;
-  // `run` pose l'état « occupé » avant la fenêtre de choix du port : un clic
-  // sur « Mode démo » pendant ce temps est ignoré et ne peut pas écraser la session.
+  // `run` sets the busy state before the port chooser: a click on "Demo mode"
+  // meanwhile is ignored and cannot overwrite the session.
   await run(() => t('app.status.choosingPort'), async () => {
     let port;
     try {
-      // Fenêtre de choix du navigateur, filtrée sur le Left (37D1:0064).
+      // Browser port chooser, filtered on the Left (37D1:0064).
       port = await requestLeftPort();
     } catch (e) {
       if (e?.name === 'NotFoundError') {
@@ -396,7 +395,7 @@ async function onConnect() {
       await detectAndRead();
     } catch (e) {
       if (!state.session?.profile) {
-        // Rien de lisible : on libère le port.
+        // Nothing readable: release the port.
         await teardown();
       }
       throw e;
@@ -428,7 +427,7 @@ function onPortDisconnect() {
 
 async function onDisconnectClick() {
   if (!state.session || state.busy) return;
-  // Avant toute fenêtre de confirmation : le mode ne doit pas capter sa saisie.
+  // Before any confirmation dialog: find mode must not capture its input.
   exitFindMode();
   if (isDirty() && !window.confirm(t('app.confirm.disconnect'))) return;
   state.busy = true;
@@ -450,7 +449,7 @@ async function onReread() {
   await run(() => t('app.status.rereading'), async () => {
     await state.session.readProfile();
     if (!keepTarget || !state.target) state.target = state.session.profile.clone();
-    // Nouvelle lecture : l'octet lu fait foi pour l'affichage des crans.
+    // Fresh read: the byte read is authoritative for the tick display.
     state.moduleTicks = new Map();
     state.gestureEdit = null;
     state.report = null;
@@ -460,7 +459,7 @@ async function onReread() {
 }
 
 // ---------------------------------------------------------------------------
-// Sauvegarde
+// Backup
 // ---------------------------------------------------------------------------
 
 function exportBackup(profile, extra = {}) {
@@ -524,10 +523,10 @@ function onRevert() {
 // Flash
 // ---------------------------------------------------------------------------
 
-// Simulation : case visible en mode debug seulement ; hors du mode debug, elle ne compte jamais.
+// Simulation: checkbox visible in debug mode only; outside debug mode it never counts.
 const simulateChecked = () => simulationActive({ debug: state.debug, checked: $('#chk-simulate').checked });
 
-/** Applique aux cases (et au bloc « Options ») l'état calculé par `nextFlashOptions`. */
+/** Applies the state computed by `nextFlashOptions` to the checkboxes (and the "Options" block). */
 function applyFlashOptions(event) {
   const next = nextFlashOptions({ simulate: $('#chk-simulate').checked, autoBackup: $('#chk-auto-backup').checked }, event);
   $('#chk-simulate').checked = next.simulate;
@@ -537,7 +536,7 @@ function applyFlashOptions(event) {
 
 async function onFlashClick() {
   if (!state.session || actionsLocked()) return;
-  // Avant `showModal()` : le dialogue mémorise l'élément actif pour lui rendre le focus.
+  // Before `showModal()`: the dialog remembers the active element to give focus back to it.
   exitFindMode();
   const { plan, errors } = planInfo();
   if (errors.length || !plan.length) return;
@@ -555,7 +554,7 @@ async function onFlashClick() {
     setError(localizedError(Error, 'app.errors.writeForbidden', { list: lazy(() => blockers.map(String).join('\n- ')) }));
     return;
   }
-  // Mode normal : le nombre de modifications du tiroir ; mode debug : le nombre de commandes du plan.
+  // Normal mode: number of changes in the drawer; debug mode: number of commands in the plan.
   const changes = differences().length;
   const commands = plan.length;
   const fw = state.session.fw;
@@ -564,11 +563,11 @@ async function onFlashClick() {
   renderFlashSummary();
   applyFlashOptions({ type: 'open-dialog' });
   $('#flash-dialog').showModal();
-  // Écriture réelle : le focus va d'abord sur « Annuler », pas sur une option.
+  // Real write: focus goes to "Cancel" first, not to an option.
   $('#btn-flash-cancel').focus();
 }
 
-// Résumé du dialogue d'écriture : fonction gardée pour le réécrire au changement de langue.
+// Write dialog summary: kept as a function to rewrite it on locale change.
 let flashSummaryView = null;
 
 function renderFlashSummary() {
@@ -581,8 +580,8 @@ function closeFlashDialog() {
 }
 
 /**
- * Confirmation du flash. La sauvegarde automatique est déclenchée ici, de
- * façon synchrone, avant tout `await` : le téléchargement reste attaché au clic.
+ * Flash confirmation. The automatic backup is triggered here, synchronously,
+ * before any `await`: the download stays attached to the click.
  */
 function onFlashConfirm() {
   const session = state.session;
@@ -612,21 +611,21 @@ function onFlashConfirm() {
 }
 
 async function runFlash(plan, target) {
-  // Effacés avant le premier rendu de l'opération.
+  // Cleared before the operation's first render.
   state.simulation = null;
   state.report = null;
   await run(() => t('app.status.writing'), async () => {
     const report = await state.session.flash(plan, { target });
     state.report = report;
     if (report.ok) {
-      // La relecture (session.profile) devient la nouvelle référence.
+      // The readback (session.profile) becomes the new reference.
       state.target = state.session.profile.clone();
       state.moduleTicks = new Map();
       state.gestureEdit = null;
       syncEditorWithSelection();
       setStatus(() => t('app.status.written'));
     } else if (!state.session.profile) {
-      // Relecture impossible : l'état du clavier est inconnu, aucun plan n'est possible.
+      // Readback failed: keyboard state is unknown, no plan is possible.
       setStatus(() => t('app.status.writeUnknown'));
       setError(localizedError(Error, 'app.errors.writeUnknown'));
     } else {
@@ -634,12 +633,12 @@ async function runFlash(plan, target) {
       setError(localizedError(Error, 'app.errors.writeInterrupted'));
     }
   });
-  // Rapport en échec alors que le tiroir a été fermé pendant l'écriture : on le rouvre pour le montrer.
+  // Failed report while the drawer was closed during the write: reopen it to show the report.
   if (flashFailed() && !changesDrawerOpen()) openChangesDrawer();
 }
 
 // ---------------------------------------------------------------------------
-// Keymap et éditeur
+// Keymap and editor
 // ---------------------------------------------------------------------------
 
 function layerRecord(profile, layer, index) {
@@ -662,7 +661,7 @@ function syncEditorWithSelection() {
   state.editorQuery = '';
 }
 
-/** Aucune touche sélectionnée : éditeur vidé (les modifications déjà appliquées restent dans la cible). */
+/** No key selected: editor cleared (changes already applied stay in the target). */
 function clearSelection() {
   state.selectedKey = null;
   state.editor = null;
@@ -708,10 +707,10 @@ function applyEditor() {
 }
 
 // ---------------------------------------------------------------------------
-// Sélecteur graphique (panneau de la touche et bibliothèque d'actions)
+// Graphical picker (key panel and action library)
 // ---------------------------------------------------------------------------
 
-/** État du sélecteur pour la touche choisie (déduit de la cible : pas de brouillon). */
+/** Picker state for the selected key (derived from the target: no draft). */
 function currentPicker() {
   const rec = state.selectedKey === null || !state.target ? null : layerRecord(state.target, state.layer, state.selectedKey);
   return rec ? pickerFromAction(actionOf(rec), editorCtx()) : null;
@@ -721,7 +720,7 @@ let catalogCache = { key: null, catalog: null };
 
 function libraryCatalog() {
   const layers = state.target?.layerIndices ?? [];
-  // Libellés des tuiles dans la langue courante : la langue fait partie de la clé.
+  // Tile labels are in the current locale: the locale is part of the key.
   const key = `${getLocale()}|${layers.join(',')}`;
   if (catalogCache.key !== key) catalogCache = { key, catalog: pickerCatalog({ layerIndices: layers }) };
   return catalogCache.catalog;
@@ -730,8 +729,8 @@ function libraryCatalog() {
 let pickerStatusView = null;
 
 /**
- * Annonce courte (zone `role=status` dédiée) : le panneau et la bibliothèque ne sont pas des zones live.
- * `view` : fonction qui renvoie le texte, rappelée au changement de langue.
+ * Short announcement (dedicated `role=status` region): the panel and the library are not live regions.
+ * `view`: function returning the text, called again on locale change.
  */
 function announcePicker(view) {
   const el = $('#picker-status');
@@ -743,7 +742,7 @@ function announcePicker(view) {
   });
 }
 
-/** Écrit un nouvel état du sélecteur sur la touche choisie (mêmes fonctions du modèle : setKey, diff, plan). */
+/** Writes a new picker state to the selected key (same model functions: setKey, diff, plan). */
 function applyPicker(next) {
   if (!canEdit() || state.selectedKey === null) return;
   try {
@@ -789,7 +788,7 @@ function onPickerClear(slot) {
   if (!p) return;
   state.pickerSlot = 'tap';
   applyPicker(clearSlot(p, slot));
-  // Le bouton ✕ disparaît avec le contenu : le focus va à l'emplacement « Appui ».
+  // The ✕ button goes away with the content: focus goes to the "Tap" slot.
   if (!document.activeElement || document.activeElement === document.body) $('#kp-slot-tap')?.focus();
 }
 
@@ -830,7 +829,7 @@ function revertKey() {
 }
 
 // ---------------------------------------------------------------------------
-// Mode « Trouver une touche » (rien n'est envoyé au clavier)
+// "Find a key" mode (nothing is sent to the keyboard)
 // ---------------------------------------------------------------------------
 
 const FIND_LISTENER_OPTIONS = { capture: true };
@@ -841,9 +840,9 @@ let findStatusFrame = 0;
 let findStatusView = null;
 
 /**
- * Message du mode dans la zone `aria-live`. Le texte est vidé puis réécrit au
- * frame suivant : un même résultat obtenu deux fois de suite est réannoncé.
- * `view` : fonction qui renvoie le texte (rappelée au changement de langue), ou null.
+ * Mode message in the `aria-live` region. The text is cleared then rewritten on
+ * the next frame: the same result obtained twice in a row is announced again.
+ * `view`: function returning the text (called again on locale change), or null.
  */
 function setFindStatus(view) {
   const el = $('#find-status');
@@ -869,14 +868,14 @@ function enterFindMode() {
   setFindStatus(() => t('app.find.active'));
   renderFindControls();
   renderKeymap();
-  // Focus sur un conteneur non interactif : Entrée, Espace et Tab ne visent plus le bouton.
+  // Focus on a non-interactive container: Enter, Space and Tab no longer hit the button.
   $('#keymap-grid').focus({ preventScroll: true });
 }
 
 /**
- * Sort du mode et efface le surlignage. Sans effet si le mode est inactif.
- * Le focus revient au bouton seulement s'il était dans la grille (sortie par
- * Échap) : un clic sur un onglet ou un dialogue garde la main sur le focus.
+ * Leaves the mode and clears highlighting. No-op if the mode is inactive.
+ * Focus returns to the button only if it was in the grid (exit with Escape):
+ * a click on a tab or a dialog keeps control of focus.
  */
 function exitFindMode() {
   if (!state.findMode) return;
@@ -903,11 +902,11 @@ function onFindBlur() {
 const findDecision = (e) => shouldInterceptFindKey(e, { dialogOpen: Boolean(document.querySelector('dialog[open]')) });
 
 /**
- * Touche reçue par le navigateur : on bloque son effet habituel (autant que
- * le navigateur le permet), puis on cherche son usage HID sur la couche 0.
- * `event.code` désigne la position physique, sans les modificateurs : Maj+A
- * cherche donc A. Échap sans modificateur fait sortir du mode ; la saisie dans
- * un champ ou un dialogue ouvert n'est pas captée.
+ * Key received by the browser: block its default effect (as far as the
+ * browser allows), then look up its HID usage on layer 0. `event.code` is the
+ * physical position, without modifiers: Shift+A therefore looks up A. Escape
+ * without modifiers leaves the mode; typing in a field or an open dialog is
+ * not captured.
  */
 function onFindKeydown(e) {
   const decision = findDecision(e);
@@ -926,7 +925,7 @@ function onFindKeydown(e) {
   state.found = found;
   setFindStatus(layer0 ? () => findMessage(found, { plain: !state.debug }) : () => t('app.find.noLayer0'));
   if (state.layer !== 0 && layer0) {
-    // L'éditeur ne doit pas viser en silence la même position sur la couche 0.
+    // The editor must not silently target the same position on layer 0.
     clearSelection();
     selectLayer(0);
   } else {
@@ -934,14 +933,14 @@ function onFindKeydown(e) {
   }
 }
 
-/** Le relâchement est aussi bloqué : Espace active un bouton au relâchement. */
+/** Key release is blocked too: Space activates a button on release. */
 function onFindKeyup(e) {
   if (findDecision(e) === 'pass') return;
   e.preventDefault();
   e.stopPropagation();
 }
 
-/** Libellé fixe (dans le HTML) ; l'état actif passe par `aria-pressed` et le style. */
+/** Fixed label (in the HTML); the active state goes through `aria-pressed` and styling. */
 function renderFindControls() {
   const btn = $('#btn-find');
   if (!btn) return;
@@ -949,12 +948,12 @@ function renderFindControls() {
   if (btn.disabled !== disabled) btn.disabled = disabled;
   const pressed = String(state.findMode);
   if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
-  // Description : l'aide courte en mode normal, l'aide complète en mode debug.
+  // Description: short help in normal mode, full help in debug mode.
   setAttr(btn, 'aria-describedby', state.debug ? 'find-help' : 'find-help-short');
 }
 
 // ---------------------------------------------------------------------------
-// Rendu
+// Rendering
 // ---------------------------------------------------------------------------
 
 function renderAll() {
@@ -973,9 +972,9 @@ function renderDebug() {
 }
 
 /**
- * Thème (Système / Clair / Sombre) : attribut `data-theme` de <html>, absent
- * pour « Système » (la feuille de style suit alors prefers-color-scheme). Le
- * script en ligne du <head> pose déjà l'attribut mémorisé avant le rendu.
+ * Theme (System / Light / Dark): `data-theme` attribute of <html>, absent for
+ * "System theme" (the stylesheet then follows prefers-color-scheme). The inline
+ * <head> script already sets the stored attribute before rendering.
  */
 function applyTheme(choice) {
   const attr = themeAttribute(choice);
@@ -985,14 +984,14 @@ function applyTheme(choice) {
 }
 
 function chooseTheme(choice) {
-  // Stockage refusé : le choix vaut pour cette page seulement.
+  // Storage refused: the choice applies to this page only.
   saveThemeSetting(safeLocalStorage(), choice);
   applyTheme(choice);
 }
 
-/** Groupe radio du thème : flèches, Début et Fin choisissent le voisin et lui donnent le focus. */
+/** Theme radio group: arrows, Home and End select the neighbour and focus it. */
 function onThemeKeydown(e) {
-  // Alt+←, Ctrl+… : raccourcis du navigateur, pas un choix de thème.
+  // Alt+←, Ctrl+…: browser shortcuts, not a theme choice.
   if (hasCommandModifier(e)) return;
   const current = document.activeElement?.dataset?.theme;
   const next = current ? nextThemeChoice(current, e.key) : null;
@@ -1002,13 +1001,13 @@ function onThemeKeydown(e) {
   e.currentTarget.querySelector(`[data-theme="${next}"]`)?.focus();
 }
 
-/** Langue choisie par le réglage mémorisé, sinon par les langues du navigateur, sinon l'anglais. */
+/** Locale from the stored setting, else from the browser languages, else English. */
 function preferredLocale() {
   const languages = navigator.languages?.length ? navigator.languages : [navigator.language].filter(Boolean);
   return resolveLocale({ stored: loadLocaleSetting(safeLocalStorage()), languages });
 }
 
-/** HTML statique, `<html lang>` et sélecteurs dans la langue courante. */
+/** Static HTML, `<html lang>` and selectors in the current locale. */
 function applyLocale() {
   document.documentElement.lang = getLocale();
   applyStaticTranslations();
@@ -1018,12 +1017,12 @@ function applyLocale() {
 }
 
 function chooseLocale(locale) {
-  // Stockage refusé : le choix vaut pour cette page seulement.
+  // Storage refused: the choice applies to this page only.
   saveLocaleSetting(safeLocalStorage(), locale);
   setLocale(locale);
 }
 
-/** Groupe radio de la langue : flèches, Début et Fin choisissent la voisine et lui donnent le focus. */
+/** Language radio group: arrows, Home and End select the neighbour and focus it. */
 function onLocaleKeydown(e) {
   if (hasCommandModifier(e)) return;
   const current = document.activeElement?.dataset?.locale;
@@ -1035,15 +1034,15 @@ function onLocaleKeydown(e) {
 }
 
 /**
- * Changement de langue : tout est redessiné sans recharger la page ni toucher
- * à l'état (profil, modifications) ; le focus revient à l'élément de même
- * identifiant s'il a été reconstruit.
+ * Locale change: everything is redrawn without reloading the page or touching
+ * state (profile, changes); focus returns to the element with the same id if
+ * it was rebuilt.
  */
 function onLocaleChanged() {
   const previousId = document.activeElement?.id;
   applyLocale();
   renderAll();
-  // Textes d'état gardés sous forme de fonction ou d'objet : réécrits dans la nouvelle langue.
+  // Status texts kept as functions or objects: rewritten in the new locale.
   renderStatus();
   renderError();
   renderLiveTexts();
@@ -1056,27 +1055,26 @@ function onLocaleChanged() {
 }
 
 /**
- * Interrupteur « Mode debug » : mémorise le choix et redessine tout. Si
- * l'élément qui avait le focus a disparu (contenu réservé au mode debug), le
- * focus revient à l'interrupteur.
+ * "Debug mode" toggle: stores the choice and redraws everything. If the
+ * focused element is gone (debug-only content), focus returns to the toggle.
  */
 function onDebugToggle(e) {
   state.debug = e.target.checked;
-  // Stockage refusé : le choix vaut pour cette page seulement.
+  // Storage refused: the choice applies to this page only.
   saveDebugSetting(safeLocalStorage(), state.debug);
   if (!state.debug) {
     $('#device').open = false;
-    // La simulation n'existe qu'en mode debug : elle ne reste jamais active, ni affichée, en mode normal.
+    // Simulation only exists in debug mode: it never stays active, nor shown, in normal mode.
     state.simulation = null;
   }
   applyFlashOptions({ type: 'debug', debug: state.debug });
   const previousId = document.activeElement?.id;
   renderAll();
-  // Élément reconstruit au rendu : le focus va à celui de même identifiant.
+  // Element rebuilt by the render: focus goes to the one with the same id.
   if (previousId && document.activeElement === document.body) document.getElementById(previousId)?.focus();
   const active = document.activeElement;
   if (!active || active === document.body || !active.isConnected || !active.getClientRects().length) $('#debug-toggle').focus();
-  // Mode « Trouver » actif : le dernier résultat est réécrit dans le vocabulaire du mode choisi.
+  // Find mode active: the last result is rewritten in the vocabulary of the chosen mode.
   if (state.findMode && state.found && state.target?.layer(0)) {
     const found = state.found;
     setFindStatus(() => findMessage(found, { plain: !state.debug }));
@@ -1097,7 +1095,7 @@ function renderConnection() {
   document.body.setAttribute('aria-busy', state.busy ? 'true' : 'false');
 }
 
-/** Barre du haut : résumé compact de l'appareil ; le détail complet est dans le panneau « Appareil ». */
+/** Top bar: compact device summary; full details are in the "Device" panel. */
 function renderDevice() {
   const details = $('#device');
   details.hidden = !state.session;
@@ -1115,7 +1113,7 @@ function renderDevice() {
 function renderProfile() {
   const show = Boolean(reference() && state.target);
   $('#profile').hidden = !show;
-  // Écran d'accueil (aide à la connexion) tant qu'aucun profil n'est lu ; le rail n'a alors rien à montrer.
+  // Welcome screen (connection help) until a profile is read; the rail has nothing to show then.
   $('#connection').hidden = show;
   $('#view-tabs').hidden = !show;
   if (!show) return;
@@ -1136,7 +1134,7 @@ function renderProfile() {
 }
 
 // ---------------------------------------------------------------------------
-// LED : couleurs par carte (une par couche) et barres lumineuses
+// LED: colours per map (one per layer) and light bars
 // ---------------------------------------------------------------------------
 
 const LED_HANDLERS = {
@@ -1147,12 +1145,12 @@ const LED_HANDLERS = {
     $(`#led-map-${index}`)?.focus();
   },
   onSelectLed(index, { fromBoard = false } = {}) {
-    // Plateau : un second clic désélectionne ; liste : la valeur choisie (vide = aucune).
+    // Board: a second click deselects; list: the chosen value (empty = none).
     state.ledSelected = fromBoard && state.ledSelected === index ? null : index;
     state.ledError = null;
     renderLed();
-    // Après un clic sur le plateau, le focus va au sélecteur de couleur ; depuis la
-    // liste, il y reste (les flèches d'une liste fermée déclenchent `change`).
+    // After a click on the board, focus goes to the colour selector; from the
+    // list it stays there (arrows on a closed list fire `change`).
     if (fromBoard && state.ledSelected !== null) $('#led-color-sel')?.focus();
   },
   onColor(leds, hex) {
@@ -1160,7 +1158,7 @@ const LED_HANDLERS = {
     LED_HANDLERS._change(() => applyLedColor(reference(), state.target, state.ledMap, leds, hex));
   },
   onAllColorInput(hex) {
-    // Seulement mémorisée (gardée au re-rendu) ; les boutons de la ligne l'appliquent.
+    // Only remembered (kept across re-renders); the row's buttons apply it.
     state.ledAllColor = hex;
   },
   onColorWholeMap(hex) {
@@ -1178,7 +1176,7 @@ const LED_HANDLERS = {
     if (!ref || !state.target || actionsLocked()) return;
     LED_HANDLERS._change(() => resetLeds(ref, state.target, state.ledMap, leds));
   },
-  /** Vrai si l'effet est accepté (le groupe radio déplace alors le focus). */
+  /** True if the effect is accepted (the radio group then moves focus). */
   onEffect(value) {
     if (!canEdit()) return false;
     return LED_HANDLERS._change(() => applyLayerEffect(reference(), state.target, state.ledMap, value));
@@ -1191,7 +1189,7 @@ const LED_HANDLERS = {
   onRawToggle(open) {
     state.ledRawOpen = open;
   },
-  /** Applique une modification de la cible ; une erreur s'affiche dans l'onglet. Vrai si elle est acceptée. */
+  /** Applies a change to the target; an error is shown in the tab. True if accepted. */
   _change(fn) {
     try {
       const next = fn();
@@ -1213,7 +1211,7 @@ const LED_HANDLERS = {
   },
 };
 
-/** Onglet LED, reconstruit à chaque rendu ; le focus est rendu à l'élément de même identifiant. */
+/** LED tab, rebuilt on every render; focus is given back to the element with the same id. */
 function renderLed(diffs = differences()) {
   const container = $('#view-led');
   const ref = reference();
@@ -1243,12 +1241,12 @@ function renderLed(diffs = differences()) {
         const rec = layerRecord(state.target, mapIndex, index);
         const d = rec ? decodeAction(actionOf(rec)) : null;
         const plain = d && !state.debug ? plainActionLabel(d) : null;
-        // Mode debug : pas d'icône. Raccourci reconnu : son nom dans le nom accessible et l'infobulle.
+        // Debug mode: no icon. Recognised shortcut: its name in the accessible name and tooltip.
         const icon = d ? actionIconInfo(d, { debug: state.debug }) : null;
         const named = icon?.shortcut && plain ? `${icon.shortcut.label} (${plain.main})` : null;
         return {
-          // Mode normal : libellé court du plateau Keymap (vide pour une touche transparente ou sans action) ;
-          // la phrase complète ne sert qu'à l'infobulle et au nom accessible.
+          // Normal mode: short label from the Keymap board (empty for a transparent key or no action);
+          // the full sentence is only for the tooltip and accessible name.
           main: !d ? t('app.led.missing') : named ?? (plain ? plain.main : shortActionLabel(d).main),
           full: plain?.full ?? null,
           icon,
@@ -1266,15 +1264,15 @@ function renderLed(diffs = differences()) {
 }
 
 /**
- * Rend le focus à l'élément de même identifiant. Un bouton « Rétablir » devient
- * désactivé une fois la valeur lue rétablie : le focus va alors au sélecteur de
- * couleur de la même LED, barre ou ligne « Tout le clavier », sinon à la touche choisie.
+ * Gives focus back to the element with the same id. A "Restore the keyboard’s value" button
+ * becomes disabled once the read value is restored: focus then goes to the
+ * colour selector of the same LED, bar or "Whole keyboard" row, else to the selected key.
  */
 function focusLedControl(id) {
   const usable = (el) => (el && !el.disabled ? el : null);
   const explicit = { 'led-reset-sel': 'led-color-sel', 'led-all-reset': 'led-all-color' };
   const fallback = explicit[id] ?? (id.endsWith('-reset') ? id.slice(0, -'-reset'.length) : null);
-  // « Rétablir » de l'effet : le focus va au radio de l'effet rétabli (arrêt de tabulation du groupe).
+  // Effect "Restore the keyboard’s value" button: focus goes to the radio of the restored effect (the group's tab stop).
   const fallbackEl = fallback === 'led-effect' ? document.querySelector('#led-effect [tabindex="0"]') : fallback ? document.getElementById(fallback) : null;
   const el =
     usable(document.getElementById(id)) ??
@@ -1284,7 +1282,7 @@ function focusLedControl(id) {
 }
 
 // ---------------------------------------------------------------------------
-// Modules : réglages (édition) et gestes (lecture seule)
+// Modules: settings (editable) and gestures
 // ---------------------------------------------------------------------------
 
 const MODULE_HANDLERS = {
@@ -1327,8 +1325,8 @@ const MODULE_HANDLERS = {
     state.report = null;
     state.simulation = null;
     renderAll();
-    // Le bouton Reset disparaît ou se désactive une fois la valeur lue rétablie : le focus va au contrôle.
-    // Moitié modifiable seulement par la valeur combinée (Tune 0x14) : pas de bouton Modifier, le focus va au sélecteur.
+    // The Reset button disappears or gets disabled once the read value is restored: focus goes to the control.
+    // Half editable only through the combined value (Tune 0x14): no Edit button, focus goes to the selector.
     (
       document.getElementById(`ms-${config}-${index}`) ??
       document.getElementById(`ges-${config}-${index}-edit`) ??
@@ -1349,7 +1347,7 @@ const MODULE_HANDLERS = {
       MODULE_HANDLERS.onGestureClose();
       return;
     }
-    // `initial` : état à l'ouverture ; appliquer sans rien changer n'écrit rien.
+    // `initial`: state at opening; applying without any change writes nothing.
     state.gestureEdit = openGestureEditor(state.target, config, slot);
     state.moduleError = null;
     renderModules();
@@ -1407,7 +1405,7 @@ const MODULE_HANDLERS = {
     if (!canEdit()) return;
     MODULE_HANDLERS._change(() => applyCombinedValue(reference(), state.target, config, gestureKey, valueKey));
   },
-  /** Applique une modification de la cible ; une erreur s'affiche dans l'onglet. */
+  /** Applies a change to the target; an error is shown in the tab. */
   _change(fn) {
     try {
       state.target = fn();
@@ -1427,8 +1425,8 @@ const MODULE_HANDLERS = {
 };
 
 /**
- * Onglet Modules, reconstruit à chaque rendu : le focus est rendu à l'élément
- * de même identifiant (curseur, case, bouton) pour ne pas perdre la place.
+ * Modules tab, rebuilt on every render: focus is given back to the element
+ * with the same id (slider, checkbox, button) so the place is not lost.
  */
 function renderModules() {
   const container = $('#view-modules');
@@ -1494,12 +1492,12 @@ function renderLayerTabs() {
   );
 }
 
-// Coordonnées du plateau en pourcentage (le dessin suit la largeur disponible).
+// Board coordinates as percentages (the drawing follows the available width).
 const pctX = (v) => `${((v / BOARD.width) * 100).toFixed(3)}%`;
 const pctY = (v) => `${((v / BOARD.height) * 100).toFixed(3)}%`;
 const boxStyle = ({ x, y, w, h: ht }) => ({ left: pctX(x), top: pctY(y), width: pctX(w), height: pctY(ht) });
 
-// Libellé centré à la hauteur du libellé de NayaFlow pour ce contour.
+// Label centred at the height of NayaFlow's label for this outline.
 const labelStyle = (k) => ({ top: `${(k.labelY * 100).toFixed(1)}%` });
 
 function setText(el, text) {
@@ -1507,12 +1505,12 @@ function setText(el, text) {
 }
 
 /**
- * Icône d'action dans `el` (`{ id, layer }`), ou rien (`null`). L'icône en
- * place est notée dans `data-icon` : elle n'est redessinée que si elle change,
- * et retirée explicitement (un SVG n'a pas de texte, `setText` ne la verrait pas).
+ * Action icon in `el` (`{ id, layer }`), or none (`null`). The current icon
+ * is recorded in `data-icon`: it is redrawn only when it changes, and removed
+ * explicitly (an SVG has no text, `setText` would not see it).
  */
 function setIcon(el, info) {
-  // La langue fait partie de la clé : l'icône est redessinée (textes compris) au changement de langue.
+  // The locale is part of the key: the icon (texts included) is redrawn on locale change.
   const key = info ? `${getLocale()}:${info.id}:${info.layer ?? ''}` : null;
   if ((el.dataset.icon ?? null) === key) return;
   if (key === null) {
@@ -1533,9 +1531,9 @@ function setAttr(el, name, value) {
 }
 
 /*
- * Plateau : la géométrie ne change jamais, il est donc construit une seule fois
- * (74 boutons, contours SVG, emplacements de modules) puis mis à jour en place
- * par `renderKeymap`. Le défilement horizontal et le focus sont ainsi conservés.
+ * Board: the geometry never changes, so it is built once (74 buttons, SVG
+ * outlines, module slots) then updated in place by `renderKeymap`. Horizontal
+ * scroll and focus are thus preserved.
  * `board` = { root, keys: Map<index, { btn, main, base }>, slots: Map<index, { el, value }>, modules, rows }.
  */
 let board = null;
@@ -1551,7 +1549,7 @@ function buildBoard() {
     const btn = h(
       'button',
       { type: 'button', class: 'key', style: boxStyle(k), dataset: { key: String(k.index) }, tabindex: '-1', onclick: () => selectKey(k.index) },
-      // Deux tracés identiques : l'anneau (sélection, recherche) derrière, la touche devant.
+      // Two identical paths: the ring (selection, search) behind, the key in front.
       svg(
         'svg',
         { class: 'k-shape', viewBox: `0 0 ${k.w} ${k.h}`, 'aria-hidden': 'true', focusable: 'false' },
@@ -1569,7 +1567,7 @@ function buildBoard() {
     slots.set(m.index, { el, value });
     return el;
   };
-  // Rangées de modules : libellés mis à jour par `renderKeymap` (changement de langue).
+  // Module rows: labels updated by `renderKeymap` (locale change).
   const rows = MODULE_ROWS.map((r) => ({ r, el: h('span', { class: `module-row${r.inactive ? ' inactive' : ''}`, style: boxStyle(r), 'aria-hidden': 'true' }, r.name) }));
   const modules = h(
     'div',
@@ -1591,10 +1589,10 @@ function buildBoard() {
 }
 
 /**
- * Met à jour une touche du plateau en place (libellés, classes, états, nom accessible).
- * Mode normal : libellé lisible seulement (pas d'index ni d'octets), pas de
- * couleur par catégorie (sauf le gris des touches transparentes ou sans
- * action) ; une touche à double action montre l'appui long sur une 2e ligne.
+ * Updates a board key in place (labels, classes, states, accessible name).
+ * Normal mode: readable label only (no index or bytes), no colour per
+ * category (except grey for transparent or no-action keys); a dual-action
+ * key shows the hold action on a 2nd line.
  */
 function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
   const { btn, main: mainEl, icon: iconEl, hold: holdEl, base: baseEl } = entry;
@@ -1619,16 +1617,16 @@ function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
   const { main, sub } = debug ? shortActionLabel(d) : { main: '', sub: '' };
   const plain = debug ? null : plainActionLabel(d);
   const shown = debug ? main : plain.main;
-  // Icône de la tuile correspondante (Vol+, →, couche…) à la place du texte, qui reste dans le nom accessible et l'infobulle.
-  // Mode debug : pas d'icône, le libellé reste visible.
+  // Icon of the matching tile (Vol+, →, layer…) instead of the text, which stays in the accessible name and tooltip.
+  // Debug mode: no icon, the label stays visible.
   const icon = actionIconInfo(d, { debug });
   const holdIcon = holdIconInfo(d, { debug });
-  // Raccourci reconnu (Ctrl+C…) : « Copier (Ctrl+C) » dans le nom accessible et l'infobulle.
+  // Recognised shortcut (Ctrl+C…): "Copy (Ctrl+C)" in the accessible name and tooltip.
   const named = icon?.shortcut && cat === 'key' ? `${icon.shortcut.label} (${plain.main})` : null;
-  // Libellés longs (« KP_ASTERISK », « Ctrl+Maj+Tab ») : police réduite pour tenir dans la touche.
+  // Long labels ("KP_ASTERISK", "Ctrl+Shift+Tab"): smaller font to fit in the key.
   const length = [...shown].length;
   const size = icon ? ' k-has-icon' : length > 7 ? ' k-long2' : length > 4 ? ' k-long' : '';
-  // Mode normal : pas de couleur par catégorie, sauf le gris (transparente, aucune action) et l'alerte (action inconnue).
+  // Normal mode: no colour per category, except grey (transparent, no action) and alert (unknown action).
   const shownCat = debug || cat === 'trans' || cat === 'none' || cat === 'unknown' ? cat : 'key';
   btn.disabled = false;
   btn.className = `key cat-${shownCat}${size}${modified ? ' modified' : ''}${isFound ? ' found' : ''}`;
@@ -1637,7 +1635,7 @@ function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
   setIcon(iconEl, icon);
   iconEl.hidden = !icon;
   holdEl.hidden = debug || !plain.hold;
-  // Appui long sur une couche : « ⤓ » puis l'icône des couches et le numéro.
+  // Hold on a layer: "⤓" then the layers icon and the number.
   setIcon(holdEl, holdIcon);
   if (!holdIcon) setText(holdEl, debug || !plain.hold ? '' : plain.hold);
   baseEl.hidden = baseLabel === null;
@@ -1649,7 +1647,7 @@ function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
     .map((s) => `, ${s}`)
     .join('');
   if (!debug) {
-    // Nom accessible : d'abord le libellé visible (WCAG 2.5.3), puis la place et l'action complète.
+    // Accessible name: visible label first (WCAG 2.5.3), then position and full action.
     const label = named
       ? [named, pos].join(', ')
       : (plain.main && plain.main !== plain.full ? [plain.main, pos, plain.full] : [plain.main || plain.full, pos]).join(', ');
@@ -1657,8 +1655,8 @@ function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
     setAttr(btn, 'title', `${pos}\n${named ?? plain.full}${baseLine !== null ? `\n${baseLine}` : ''}`);
     return;
   }
-  // Nom accessible : d'abord le libellé visible (WCAG 2.5.3), puis index,
-  // position, catégorie et action complète, rappel de la couche 0, états.
+  // Accessible name: visible label first (WCAG 2.5.3), then index,
+  // position, category and full action, layer 0 reminder, states.
   setAttr(btn, 'aria-label', `${t('app.keymap.keyLabelDebug', { main, index: hexIndex(i), pos, category: CATEGORY_NAMES[cat], action: d.label })}${states}`);
   setAttr(
     btn,
@@ -1684,9 +1682,9 @@ function updateModuleSlot({ el, value }, m, rec, modified) {
 }
 
 /**
- * Tabulation itinérante : une seule touche a `tabindex=0` (celle qui a le
- * focus, sinon la touche sélectionnée, sinon la première disponible), les
- * autres `-1` ; Tab entre et sort du plateau en un pas, les flèches s'y déplacent.
+ * Roving tabindex: a single key has `tabindex=0` (the focused one, else the
+ * selected one, else the first available), the others `-1`; Tab enters and
+ * leaves the board in one step, arrows move within it.
  */
 function setRovingKey(index) {
   if (!board) return;
@@ -1715,7 +1713,7 @@ function renderKeymap() {
   const layer = state.target.layer(state.layer);
   const changed = changedRecordsByArea(differences(), 'layer').get(state.layer) ?? new Set();
   const byIndex = new Map((layer?.records ?? []).map((r) => [r.index, r]));
-  // Rappel de la couche 0 sur les autres couches, pour se repérer.
+  // Layer 0 reminder on the other layers, for orientation.
   const base = state.layer !== 0 ? new Map((state.target.layer(0)?.records ?? []).map((r) => [r.index, r])) : null;
   const found = state.findMode && state.found && state.layer === 0 ? new Set(state.found.positions) : new Set();
   for (const k of KEY_LAYOUT) {
@@ -1738,7 +1736,7 @@ function renderKeymap() {
   syncRovingKey();
 }
 
-/** Libellé de la touche de la couche 0 rappelée par « ⌂ ». */
+/** Label of the layer-0 key recalled by "⌂". */
 function baseKeyLabel(d) {
   if (state.debug) return shortActionLabel(d).main;
   const p = plainActionLabel(d);
@@ -1747,14 +1745,14 @@ function baseKeyLabel(d) {
 
 const ARROW_DIRECTIONS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
-/** Flèches entre touches, d'après la géométrie (hors mode Trouver, qui capte tout). */
+/** Arrows between keys, from the geometry (not in find mode, which captures everything). */
 function onKeymapGridKeydown(e) {
   if (state.findMode || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const dir = ARROW_DIRECTIONS[e.key];
   const from = e.target?.closest?.('button.key[data-key]');
   if (!dir || !from || !board) return;
   e.preventDefault();
-  // Les touches absentes (boutons désactivés) ne prennent pas le focus : on continue dans la même direction.
+  // Absent keys (disabled buttons) do not take focus: keep going in the same direction.
   let next = neighborKey(Number(from.dataset.key), dir);
   while (next !== null) {
     const btn = board.keys.get(next)?.btn;
@@ -1767,7 +1765,7 @@ function onKeymapGridKeydown(e) {
   }
 }
 
-/** Un clic ou Tab donne le focus à une touche : elle devient l'arrêt de tabulation. */
+/** A click or Tab focuses a key: it becomes the tab stop. */
 function onKeymapGridFocusin(e) {
   const btn = e.target?.closest?.('button.key[data-key]');
   if (btn && board?.root.contains(btn)) setRovingKey(Number(btn.dataset.key));
@@ -1839,7 +1837,7 @@ function renderDetails() {
   if (focusedId && (focusedId.startsWith('ed-') || focusedId.startsWith('kp-'))) document.getElementById(focusedId)?.focus();
 }
 
-/** Raison pour laquelle aucune tuile n'est utilisable (ou null). */
+/** Why no tile is usable (or null). */
 function libraryDisabledReason() {
   if (!state.target) return t('app.library.noProfile');
   if (state.selectedKey === null) return t('app.library.chooseKey');
@@ -1868,7 +1866,7 @@ function libraryProps() {
     },
     onQuery: (q) => {
       state.libraryQuery = q;
-      // Seul le corps est redessiné : le champ garde le focus et le curseur.
+      // Only the body is redrawn: the field keeps focus and caret.
       $('#lib-panel')?.replaceWith(libraryBodyView(libraryProps()));
       for (const tab of document.querySelectorAll('#action-library [role="tab"]')) tab.setAttribute('aria-selected', String(!q.trim() && tab.id === `lib-tab-${state.libraryTab}`));
     },
@@ -1880,7 +1878,7 @@ function libraryProps() {
   };
 }
 
-/** Bibliothèque d'actions : redessinée en gardant le focus (même tuile, même onglet) et le défilement. */
+/** Action library: redrawn keeping focus (same tile, same tab) and scroll position. */
 function renderLibrary() {
   const el = $('#action-library');
   if (!el) return;
@@ -1935,7 +1933,7 @@ function editorView() {
   });
 }
 
-/** Nom lisible d'une config de module (« Touch »), pour la liste des modifications. */
+/** Readable name of a module config ("Touch"), for the list of changes. */
 function moduleNameOf(index) {
   const entry = reference()?.moduleConfigList.entries.find((e) => e.index === index);
   return (entry && moduleTypeInfo(entry.b2)?.name) ?? t('app.modules.config', { index });
@@ -1958,7 +1956,7 @@ function renderBackup() {
 
 function renderFlash() {
   const ref = reference();
-  // Le rapport d'un flash en échec reste visible même si la relecture a échoué.
+  // A failed flash report stays visible even if the readback failed.
   $('#flash').hidden = !ref && !state.report;
   renderChangesButton();
   if (!ref) {
@@ -1974,7 +1972,7 @@ function renderFlash() {
   replace($('#flash-plan'), planView({ dirty, ...info, summary, debug: state.debug }));
   const simulate = simulateChecked();
   const btn = $('#btn-flash');
-  // Icône et libellé : « Simuler » ou « Écrire sur le clavier… » (remplacés seulement s'ils changent).
+  // Icon and label: "Simulate the write" or "Write to keyboard…" (replaced only when they change).
   const label = t(simulate ? 'app.flash.simulateButton' : 'app.flash.writeButton');
   setIconLabel(btn, simulate ? 'simulate' : 'write', label);
   btn.className = `with-icon ${simulate ? 'primary' : 'danger'}`;
@@ -1998,23 +1996,23 @@ function renderFlash() {
 }
 
 // ---------------------------------------------------------------------------
-// Tiroir « Modifications à écrire » et panneau « Appareil »
+// "Changes to write" drawer and "Device" panel
 // ---------------------------------------------------------------------------
 
 const changesDrawerOpen = () => !$('#changes-drawer').hidden;
 
-/** Sous 900 px, le tiroir recouvre la zone principale (voir styles.css). */
+/** Below 900 px, the drawer overlays the main area (see styles.css). */
 const DRAWER_OVERLAY_QUERY = '(max-width: 900px)';
 
-/** Le dernier flash s'est-il mal terminé ? (rapport en échec) */
+/** Did the last flash end badly? (failed report) */
 const flashFailed = () => Boolean(state.report && !state.report.ok);
 
 /**
- * Bouton « Modifications (n) » de la barre du haut : n = nombre de
- * différences avec la lecture (`differences()`), pas de commandes du plan.
- * Neutre quand n = 0 mais actif tant que le contenu du tiroir est visible :
- * le rapport d'un flash en échec doit rester accessible. Un flash en échec
- * est signalé sur le bouton (style d'alerte et mention « échec de l'écriture »).
+ * "Changes (n)" button in the top bar: n = number of differences with
+ * the read (`differences()`), not plan commands. Neutral when n = 0 but
+ * enabled while the drawer content is visible: a failed flash report must stay
+ * reachable. A failed flash is flagged on the button (alert style and
+ * "write failed" mention).
  */
 function renderChangesButton() {
   const btn = $('#btn-changes');
@@ -2027,13 +2025,13 @@ function renderChangesButton() {
   btn.classList.toggle('has-failure', failed);
   $('#changes-alert').hidden = !failed;
   btn.setAttribute('aria-expanded', String(changesDrawerOpen()));
-  // Plus rien à montrer (déconnexion) : le tiroir se ferme.
+  // Nothing left to show (disconnection): the drawer closes.
   if (!available && changesDrawerOpen()) closeChangesDrawer({ restoreFocus: false });
 }
 
 /**
- * Tiroir en superposition (écran étroit) : la zone principale et le rail,
- * recouverts, deviennent inertes tant qu'il est ouvert.
+ * Overlay drawer (narrow screen): the main area and the rail, covered, become
+ * inert while it is open.
  */
 function syncDrawerInert() {
   const cover = changesDrawerOpen() && window.matchMedia(DRAWER_OVERLAY_QUERY).matches;
@@ -2041,7 +2039,7 @@ function syncDrawerInert() {
 }
 
 function openChangesDrawer() {
-  // Comme avant un dialogue : le mode Trouver ne doit pas capter la saisie dans le tiroir.
+  // As before a dialog: find mode must not capture input in the drawer.
   exitFindMode();
   const drawer = $('#changes-drawer');
   drawer.hidden = false;
@@ -2051,9 +2049,9 @@ function openChangesDrawer() {
 }
 
 /**
- * Ferme le tiroir. Focus : sur le bouton « Modifications » s'il est actif,
- * sinon sur la zone principale. Fermeture automatique (`restoreFocus: false`) :
- * seulement si le focus était dans le tiroir ou perdu (sur `body`).
+ * Closes the drawer. Focus: on the "Changes" button if enabled, else
+ * on the main area. Automatic close (`restoreFocus: false`): only if focus
+ * was in the drawer or lost (on `body`).
  */
 function closeChangesDrawer({ restoreFocus = true } = {}) {
   const drawer = $('#changes-drawer');
@@ -2073,8 +2071,8 @@ function onChangesToggle() {
 }
 
 /**
- * Échap ferme le tiroir où que soit le focus, sauf si un dialogue est ouvert
- * ou si la touche a déjà été traitée (panneau « Appareil », mode Trouver).
+ * Escape closes the drawer wherever focus is, unless a dialog is open or the
+ * key was already handled ("Device" panel, find mode).
  */
 function onDocumentKeydown(e) {
   if (e.key !== 'Escape' || e.defaultPrevented || !changesDrawerOpen()) return;
@@ -2084,8 +2082,8 @@ function onDocumentKeydown(e) {
 }
 
 /**
- * Panneau « Appareil » (`<details>`) : fermé par Échap (focus rendu au
- * résumé), par un clic ailleurs ou quand le focus passe à un élément hors du panneau.
+ * "Device" panel (`<details>`): closed by Escape (focus back to
+ * the summary), by a click elsewhere, or when focus moves outside the panel.
  */
 function setupDevicePanel() {
   const details = $('#device');
@@ -2098,7 +2096,7 @@ function setupDevicePanel() {
   document.addEventListener('click', (e) => {
     if (details.open && !details.contains(e.target)) details.open = false;
   });
-  // `relatedTarget` nul (clic sur du texte du panneau, fenêtre quittée) : le panneau reste ouvert.
+  // `relatedTarget` null (click on panel text, window left): the panel stays open.
   details.addEventListener('focusout', (e) => {
     if (details.open && e.relatedTarget && !details.contains(e.relatedTarget)) details.open = false;
   });
@@ -2109,8 +2107,8 @@ function setupDevicePanel() {
 // ---------------------------------------------------------------------------
 
 /**
- * Flèches entre onglets (tabulation itinérante). Orientation lue sur la liste :
- * haut/bas si `aria-orientation="vertical"` (rail des vues), gauche/droite sinon.
+ * Arrows between tabs (roving tabindex). Orientation read from the list:
+ * up/down if `aria-orientation="vertical"` (view rail), left/right otherwise.
  */
 function setupTabsKeyboard(tablist) {
   tablist.addEventListener('keydown', (e) => {
@@ -2133,12 +2131,12 @@ function showSupportNotice() {
     el.hidden = true;
     return;
   }
-  // Cause détectée d'abord, puis les trois conditions.
+  // Detected cause first, then the three conditions.
   let cause;
   if (location.protocol === 'file:') cause = msg('app.support.file');
   else if (!window.isSecureContext) cause = msg('app.support.insecure');
   else cause = msg('app.support.noSerial');
-  // Texte écrit ici : la traduction du HTML statique ne doit plus le remplacer.
+  // Text written here: the static HTML translation must no longer replace it.
   delete el.dataset.i18n;
   setLiveText('#serial-support', () => t('app.support.notice', { cause }));
   el.classList.add('bad');
@@ -2146,9 +2144,9 @@ function showSupportNotice() {
 }
 
 function init() {
-  // Langue avant tout rendu : le HTML statique et les vues sont écrits dans cette langue.
+  // Locale before any render: static HTML and views are written in this locale.
   setLocale(preferredLocale());
-  // Icônes des boutons du HTML statique (avant les traductions, qui ne touchent que les libellés).
+  // Static HTML button icons (before translations, which only touch labels).
   decorateButtonIcons(document);
   replace($('#locale-picker'), ...localePickerView(getLocale(), chooseLocale));
   $('#locale-picker').addEventListener('keydown', onLocaleKeydown);
@@ -2164,22 +2162,22 @@ function init() {
   $('#btn-export-target').addEventListener('click', onExportTarget);
   $('#input-import').addEventListener('change', onImport);
   $('#btn-revert').addEventListener('click', onRevert);
-  // État initial imposé (certains navigateurs restaurent les cases au rechargement) :
-  // simulation décochée, sauvegarde avant flash selon le réglage mémorisé.
+  // Initial state forced (some browsers restore checkboxes on reload):
+  // simulation unchecked, backup before flash per the stored setting.
   applyFlashOptions({ type: 'init', storedAutoBackup: loadAutoBackupSetting(safeLocalStorage()) });
   $('#chk-simulate').addEventListener('change', renderFlash);
-  // Stockage refusé : le choix vaut pour cette page seulement.
+  // Storage refused: the choice applies to this page only.
   $('#chk-auto-backup').addEventListener('change', (e) => saveAutoBackupSetting(safeLocalStorage(), e.target.checked));
   $('#btn-flash').addEventListener('click', onFlashClick);
   $('#btn-flash-confirm').addEventListener('click', onFlashConfirm);
   $('#btn-find').addEventListener('click', onFindToggle);
   $('#debug-toggle').addEventListener('change', onDebugToggle);
-  // Thème mémorisé : boutons construits avec le choix actif (l'attribut de <html> est déjà posé par le <head>).
+  // Stored theme: buttons built with the active choice (the <html> attribute is already set by the <head> script).
   const themeChoice = loadThemeSetting(safeLocalStorage());
   replace($('#theme-picker'), ...themePickerView(themeChoice, chooseTheme));
   applyTheme(themeChoice);
   $('#theme-picker').addEventListener('keydown', onThemeKeydown);
-  // Choix fait dans un autre onglet (ou stockage vidé : key null) : on le reprend ici.
+  // Choice made in another tab (or storage cleared: key null): apply it here.
   window.addEventListener('storage', (e) => {
     if (e.key === THEME_SETTING_KEY || e.key === null) applyTheme(loadThemeSetting(safeLocalStorage()));
     if (e.key === LOCALE_SETTING_KEY || e.key === null) setLocale(preferredLocale());
@@ -2191,7 +2189,7 @@ function init() {
       setLiveText('#log-status', () => t('app.log.copied', { count }));
       return;
     }
-    // Presse-papiers refusé : on sélectionne le journal pour une copie manuelle.
+    // Clipboard refused: select the log for a manual copy.
     $('#log-panel').open = true;
     $('#log').textContent = logText();
     const selected = selectContents($('#log'));
@@ -2205,7 +2203,7 @@ function init() {
   for (const v of VIEWS) {
     $(`#tab-${v}`).addEventListener('click', () => {
       if (v !== 'keymap') exitFindMode();
-      // Chaque vue s'ouvre en haut de la zone principale (qui défile seule).
+      // Each view opens at the top of the main area (which scrolls on its own).
       if (state.view !== v) $('#main').scrollTop = 0;
       state.view = v;
       renderProfile();
@@ -2223,8 +2221,8 @@ function init() {
 
   window.addEventListener('beforeunload', (e) => {
     if (state.session?.busy || state.busy || isDirty()) {
-      // `preventDefault()` est la forme standard. `returnValue = ''` est déprécié mais
-      // reste nécessaire à Chrome/Edge < 119, les seuls navigateurs ciblés (Web Serial).
+      // `preventDefault()` is the standard form. `returnValue = ''` is deprecated but
+      // still needed for Chrome/Edge < 119, the only targeted browsers (Web Serial).
       e.preventDefault();
       e.returnValue = '';
     }

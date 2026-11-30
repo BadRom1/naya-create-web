@@ -1,36 +1,36 @@
 /**
  * @module protocol/frame
  *
- * Cadrage des trames « ProtocolCDC » des claviers Naya Create (PROTOCOL.md §2).
+ * Framing of the "ProtocolCDC" frames of Naya Create keyboards (PROTOCOL.md §2).
  *
  * ```
- * offset : 0    1    2    3    4     5    6       7       8       9 … LEN+5   LEN+6  LEN+7
- * champ  : AA   SRC  DST  ID   TYPE  LEN  CMD_HI  CMD_LO  STATUS  DATA…       CHK    04
+ * offset: 0    1    2    3    4     5    6       7       8       9 … LEN+5   LEN+6  LEN+7
+ * field:  AA   SRC  DST  ID   TYPE  LEN  CMD_HI  CMD_LO  STATUS  DATA…       CHK    04
  * ```
- * LEN = 3 + len(DATA) (3 ≤ LEN ≤ 0xF5, donc DATA ≤ 242 octets) ; CMD en
- * big-endian ; CHK = XOR des LEN octets de CMD_HI à la fin de DATA ; une trame
- * fait LEN + 8 octets.
+ * LEN = 3 + len(DATA) (3 ≤ LEN ≤ 0xF5, so DATA ≤ 242 bytes); CMD is
+ * big-endian; CHK = XOR of the LEN bytes from CMD_HI to the end of DATA; a
+ * frame is LEN + 8 bytes long.
  *
- * API publique :
- * - Constantes : `SOF`, `EOT`, `MAX_DATA` (242), `MAX_LEN` (0xF5), `ADDR`
- *   ({HOST, LEFT, RIGHT}), `TYPE`, `CMD` (par catégorie : `CMD.REMAP.READ_LAYER_DATA`…),
- *   `STATUS`, et les tables de noms `ADDR_NAMES`, `TYPE_NAMES`, `STATUS_NAMES`.
- * - `typeName(type)`, `commandName(type, cmd)`, `statusName(status)` → texte.
- * - `checksum(bytes) → number` : XOR de tous les octets fournis.
+ * Public API:
+ * - Constants: `SOF`, `EOT`, `MAX_DATA` (242), `MAX_LEN` (0xF5), `ADDR`
+ *   ({HOST, LEFT, RIGHT}), `TYPE`, `CMD` (per category: `CMD.REMAP.READ_LAYER_DATA`…),
+ *   `STATUS`, and the name tables `ADDR_NAMES`, `TYPE_NAMES`, `STATUS_NAMES`.
+ * - `typeName(type)`, `commandName(type, cmd)`, `statusName(status)` → text.
+ * - `checksum(bytes) → number`: XOR of all given bytes.
  * - `encodeFrame({src, dst, id = 0, type, cmd, status = 0, data = []}) → Uint8Array`.
- *   Ne fait que le cadrage : toute trame à envoyer au clavier doit d'abord
- *   passer par `whitelist.assertAllowed` (c'est ce que fait `Session`).
- * - `decodeFrame(raw) → Frame` : décode une trame complète et valide, lève une
- *   erreur sinon.
- * - `class FrameParser` : réassemblage à flux, octet par octet.
+ *   Framing only: every frame sent to the keyboard must first go through
+ *   `whitelist.assertAllowed` (which is what `Session` does).
+ * - `decodeFrame(raw) → Frame`: decodes a complete, valid frame; throws
+ *   otherwise.
+ * - `class FrameParser`: streaming reassembly, byte by byte.
  *   - `new FrameParser({ onFrame?(frame), onDiscard?(bytes, reason) })`
- *   - `push(chunk: Uint8Array) → Frame[]` : trames complètes extraites de ce morceau.
- *   - `stats` : `{ frames, bytesDiscarded, invalidFrames }` ; `resetStats()` ; `reset()`.
- *   Resynchronisation (§2) : sur une trame invalide (LEN hors bornes, EOT ou
- *   CHK faux), on retire le premier octet puis on jette tout jusqu'au prochain
- *   0xAA. Les octets hors trame sont jetés jusqu'au prochain 0xAA.
+ *   - `push(chunk: Uint8Array) → Frame[]`: complete frames extracted from this chunk.
+ *   - `stats`: `{ frames, bytesDiscarded, invalidFrames }`; `resetStats()`; `reset()`.
+ *   Resynchronisation (§2): on an invalid frame (LEN out of range, wrong EOT
+ *   or CHK), drop the first byte, then everything up to the next 0xAA. Bytes
+ *   outside a frame are dropped up to the next 0xAA.
  *
- * Type `Frame` : `{ src, dst, id, type, len, cmd, status, data: Uint8Array, raw: Uint8Array }`.
+ * `Frame` type: `{ src, dst, id, type, len, cmd, status, data: Uint8Array, raw: Uint8Array }`.
  */
 
 import { hex2 } from './bytes.js';
@@ -38,14 +38,14 @@ import { localizedError, msg, t } from '../i18n/index.js';
 
 export const SOF = 0xaa;
 export const EOT = 0x04;
-/** LEN maximal imposé par NayaCore (§2). */
+/** Maximum LEN enforced by NayaCore (§2). */
 export const MAX_LEN = 0xf5;
-/** DATA maximal d'un paquet : MAX_LEN − 3. */
+/** Maximum DATA of one packet: MAX_LEN − 3. */
 export const MAX_DATA = MAX_LEN - 3;
 const MIN_LEN = 3;
 const OVERHEAD = 8;
 
-/** Adresses (§3). */
+/** Addresses (§3). */
 export const ADDR = Object.freeze({ HOST: 0x00, LEFT: 0x50, RIGHT: 0x51 });
 export const ADDR_NAMES = Object.freeze({
   get [0x00]() {
@@ -55,7 +55,7 @@ export const ADDR_NAMES = Object.freeze({
   0x51: 'Right',
 });
 
-/** Catégories, octet TYPE (§4). */
+/** Categories, TYPE byte (§4). */
 export const TYPE = Object.freeze({
   REMAP: 0x30,
   BLE: 0xbe,
@@ -80,7 +80,7 @@ export const TYPE_NAMES = Object.freeze({
   0xfe: 'SYSTEM',
 });
 
-/** Codes de commande par catégorie (§6). Les noms servent au journal. */
+/** Command codes per category (§6). The names are used in the log. */
 export const CMD = Object.freeze({
   REMAP: Object.freeze({
     READ_LAYER_LIST: 0x1001,
@@ -154,7 +154,7 @@ export const CMD = Object.freeze({
   }),
 });
 
-/** Octet STATUS (§5). Les codes ≥ 0x11 sont ceux des réponses REMAP. */
+/** STATUS byte (§5). Codes ≥ 0x11 are those of REMAP responses. */
 export const STATUS = Object.freeze({
   OK: 0x00,
   CONTINUE: 0x01,
@@ -205,7 +205,7 @@ export function statusName(status) {
   return STATUS_NAMES[status] ?? `STATUS 0x${hex2(status)}`;
 }
 
-/** XOR de tous les octets fournis (à appliquer de CMD_HI à la fin de DATA). */
+/** To be applied from CMD_HI to the end of DATA. */
 export function checksum(bytes) {
   let c = 0;
   for (const b of bytes) c ^= b;
@@ -217,8 +217,8 @@ function checkByte(name, v) {
 }
 
 /**
- * Construit une trame complète. `data` : Uint8Array ou tableau d'octets.
- * Ne vérifie que le cadrage, pas la liste blanche.
+ * Builds a complete frame. `data`: Uint8Array or byte array.
+ * Checks framing only, not the whitelist.
  */
 export function encodeFrame({ src, dst, id = 0, type, cmd, status = 0, data = new Uint8Array(0) }) {
   checkByte('SRC', src);
@@ -249,7 +249,7 @@ export function encodeFrame({ src, dst, id = 0, type, cmd, status = 0, data = ne
   return raw;
 }
 
-/** Problème de cadrage d'une trame complète, ou null si elle est valide. */
+/** Framing problem of a complete frame, or null if it is valid. */
 function frameProblem(raw) {
   if (raw.length < MIN_LEN + OVERHEAD) return msg('protocol.frame.tooShort');
   if (raw[0] !== SOF) return msg('protocol.frame.noSof');
@@ -276,7 +276,6 @@ function frameFromRaw(raw) {
   };
 }
 
-/** Décode une trame complète ; lève une erreur si elle est invalide. */
 export function decodeFrame(raw) {
   const bytes = raw instanceof Uint8Array ? raw : Uint8Array.from(raw);
   const problem = frameProblem(bytes);
@@ -285,8 +284,8 @@ export function decodeFrame(raw) {
 }
 
 /**
- * Réassemblage à flux. Les octets arrivent en morceaux quelconques ; chaque
- * trame complète et valide est rendue (et passée à `onFrame`).
+ * Streaming reassembly. Bytes arrive in arbitrary chunks; each complete, valid
+ * frame is returned (and passed to `onFrame`).
  */
 export class FrameParser {
   constructor({ onFrame, onDiscard } = {}) {
@@ -300,12 +299,12 @@ export class FrameParser {
     this.stats = { frames: 0, bytesDiscarded: 0, invalidFrames: 0 };
   }
 
-  /** Vide le tampon (sans toucher aux compteurs). */
+  /** Clears the buffer (counters are kept). */
   reset() {
     this.buf = new Uint8Array(0);
   }
 
-  /** Octets en attente d'une trame complète. */
+  /** Bytes waiting for a complete frame. */
   get pending() {
     return this.buf.length;
   }
@@ -318,7 +317,7 @@ export class FrameParser {
     if (this.onDiscard) this.onDiscard(dropped, reason);
   }
 
-  /** Jette le premier octet puis tout jusqu'au prochain 0xAA (§2, point 4). */
+  /** Drops the first byte, then everything up to the next 0xAA (§2, item 4). */
   _resync(reason) {
     this.stats.invalidFrames++;
     let next = this.buf.indexOf(SOF, 1);
@@ -345,8 +344,8 @@ export class FrameParser {
       }
       if (this.buf.length < 6) break;
       const len = this.buf[5];
-      // LEN vérifié dès l'en-tête : un 0xAA parasite suivi d'un LEN énorme ne
-      // doit pas bloquer la trame suivante.
+      // LEN checked as soon as the header is in: a stray 0xAA followed by a
+      // huge LEN must not block the next frame.
       if (len < MIN_LEN || len > MAX_LEN) {
         this._resync(msg('protocol.frame.lenOutOfRange', { len: hex2(len) }));
         continue;

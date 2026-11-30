@@ -1,4 +1,4 @@
-// Logique de l'interface sans DOM : mise en forme et modèle de l'éditeur.
+// UI logic without DOM: formatting and editor model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -33,18 +33,18 @@ import { readEpisodes } from './helpers/fixtures.js';
 import { setLocale } from '../src/i18n/index.js';
 import { fr } from './helpers/i18n.js';
 
-// Textes attendus en français (langue d'origine de l'interface).
+// Expected texts are in French (the UI's original language).
 setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
 const ctx = (layer) => ({ layer, layerIndices: original.layerIndices });
 
-test('nom du fichier de sauvegarde : AAAAMMJJ-HHMMSS en heure locale', () => {
+test('backup file name: YYYYMMDD-HHMMSS in local time', () => {
   assert.equal(backupFileName(new Date(2026, 0, 5, 7, 8, 9)), 'naya-create-backup-20260105-070809.json');
   assert.equal(backupFileName(new Date(2026, 10, 25, 23, 59, 1)), 'naya-create-backup-20261125-235901.json');
 });
 
-test('copie locale des sauvegardes : datée, limitée, tolérante au quota', () => {
+test('local backup copy: dated, capped, quota tolerant', () => {
   const store = new Map();
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
   for (let i = 0; i < 7; i++) assert.equal(storeLocalBackup(storage, { n: i }, new Date(Date.UTC(2026, 0, 1, 0, 0, i)), 5).ok, true);
@@ -52,7 +52,7 @@ test('copie locale des sauvegardes : datée, limitée, tolérante au quota', () 
   assert.deepEqual(list.map((x) => x.backup.n), [2, 3, 4, 5, 6]);
   assert.match(list[0].savedAt, /^2026-/);
 
-  // Stockage qui n'accepte qu'une entrée : on retire les plus anciennes.
+  // Storage that accepts only one entry: the oldest ones are dropped.
   const tiny = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => { if (JSON.parse(v).length > 1) throw new Error('quota'); store.set(k, v); } };
   const r = storeLocalBackup(tiny, { n: 99 });
   assert.equal(r.ok, true);
@@ -64,7 +64,7 @@ test('copie locale des sauvegardes : datée, limitée, tolérante au quota', () 
   assert.equal(storeLocalBackup(null, {}).ok, false);
 });
 
-test('catégories et libellés courts des actions', () => {
+test('action categories and short labels', () => {
   const cat = (a) => actionCategory(decodeAction(a));
   const lab = (a) => shortActionLabel(decodeAction(a));
   assert.equal(cat(encodeKey({ usage: 0x29 })), 'key');
@@ -84,7 +84,7 @@ test('catégories et libellés courts des actions', () => {
   assert.equal(lab([0x00, 8, 3, 0, 0, 0, 1, 0, 0, 0]).main, 'BT 1');
   assert.equal(cat([0x42, 0]), 'unknown');
   assert.equal(cat([0x01, 3, 0, 0, 0]), 'unknown');
-  // Toutes les touches de la fixture ont un libellé non vide.
+  // Every key of the fixture has a non-empty label.
   for (const l of original.layers) {
     for (const r of l.records.filter((x) => x.kind === 'key')) {
       assert.ok(shortActionLabel(decodeAction(actionOf(r))).main.length > 0);
@@ -92,7 +92,7 @@ test('catégories et libellés courts des actions', () => {
   }
 });
 
-test('plages et regroupement LED (teinte u16 LE, saturation, couleur affichée)', () => {
+test('ranges and LED grouping (u16 LE hue, saturation, displayed colour)', () => {
   assert.equal(formatRanges([3, 1, 2, 5, 7, 8]), '0x01-0x03, 0x05, 0x07-0x08');
   assert.equal(formatRanges([]), '');
   const recs = [0, 1, 2, 16].map((i) => ({ index: i, value: i === 16 ? new Uint8Array([0, 0, 0x64]) : new Uint8Array([0x26, 0, 0x64]) }));
@@ -104,7 +104,7 @@ test('plages et regroupement LED (teinte u16 LE, saturation, couleur affichée)'
   for (const m of original.ledMaps) assert.equal(ledGroups(m.records).reduce((n, x) => n + x.count, 0), m.records.length);
 });
 
-test('modules : types lus dans la liste des configs et noms NayaCore des enregistrements', () => {
+test('modules: types read from the config list and NayaCore record names', () => {
   assert.equal(moduleTypeName(0), 'TOUCH');
   assert.equal(moduleTypeName(2), 'TUNE');
   assert.equal(moduleTypeName(0x80), 'vide');
@@ -116,14 +116,14 @@ test('modules : types lus dans la liste des configs et noms NayaCore des enregis
   assert.equal(activityTimeoutsMs(null), null);
 });
 
-test('écarts par couche à partir de compareProfiles', () => {
+test('per-layer differences from compareProfiles', () => {
   const t = setKey(original, 1, 5, encodeNone());
   const m = changedRecordsByArea(compareProfiles(original, t), 'layer');
   assert.deepEqual([...m.keys()], [1]);
   assert.deepEqual([...m.get(1)], [5]);
 });
 
-test('éditeur : types proposés, recherche HID', () => {
+test('editor: offered kinds, HID search', () => {
   assert.equal(kindsForLayer(0).some((k) => k.kind === 'trans'), false);
   assert.equal(kindsForLayer(1).some((k) => k.kind === 'trans'), true);
   const opts = usageOptions();
@@ -134,7 +134,7 @@ test('éditeur : types proposés, recherche HID', () => {
   assert.equal(filterUsages(opts, '').length, opts.length);
 });
 
-test('éditeur : aller-retour action → formulaire → action', () => {
+test('editor: round trip action → form → action', () => {
   const cases = [
     [encodeKey({ usage: 0x29 }), 0, 'key'],
     [encodeKey({ usage: 0x0e, mods: 0x03 }), 2, 'combo'],
@@ -150,17 +150,17 @@ test('éditeur : aller-retour action → formulaire → action', () => {
     assert.equal(s.supported, true, kind);
     assert.equal(toHex(buildAction(s, ctx(layer))), toHex(action), kind);
   }
-  // Hold-tap de la fixture (touche 7, couche 0) : reconnu tel quel.
+  // Fixture hold-tap (key 7, layer 0): recognised as is.
   const k7 = original.layer(0).records.find((r) => r.index === 7);
   const s7 = editorStateFromAction(actionOf(k7), ctx(0));
   assert.equal(s7.supported, true);
   assert.equal(toHex(buildAction(s7, ctx(0))), toHex(actionOf(k7)));
-  // Formes hors éditeur v1 : signalées.
+  // Forms outside the v1 editor: flagged.
   assert.equal(editorStateFromAction([0x0f, 8, 3, 0, 0, 0, 2, 0, 0, 0], ctx(0)).supported, false);
   assert.equal(editorStateFromAction(encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 250 }), ctx(0)).supported, false);
 });
 
-test('éditeur : erreurs lisibles', () => {
+test('editor: readable errors', () => {
   assert.throws(() => buildAction({ kind: 'trans' }, ctx(0)), fr(/couche 0/));
   assert.throws(() => buildAction({ kind: 'combo', page: 0x07, usage: 4, mods: [] }, ctx(0)), fr(/au moins un modificateur/));
   assert.throws(() => buildAction({ kind: 'combo', page: 0x0c, usage: 0xe9, mods: ['LCTRL'] }, ctx(0)), fr(/page clavier/));
@@ -168,14 +168,14 @@ test('éditeur : erreurs lisibles', () => {
   assert.throws(() => buildAction({ kind: 'combo', page: 0x07, usage: 4, mods: ['RCTRL'] }, ctx(0)), fr(/non proposé/));
 });
 
-test('profil de démo : sauvegarde valide, identique à la fixture, sans plan', () => {
+test('demo profile: valid backup, identical to the fixture, no plan', () => {
   const json = readFileSync(new URL('../demo/demo-profile.json', import.meta.url), 'utf8');
   const demo = fromBackup(json);
   assert.deepEqual(compareProfiles(original, demo), []);
   assert.deepEqual(diffToWritePlan(original, demo), []);
 });
 
-test('journal et noms de liste', async () => {
+test('log and list names', async () => {
   const { formatListName, formatLogEntry } = await import('../src/ui/format.js');
   const t = new Date(2026, 0, 1, 1, 2, 3, 4).getTime();
   assert.equal(formatLogEntry({ kind: 'frame', dir: 'H>K', hex: 'aa 04', time: t }), '01:02:03.004  H>K  aa 04');
@@ -184,15 +184,15 @@ test('journal et noms de liste', async () => {
   assert.equal(formatListName(new Uint8Array(5)), '00 00 00 00 00');
 });
 
-test('M1 : le hold-tap de l’éditeur n’a ni modificateur au tap, ni autre flavour ou délai', () => {
-  // Même si l'état du formulaire garde des modificateurs (venus d'un combo), le tap n'en porte pas.
+test('M1: the editor hold-tap has no tap modifier and no other flavour or term', () => {
+  // Even if the form state keeps modifiers (from a combo), the tap carries none.
   const action = buildAction({ kind: 'holdtap', layer: 2, page: 0x07, usage: 0x28, mods: ['LCTRL'] }, ctx(1));
   const d = decodeAction(action);
   assert.equal(d.params.tap.params.mods, 0);
   assert.equal(d.params.flavour, 0);
   assert.equal(d.params.termMs, 200);
   assert.deepEqual(writableKeyActionProblems(action, ctx(1)), []);
-  // Un hold-tap lu avec une autre forme n'est pas repris tel quel par l'éditeur.
+  // A hold-tap read in another form is not taken over as is by the editor.
   for (const other of [
     encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 250 }),
     encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, flavour: 2 }),

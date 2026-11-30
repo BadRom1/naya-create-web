@@ -6,8 +6,8 @@
     <meta name="color-scheme" content="light dark" />
     <title data-i18n="page.title">Naya Create — open-source configurator</title>
     <link rel="icon" href="data:," />
-    <!-- Thème mémorisé (sélecteur « Thème » en bas de page), posé avant la feuille de style pour éviter un flash.
-         Même clé et mêmes valeurs que loadThemeSetting (src/ui/format.js) ; sans choix : thème du système. -->
+    <!-- Stored theme (footer theme picker), applied before the stylesheet to avoid a flash.
+         Same key and values as loadThemeSetting (src/ui/format.js); no choice: system theme. -->
     <script>
       try {
         const theme = localStorage.getItem('naya-create-web:theme');
@@ -19,9 +19,9 @@
   </head>
   <body>
     <a class="skip-link" href="#main" data-i18n="page.skipLink">Skip to content</a>
-    <!-- Écran d'application : bandeaux, barre du haut, rail + zone principale (+ tiroir des modifications), journal en bas.
-         Mode debug (classe `debug` sur <body>, interrupteur en bas de page) : `.debug-only` n'est visible qu'en mode
-         debug, `.normal-only` qu'en mode normal (version courte, sans jargon, d'un texte technique). -->
+    <!-- App screen: banners, top bar, rail + main area (+ changes drawer), log at the bottom.
+         Debug mode (`debug` class on <body>, footer toggle): `.debug-only` is visible only in debug
+         mode, `.normal-only` only in normal mode (short, jargon-free version of a technical text). -->
     <div class="app">
       <div id="demo-banner" class="demo-banner" role="status" hidden data-i18n="page.demoBanner">DEMO — no keyboard</div>
 
@@ -31,10 +31,10 @@
           <span class="brand-sub" data-i18n="page.brand.sub">open-source configurator</span>
         </div>
 
-        <!-- Mode normal : nom du clavier et un seul badge d'état (raisons dans l'infobulle). -->
+        <!-- Normal mode: keyboard name and a single status badge (reasons in the tooltip). -->
         <div id="device-brief" class="device device-brief normal-only" role="group" aria-label="Device" data-i18n-attr="aria-label:page.device.label" hidden></div>
 
-        <!-- Mode debug : résumé compact de l'appareil ; le détail complet s'ouvre sous le résumé. -->
+        <!-- Debug mode: compact device summary; the full details open below the summary. -->
         <details id="device" class="device debug-only" hidden>
           <summary>
             <span id="device-title" class="device-label" data-i18n="page.device.label">Device</span>
@@ -93,7 +93,7 @@
         </div>
 
         <main id="main" tabindex="-1">
-          <!-- Écran d'accueil : visible tant qu'aucun profil n'est lu. -->
+          <!-- Welcome screen: visible until a profile has been read. -->
           <section id="connection" class="welcome" aria-labelledby="connection-title">
             <h2 id="connection-title" data-i18n="page.welcome.title">Connection</h2>
             <p class="welcome-lead" data-i18n="page.welcome.lead">
@@ -201,7 +201,7 @@
           </section>
         </main>
 
-        <!-- Tiroir des modifications, ouvert par « Modifications (n) ». Son contenu (#flash) reste géré par renderFlash. -->
+        <!-- Changes drawer, opened by the "Changes (n)" button. Its content (#flash) is still managed by renderFlash. -->
         <aside id="changes-drawer" class="drawer" aria-labelledby="flash-title" tabindex="-1" hidden>
           <div class="drawer-head">
             <h2 id="flash-title" data-i18n="page.drawer.title">Changes to write</h2>
@@ -218,7 +218,7 @@
         </aside>
       </div>
 
-      <!-- Tiroir du bas : journal des trames, replié par défaut. -->
+      <!-- Bottom drawer: frame log, collapsed by default. -->
       <section class="log-drawer" aria-labelledby="log-title">
         <details id="log-panel" class="debug-only">
           <summary><h2 id="log-title" data-i18n="page.log.title">Frame log</h2></summary>
@@ -234,7 +234,7 @@
             <span data-i18n="page.footer.protocol">Protocol documented by observation (interoperability): no Naya code or binaries.</span>
             <a href="docs/PROTOCOL.md" data-i18n="page.footer.spec">Specification</a>
           </p>
-          <!-- Une ligne flex : Lisez-moi · Mode debug · Thème (boutons ajoutés par src/ui/theme-picker.js). -->
+          <!-- One flex row: README · Debug mode · Theme · Language (buttons added by src/ui/theme-picker.js and src/ui/locale-picker.js). -->
           <div class="footer-bar">
             <a href="README.md" data-i18n="page.footer.readme">README</a>
             <span class="footer-sep" aria-hidden="true">·</span>

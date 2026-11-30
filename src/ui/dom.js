@@ -1,14 +1,15 @@
 /**
  * @module ui/dom
  *
- * Petits utilitaires DOM : création d'éléments, téléchargement d'un fichier,
- * accès protégé au stockage local, copie dans le presse-papiers.
+ * Small DOM helpers: element creation, file download, guarded local storage
+ * access, clipboard copy.
  */
 
 /**
- * Crée un élément. `attrs` : attributs ; `class`, `text`, `on*` (écouteurs),
- * `dataset`, et les propriétés booléennes (`disabled`, `checked`, `hidden`,
- * `selected`, `open`) sont traités à part. Les enfants `null`/`false` sont ignorés.
+ * Creates an element. `attrs`: attributes; `class`, `text`, `on*` (listeners),
+ * `dataset`, `style` (object), `value` and the boolean properties (`disabled`,
+ * `checked`, `hidden`, `selected`, `open`, `multiple`, `required`) are handled
+ * separately. `null`/`undefined`/`false` attributes and children are skipped.
  */
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -29,7 +30,7 @@ export function h(tag, attrs = {}, ...children) {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/** Crée un élément SVG : `attrs` sont des attributs (et `class`). */
+/** Creates an SVG element: every `attrs` entry (`class` included) is an attribute. */
 export function svg(tag, attrs = {}, ...children) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs ?? {})) {
@@ -47,7 +48,6 @@ function appendChildren(el, children) {
   }
 }
 
-/** Remplace le contenu d'un élément. */
 export function replace(el, ...children) {
   el.replaceChildren();
   appendChildren(el, children);
@@ -57,9 +57,9 @@ export function replace(el, ...children) {
 export const $ = (sel, root = document) => root.querySelector(sel);
 
 /**
- * Téléchargement immédiat d'un texte. Synchrone : à appeler directement dans
- * le gestionnaire de clic, avant tout `await`, pour que le navigateur
- * l'attribue au geste de l'utilisateur.
+ * Downloads a text immediately. Synchronous: call it directly in the click
+ * handler, before any `await`, so the browser attributes it to the user
+ * gesture.
  */
 export function downloadText(text, fileName, type = 'application/json') {
   const blob = new Blob([text], { type });
@@ -71,7 +71,7 @@ export function downloadText(text, fileName, type = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** `localStorage`, ou null s'il est inaccessible (navigation privée, réglages). */
+/** `localStorage`, or null when it is inaccessible (private browsing, settings). */
 export function safeLocalStorage() {
   try {
     const s = globalThis.localStorage;
@@ -82,9 +82,9 @@ export function safeLocalStorage() {
 }
 
 /**
- * Copie un texte avec l'API Clipboard. Renvoie false si elle est absente ou
- * refusée (pas de repli sur `document.execCommand('copy')`, déprécié) : voir
- * `selectContents` pour proposer une copie manuelle.
+ * Copies a text with the Clipboard API. Returns false when it is missing or
+ * denied (no fallback to the deprecated `document.execCommand('copy')`): see
+ * `selectContents` to offer a manual copy.
  */
 export async function copyText(text) {
   try {
@@ -96,7 +96,7 @@ export async function copyText(text) {
   }
 }
 
-/** Sélectionne tout le contenu d'un élément (copie manuelle avec Ctrl+C). */
+/** Selects all of an element's content (for a manual Ctrl+C copy). */
 export function selectContents(el) {
   const sel = globalThis.getSelection?.();
   if (!sel) return false;
@@ -108,8 +108,8 @@ export function selectContents(el) {
 }
 
 /**
- * Touche combinée à Alt, Ctrl ou Meta : raccourci du navigateur ou du système
- * (Alt+← = page précédente…), que les groupes radio ne doivent pas intercepter.
+ * Key combined with Alt, Ctrl or Meta: a browser or system shortcut
+ * (Alt+← = previous page…) that radio groups must not intercept.
  */
 export function hasCommandModifier(e) {
   return Boolean(e?.altKey || e?.ctrlKey || e?.metaKey);

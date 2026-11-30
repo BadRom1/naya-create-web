@@ -1,6 +1,6 @@
-// Traduction : module i18n (t, pluriels, repli, choix de la langue), cohérence
-// des dictionnaires en / fr, sélecteur de langue, HTML statique, et aucun texte
-// français resté en dur dans le code (hors dictionnaires).
+// Translation: i18n module (t, plurals, fallback, language choice), consistency
+// of the en / fr dictionaries, language picker, static HTML, and no French text
+// left hard-coded in the code (outside the dictionaries).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -30,7 +30,7 @@ import { FakeNode, installFakeDom } from './helpers/fake-dom.js';
 
 installFakeDom();
 
-/** Feuilles d'un dictionnaire : `{ 'a.b.c': texte | entrée plurielle }`. */
+/** Leaves of a dictionary: `{ 'a.b.c': text | plural entry }`. */
 function leaves(node, prefix = '', out = {}) {
   for (const [k, v] of Object.entries(node)) {
     const key = prefix ? `${prefix}.${k}` : k;
@@ -46,7 +46,7 @@ const params = (v) => new Set(forms(v).flatMap((s) => [...s.matchAll(/\{(\w+)\}/
 const EN = leaves(en);
 const FR = leaves(fr);
 
-/** Avertissements « clé absente » relevés pendant un appel. */
+/** “Missing key” warnings collected during a call. */
 function captureWarnings(fn) {
   const seen = [];
   const warn = console.warn;
@@ -59,19 +59,19 @@ function captureWarnings(fn) {
 }
 
 // ---------------------------------------------------------------------------
-// Dictionnaires
+// Dictionaries
 // ---------------------------------------------------------------------------
 
-test('dictionnaires : en et fr ont exactement les mêmes clés', () => {
-  assert.ok(Object.keys(EN).length > 1000, `seulement ${Object.keys(EN).length} clés`);
+test('dictionaries: en and fr have exactly the same keys', () => {
+  assert.ok(Object.keys(EN).length > 1000, `only ${Object.keys(EN).length} keys`);
   assert.deepEqual(Object.keys(FR).sort(), Object.keys(EN).sort());
 });
 
-test('dictionnaires : mêmes paramètres {x} dans les deux langues', () => {
+test('dictionaries: same {x} parameters in both languages', () => {
   for (const key of Object.keys(EN)) assert.deepEqual([...params(FR[key])].sort(), [...params(EN[key])].sort(), key);
 });
 
-test('dictionnaires : formes plurielles complètes (one et other), choisies par {count}', () => {
+test('dictionaries: complete plural forms (one and other), selected by {count}', () => {
   let plurals = 0;
   for (const [lang, dict] of [
     ['en', EN],
@@ -80,15 +80,15 @@ test('dictionnaires : formes plurielles complètes (one et other), choisies par 
     for (const [key, v] of Object.entries(dict)) {
       if (typeof v === 'string') continue;
       plurals++;
-      assert.ok(typeof v.one === 'string' && typeof v.other === 'string', `${lang} ${key} : one et other`);
-      // La forme générale cite le compte (la forme « one » peut l'écrire en toutes lettres).
-      assert.ok(params(v).has('count') || /\{count\}/.test(v.other), `${lang} ${key} : pluriel sans {count}`);
+      assert.ok(typeof v.one === 'string' && typeof v.other === 'string', `${lang} ${key}: one and other`);
+      // The general form quotes the count (the “one” form may spell it out in words).
+      assert.ok(params(v).has('count') || /\{count\}/.test(v.other), `${lang} ${key}: plural without {count}`);
     }
   }
   assert.ok(plurals > 0);
 });
 
-test('dictionnaires : aucun texte vide, et rien de français dans le dictionnaire anglais', () => {
+test('dictionaries: no empty text, and nothing French in the English dictionary', () => {
   for (const [key, v] of Object.entries(EN)) {
     for (const s of forms(v)) {
       assert.ok(s.trim().length > 0, key);
@@ -99,10 +99,10 @@ test('dictionnaires : aucun texte vide, et rien de français dans le dictionnair
 });
 
 // ---------------------------------------------------------------------------
-// t(), pluriels, repli
+// t(), plurals, fallback
 // ---------------------------------------------------------------------------
 
-test('t : langue courante, interpolation, paramètre absent laissé tel quel', () => {
+test('t: current language, interpolation, missing parameter left as is', () => {
   setLocale('en');
   assert.equal(t('theme.light.label'), 'Light');
   setLocale('fr');
@@ -113,7 +113,7 @@ test('t : langue courante, interpolation, paramètre absent laissé tel quel', (
   try {
     assert.equal(translate('en', '__test.greet', { name: 'Ada' }), 'Hello Ada, Ada! {missing}');
     assert.equal(translate('fr', '__test.greet', { name: 0 }), 'Bonjour 0, 0 ! {missing}');
-    // Un paramètre qui est un message est traduit dans la même langue.
+    // A parameter that is a message is translated into the same language.
     assert.equal(translate('fr', '__test.nested', { theme: msg('theme.dark.label') }), 'Thème : Sombre');
     assert.equal(translate('en', '__test.nested', { theme: msg('theme.dark.label') }), 'Theme: Dark');
   } finally {
@@ -122,7 +122,7 @@ test('t : langue courante, interpolation, paramètre absent laissé tel quel', (
   }
 });
 
-test('t : pluriel par Intl.PluralRules, valeur exacte =n prioritaire', () => {
+test('t: plural through Intl.PluralRules, exact =n value takes precedence', () => {
   en.__test = { n: { one: '{count} change', other: '{count} changes' } };
   fr.__test = { n: { '=0': 'aucune modification', one: '{count} modification', other: '{count} modifications' } };
   try {
@@ -134,7 +134,7 @@ test('t : pluriel par Intl.PluralRules, valeur exacte =n prioritaire', () => {
       [0, 1, 2].map((count) => translate('fr', '__test.n', { count })),
       ['aucune modification', '1 modification', '2 modifications'],
     );
-    // Sans compte : forme générale.
+    // Without a count: general form.
     assert.equal(translate('en', '__test.n'), '{count} changes');
   } finally {
     delete en.__test;
@@ -142,7 +142,7 @@ test('t : pluriel par Intl.PluralRules, valeur exacte =n prioritaire', () => {
   }
 });
 
-test('t : repli sur l’anglais (langue inconnue, clé absente en français), puis sur la clé avec un avertissement', () => {
+test('t: fallback to English (unknown language, key missing in French), then to the key with a warning', () => {
   en.__test = { onlyEn: 'English only' };
   try {
     assert.equal(translate('de', 'theme.light.label'), 'Light');
@@ -151,16 +151,16 @@ test('t : repli sur l’anglais (langue inconnue, clé absente en français), pu
     assert.equal(text, '__test.nowhere');
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /__test\.nowhere/);
-    // Un seul avertissement par clé.
+    // Only one warning per key.
     assert.equal(captureWarnings(() => translate('en', '__test.nowhere'))[1].length, 0);
-    // Un nœud intermédiaire n'est pas un texte.
+    // An intermediate node is not a text.
     assert.equal(captureWarnings(() => translate('en', 'theme'))[0], 'theme');
   } finally {
     delete en.__test;
   }
 });
 
-test('msg : traduit au moment de l’affichage ; égalité structurelle', () => {
+test('msg: translated at display time; structural equality', () => {
   const m = msg('theme.system.label');
   setLocale('en');
   assert.equal(String(m), 'System theme');
@@ -170,22 +170,22 @@ test('msg : traduit au moment de l’affichage ; égalité structurelle', () => 
   assert.deepEqual(msg('theme.light.label', { a: 1 }), msg('theme.light.label', { a: 1 }));
 });
 
-test('erreurs codées : message anglais pour les journaux, texte traduit à l’affichage', () => {
+test('coded errors: English message for logs, text translated on display', () => {
   const e = localizedError(RangeError, 'theme.dark.title');
   assert.ok(e instanceof RangeError);
   assert.equal(e.message, 'Dark theme');
   assert.equal(e.code, 'theme.dark.title');
   assert.equal(errorMessage(e, 'fr'), 'Thème sombre');
-  // Erreur ordinaire, ou dont le code n'est pas une clé : son message.
+  // Plain error, or one whose code is not a key: its message.
   assert.equal(errorMessage(Object.assign(new Error('boom'), { code: 'ENOENT' }), 'fr'), 'boom');
   assert.equal(errorMessage(null), '');
 });
 
 // ---------------------------------------------------------------------------
-// Choix de la langue
+// Language choice
 // ---------------------------------------------------------------------------
 
-test('langue : réglage mémorisé, puis langues du navigateur (fr*), puis anglais', () => {
+test('language: stored setting, then browser languages (fr*), then English', () => {
   assert.equal(DEFAULT_LOCALE, 'en');
   assert.deepEqual([...availableLocales], ['en', 'fr']);
   assert.deepEqual(LOCALE_NAMES, { en: 'English', fr: 'Français' });
@@ -200,7 +200,7 @@ test('langue : réglage mémorisé, puis langues du navigateur (fr*), puis angla
   assert.equal(resolveLocale({ stored: null, languages: undefined }), 'en');
 });
 
-test('setLocale / getLocale / onLocaleChange : langue inconnue → anglais, abonnés prévenus seulement si elle change', () => {
+test('setLocale / getLocale / onLocaleChange: unknown language → English, subscribers notified only when it changes', () => {
   setLocale('en');
   const seen = [];
   const off = onLocaleChange((l) => seen.push(l));
@@ -226,7 +226,7 @@ const brokenStore = {
   },
 };
 
-test('réglage de la langue : mémorisé dans le stockage local, tolérant aux erreurs', () => {
+test('language setting: stored in local storage, error tolerant', () => {
   const s = memoryStore();
   assert.equal(loadLocaleSetting(s), null);
   assert.equal(saveLocaleSetting(s, 'fr'), true);
@@ -240,7 +240,7 @@ test('réglage de la langue : mémorisé dans le stockage local, tolérant aux e
   assert.equal(saveLocaleSetting(null, 'en'), false);
 });
 
-test('sélecteur de langue : deux radios nommés dans leur langue, tabulation itinérante, flèches', () => {
+test('language picker: two radios named in their own language, roving tabindex, arrow keys', () => {
   const buttons = localePickerView('fr', () => {});
   assert.deepEqual(
     buttons.map((b) => [b.getAttribute('role'), b.dataset.locale, b.getAttribute('lang'), b.getAttribute('aria-label'), b.textContent, b.getAttribute('aria-checked'), b.getAttribute('tabindex')]),
@@ -268,10 +268,10 @@ test('sélecteur de langue : deux radios nommés dans leur langue, tabulation it
 });
 
 // ---------------------------------------------------------------------------
-// HTML statique
+// Static HTML
 // ---------------------------------------------------------------------------
 
-test('data-i18n : contenu et attributs traduits, balises simples seulement', () => {
+test('data-i18n: translated content and attributes, simple tags only', () => {
   assert.deepEqual(parseI18nAttr('aria-label:a.b; title : c.d;;bad'), [
     ['aria-label', 'a.b'],
     ['title', 'c.d'],
@@ -297,13 +297,13 @@ test('data-i18n : contenu et attributs traduits, balises simples seulement', () 
 });
 
 // ---------------------------------------------------------------------------
-// Aucun texte français en dur hors dictionnaires
+// No hard-coded French text outside the dictionaries
 // ---------------------------------------------------------------------------
 
 /**
- * Littéraux de chaîne d'un source JS (commentaires retirés). Lexeur simple :
- * chaînes '…' et "…", gabarits `…` (avec ${…} imbriqués), commentaires, et
- * expressions régulières repérées par le caractère qui précède le `/`.
+ * String literals of a JS source (comments stripped). Simple lexer: '…' and
+ * "…" strings, `…` templates (with nested ${…}), comments, and regular
+ * expressions detected by the character preceding the `/`.
  */
 function stringLiterals(src) {
   const out = [];
@@ -366,7 +366,7 @@ function stringLiterals(src) {
       out.push(readTemplate());
       prev = 'x';
     } else if (c === '/' && (prev === '' || '(,=:[!&|?{};+-*%<>~^'.includes(prev))) {
-      // Expression régulière : ignorée (classes de caractères comprises).
+      // Regular expression: skipped (character classes included).
       i++;
       let inClass = false;
       while (i < n && (inClass || src[i] !== '/')) {
@@ -387,15 +387,14 @@ function stringLiterals(src) {
 }
 
 const ACCENTED = /[àâçéèêëîïôûùüÿœæÀÂÇÉÈÊËÎÏÔÛÙÜŒ«»]/;
-/** Mots-outils français fréquents dans une phrase (heuristique : au moins deux d'entre eux, ou un seul suivi d'un mot). */
+/** Common French function words (heuristic: at least two of them in a string containing whitespace). */
 const FRENCH_WORDS = /\b(le|la|les|des|une|du|au|aux|est|sont|pour|avec|sans|dans|sur|pas|aucun|aucune|touche|couche|clavier|réglage|cliquez|choisissez)\b/gi;
 
 /**
- * Exceptions justifiées : textes qui ne sont pas de l'interface ou qui ne se
- * traduisent pas.
+ * Justified exceptions: texts that are not UI text or that are not translated.
  */
 const EXCEPTIONS = [
-  // Nom de la langue dans sa propre langue (sélecteur EN / FR).
+  // Language name in its own language (EN / FR picker).
   /^Français$/,
 ];
 
@@ -409,12 +408,12 @@ function suspiciousLiterals(file) {
   });
 }
 
-test('le lexeur de littéraux ignore commentaires et expressions régulières', () => {
+test('the literal lexer skips comments and regular expressions', () => {
   const src = "// Une touche pour la couche\nconst a = 'x'; /* réglé */ const r = /é[/]+/g; const b = `y ${f('z')} w`; const c = \"d'é\";";
   assert.deepEqual(stringLiterals(src), ['x', 'z', 'y ${…} w', "d'é"]);
 });
 
-test('aucun texte français en dur dans src/ (hors dictionnaires src/i18n/)', () => {
+test('no hard-coded French text in src/ (outside the src/i18n/ dictionaries)', () => {
   const root = new URL('../src/', import.meta.url);
   const offenders = [];
   for (const dir of ['ui', 'model', 'protocol', 'device']) {
@@ -425,7 +424,7 @@ test('aucun texte français en dur dans src/ (hors dictionnaires src/i18n/)', ()
   assert.deepEqual(offenders, []);
 });
 
-test('le test du français en dur reconnaît une phrase ou un accent', () => {
+test('the hard-coded French check detects a sentence or an accent', () => {
   const check = (s) => ACCENTED.test(s) || ((s.match(FRENCH_WORDS) ?? []).length >= 2 && /\s/.test(s));
   assert.ok(check('Écrire'));
   assert.ok(check('Choisissez une touche pour la modifier'));

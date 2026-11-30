@@ -1,12 +1,12 @@
 /**
  * @module ui/views
  *
- * Rendu des vues en lecture seule (appareil, tableaux de la keymap, modules,
- * LED, plan et rapports de flash). Fonctions pures côté état : elles reçoivent
- * ce qu'il faut afficher et renvoient des éléments DOM.
+ * Rendering of the read-only views (device, keymap tables, modules, LED,
+ * flash plan and reports). Stateless functions: they receive what to display
+ * and return DOM elements.
  *
- * `debug` (vrai par défaut) : rendu technique complet (index, octets, trames,
- * noms de commandes). Faux : mode normal, sans jargon.
+ * `debug` (true by default): full technical rendering (indices, bytes,
+ * frames, command names). False: normal mode, jargon-free.
  */
 
 import { toHex } from '../protocol/bytes.js';
@@ -31,7 +31,7 @@ import {
 import { describePlace } from './layout.js';
 import { errorMessage, t } from '../i18n/index.js';
 
-// Raison d'un échec : erreur traduite, message différé ou texte.
+// Failure reason: translated error, deferred message or text.
 const reasonText = (e) => (e instanceof Error ? errorMessage(e) : e);
 
 const hyp = (text = t('views.hypothesis')) => h('span', { class: 'hyp' }, `(${text})`);
@@ -55,7 +55,7 @@ function table(headers, rows, caption) {
 }
 
 // ---------------------------------------------------------------------------
-// Appareil
+// Device
 // ---------------------------------------------------------------------------
 
 export function deviceInfoView({ session, mode, disconnected }) {
@@ -117,9 +117,9 @@ export function deviceInfoView({ session, mode, disconnected }) {
 }
 
 /**
- * Résumé compact de l'appareil pour la barre du haut : mode, firmware, et les
- * mêmes badges de lecture et d'écriture que `deviceInfoView` (sans les listes
- * de raisons, qui restent dans le détail « Appareil »).
+ * Compact device summary for the top bar: mode, firmware, and the same read
+ * and write badges as `deviceInfoView` (without the reason lists, which stay
+ * in the device details).
  */
 export function deviceSummaryView({ session, mode, disconnected }) {
   const readBadge = !session.profile
@@ -140,10 +140,11 @@ export function deviceSummaryView({ session, mode, disconnected }) {
 }
 
 /**
- * Résumé du mode normal pour la barre du haut : « Create Left connecté » (ou
- * « Démo ») et un seul badge (« prêt », « lecture seule » ou « problème »).
- * Quand le badge n'est pas « prêt », les raisons s'affichent en clair à côté
- * (lisibles au clavier et au toucher) ; sinon, un texte réservé aux lecteurs d'écran.
+ * Normal-mode summary for the top bar: the device name ("Create Left
+ * connected", or "Demo") and a single badge ("ready", "read-only" or
+ * "problem"). When the badge is not "ready", the reasons are shown in plain
+ * text next to it (reachable by keyboard and touch); otherwise a
+ * screen-reader-only text.
  */
 export function deviceBriefView({ session, mode, disconnected }) {
   const health = deviceHealth({ session, disconnected });
@@ -157,7 +158,7 @@ export function deviceBriefView({ session, mode, disconnected }) {
 }
 
 // ---------------------------------------------------------------------------
-// Keymap : emplacements de modules, second jeu
+// Keymap: module slots, second set
 // ---------------------------------------------------------------------------
 
 export function keymapExtraView({ layerRecords, changed }) {
@@ -213,7 +214,7 @@ export function keymapExtraView({ layerRecords, changed }) {
   );
 }
 
-/** Détails d'un enregistrement de touche (sans l'éditeur). */
+/** Details of a key record (without the editor). */
 export function keyFactsView({ layer, record, refRecord, debug = true }) {
   const d = decodeAction(actionOf(record));
   const modifiedRef = refRecord && toHex(refRecord.raw) !== toHex(record.raw);
@@ -355,7 +356,7 @@ export function ledView({ profile, changed }) {
 }
 
 // ---------------------------------------------------------------------------
-// Plan et rapports
+// Plan and reports
 // ---------------------------------------------------------------------------
 
 export function differenceText(d) {
@@ -367,8 +368,8 @@ export function differenceText(d) {
 }
 
 /**
- * `summary` : lignes lisibles (`changeSummary`), montrées en mode normal à la
- * place des commandes et de leurs trames.
+ * `summary`: readable lines (`changeSummary`), shown in normal mode instead
+ * of the commands and their frames.
  */
 export function planView({ dirty, plan, frames, errors, summary = [], debug = true }) {
   if (!dirty) return h('p', { class: 'hint' }, t('views.plan.clean'));

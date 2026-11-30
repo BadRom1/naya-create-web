@@ -1,8 +1,8 @@
-// Transport qui rejoue une fixture : chaque trame écrite par la session doit
-// être exactement la prochaine trame H>K de la capture ; les trames K>H qui la
-// suivent sont alors livrées en morceaux aléatoires. Les requêtes périodiques
-// de NayaFlow que la session n'émet pas (GET KB BATTERY LEVEL) sont sautées
-// avec leurs réponses.
+// Transport that replays a fixture: each frame written by the session must be
+// exactly the next H>K frame of the capture; the K>H frames that follow it are
+// then delivered in random chunks. NayaFlow's periodic requests that the
+// session does not send (GET KB BATTERY LEVEL) are skipped along with their
+// responses.
 import { bytesEqual, toHex } from '../../src/protocol/bytes.js';
 import { CMD, TYPE } from '../../src/protocol/frame.js';
 
@@ -72,5 +72,5 @@ export class ReplayTransport {
 }
 
 export const FAST_TIMING = { preWriteMs: 0, interCommandMs: 0, responseTimeoutMs: 300, drainMs: 0 };
-// Forme de `SerialPort.getInfo()` ; seul le PID est vérifié par la session.
+// Shape of `SerialPort.getInfo()`; the session only checks the PID.
 export const LEFT_USB = { usbProductId: 0x0064 };
