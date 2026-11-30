@@ -1,18 +1,23 @@
 /**
  * @module ui/icons
  *
- * Icons of the modules screen. Only the paths are reused; the colour follows
- * the text (`currentColor`).
+ * Icons of the modules screen. The colour follows the text (`currentColor`).
  *
- * - Touch, Track, Tune and Reset: paths taken from NayaFlow (© Naya), with no
- *   known licence. They will be redrawn before any wide distribution.
+ * - touch (touchpad and its contact point), track (trackball in its socket),
+ *   tune (dial with its notch and detents) and reset: **drawn for this
+ *   project** (GPL-3.0-or-later), stroke style below. `reset` restores the
+ *   value read from the keyboard: same meaning as the `revert` action icon,
+ *   so both use `REVERT_SHAPES`.
  * - speed, trending_up, trending_flat, rotate_right, fitness_center,
- *   vibration: Material Icons ("outlined" style) by Google, Apache License 2.0
- *   (https://www.apache.org/licenses/LICENSE-2.0); see THIRD_PARTY_NOTICES.md.
+ *   vibration: path data from Material Icons ("outlined" style) by Google,
+ *   Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0); see
+ *   THIRD_PARTY_NOTICES.md. Filled with `currentColor`.
  *
  * Public API: `icon(name, { label?, className? }) → SVGElement | null`
- * (decorative, `aria-hidden`, unless `label` is given); `iconRootAttrs` and
- * `iconSvg`, builder shared with the action icons (`action-icons.js`).
+ * (decorative, `aria-hidden`, unless `label` is given); `iconSpec(name,
+ * { label?, className? }) → { attrs, shapes } | null`, its pure description;
+ * `ICON_IDS`; `iconRootAttrs` and `iconSvg`, builder shared with the action
+ * icons (`action-icons.js`).
  *
  * Stroke icons drawn for the project (actions, buttons, effects, theme):
  * - `STROKE`: root attributes (1.75 `currentColor` stroke, round caps and
@@ -25,25 +30,7 @@
 
 import { svg } from './dom.js';
 
-const PATHS = {
-  touch: [
-    {
-      d: 'M3 12c0-4.97056 4.02944-9 9-9h6c1.6569 0 3 1.34315 3 3v6c0 4.9706-4.0294 9-9 9-4.97056 0-9-4.0294-9-9Zm15-5.25c.4142 0 .75-.33579.75-.75s-.3358-.75-.75-.75-.75.33579-.75.75.3358.75.75.75Z',
-      'fill-rule': 'evenodd',
-      'clip-rule': 'evenodd',
-    },
-  ],
-  track: [
-    { d: 'M12 4.5c-2.89948 0-5.25 2.35052-5.25 5.25 0 .6088.1089 1.191.29951 1.7347C7.75964 12.2198 9.70038 12.75 12 12.75c2.2996 0 4.2404-.5302 4.9505-1.2653.1906-.5437.2995-1.1259.2995-1.7347 0-2.89948-2.3505-5.25-5.25-5.25Z' },
-    {
-      d: 'M17.7996 8.23865c.0253.09691.0545.19221.075.29095C19.0711 9.05685 19.8 9.74519 19.8 10.5c0 1.6569-3.4922 3-7.8 3-4.30783 0-7.80002-1.3431-7.80002-3 0-.75481.7289-1.44315 1.92545-1.9704.02046-.09874.04971-.19404.07498-.29095C3.80438 8.92099 2.25 10.0149 2.25 11.25V15c0 2.0711 4.36523 3.75 9.75 3.75 5.3848 0 9.75-1.6789 9.75-3.75v-3.75c0-1.2351-1.5544-2.32901-3.9504-3.01135Z',
-    },
-  ],
-  tune: [
-    {
-      d: 'M3.02339 8.28376C4.0184 7.38374 5.90169 6.664 8.25 6.28735v.06378C6.00824 6.805 4.5 7.65333 4.5 8.62495c0 .12848.02637.25481.07733.37835C5.10133 10.2738 8.22496 11.25 12 11.25c3.775 0 6.8987-.9762 7.4227-2.2467.0509-.12354.0773-.24987.0773-.37835 0-.97162-1.5082-1.81995-3.75-2.27382v-.06378c2.3483.37666 4.2316 1.09639 5.2266 1.99642.4979.45038.7734.94591.7734 1.46618v4.81245c0 .7607-.4065 1.3997-.9546 1.8947-.5482.4951-1.2994.9065-2.1638 1.2367-1.734.6622-4.0788 1.0561-6.6316 1.0561-2.55275 0-4.89757-.3939-6.63156-1.0561-.86443-.3302-1.61561-.7416-2.16383-1.2367-.54815-.495-.95461-1.134-.95461-1.8947V9.74995c0-.52027.27548-1.0158.77339-1.46619Z',
-    },
-  ],
+const MATERIAL_PATHS = {
   speed: [
     { d: 'M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44z' },
     { d: 'M10.59 15.41a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z' },
@@ -63,11 +50,6 @@ const PATHS = {
   vibration: [
     {
       d: 'M0 15h2V9H0v6zm3 2h2V7H3v10zm19-8v6h2V9h-2zm-3 8h2V7h-2v10zM16.5 3h-9C6.67 3 6 3.67 6 4.5v15c0 .83.67 1.5 1.5 1.5h9c.83 0 1.5-.67 1.5-1.5v-15c0-.83-.67-1.5-1.5-1.5zM16 19H8V5h8v14z',
-    },
-  ],
-  reset: [
-    {
-      d: 'M12 18h.17l-.384-.385a.998.998 0 0 1 1.41-1.412l2.095 2.09a1 1 0 0 1 0 1.415l-2.084 2.085a1 1 0 0 1-1.417-1.41l.38-.383H12c-2.05 0-4.09-.78-5.66-2.34-2.882-2.882-3.102-7.427-.66-10.563.338-.434.976-.431 1.365-.042.39.39.382 1.017.063 1.465a6.01 6.01 0 0 0 .642 7.73A6 6 0 0 0 12 18m5.66-11.66c2.882 2.882 3.102 7.427.66 10.562-.338.435-.976.432-1.365.042-.39-.389-.382-1.016-.063-1.464a6.01 6.01 0 0 0-.642-7.73A6 6 0 0 0 12 6h-.17l.38.38a1 1 0 0 1-1.415 1.415L8.707 5.707a1 1 0 0 1 0-1.414l2.086-2.086a1 1 0 0 1 1.417 1.41L11.83 4H12c2.05 0 4.09.78 5.66 2.34',
     },
   ],
 };
@@ -105,8 +87,38 @@ export function strokeIconSpec(id, shapes, className) {
   return { attrs: { ...iconRootAttrs({ className }), 'data-icon': id, ...STROKE }, shapes };
 }
 
-export function icon(name, { label = null, className = 'icon' } = {}) {
-  const paths = Object.hasOwn(PATHS, name) ? PATHS[name] : null;
-  if (!paths) return null;
-  return iconSvg(iconRootAttrs({ className, label }), paths.map((p) => ['path', { fill: 'currentColor', ...p }]));
+/** Circular arrow turning back: "restore the value read from the keyboard". */
+export const REVERT_SHAPES = Object.freeze([path('M4.5 12a7.5 7.5 0 1 0 2.2-5.3'), path('M4.5 3.5v4h4')]);
+
+/** Module and reset icons drawn for the project (stroke style). */
+const STROKE_ICON_SHAPES = Object.freeze({
+  // Touchpad: the pad, its two click zones, and a finger's contact point with a ripple.
+  touch: [rect(3, 4, 18, 16, 3), path('M3 15.5h18M12 15.5V20'), circle(12, 11.25, 1.3, DOT), path('M8.54 9.25a4 4 0 0 1 6.92 0')],
+  // Trackball: the ball resting in its cup, with a round highlight.
+  track: [circle(12, 11, 6.25), path('M3.75 12.5a8.25 8.25 0 0 0 16.5 0'), circle(9.8, 8.8, 1.4, DOT)],
+  // Dial: the knob, its notch turned to the right, and a dotted ring of detents (open at the bottom).
+  tune: [
+    circle(12, 12, 5),
+    path('M12.88 11.12l1.17-1.17'),
+    // 9 detents: round dots 2.25 wide, 5.448 apart along the 270° arc (r 9.25, length 43.59).
+    path('M5.46 18.54A9.25 9.25 0 1 1 18.54 18.54', { 'stroke-dasharray': '0 5.448', 'stroke-width': '2.25' }),
+  ],
+  reset: REVERT_SHAPES,
+});
+
+export const ICON_IDS = Object.freeze([...Object.keys(STROKE_ICON_SHAPES), ...Object.keys(MATERIAL_PATHS)]);
+
+/** Pure SVG description of an icon, or null for an unknown name. */
+export function iconSpec(name, { label = null, className = 'icon' } = {}) {
+  const root = { ...iconRootAttrs({ className, label }), 'data-icon': name };
+  if (Object.hasOwn(STROKE_ICON_SHAPES, name)) return { attrs: { ...root, ...STROKE }, shapes: STROKE_ICON_SHAPES[name] };
+  if (Object.hasOwn(MATERIAL_PATHS, name)) {
+    return { attrs: root, shapes: MATERIAL_PATHS[name].map((p) => ['path', { fill: 'currentColor', ...p }]) };
+  }
+  return null;
+}
+
+export function icon(name, options = {}) {
+  const spec = iconSpec(name, options);
+  return spec ? iconSvg(spec.attrs, spec.shapes) : null;
 }

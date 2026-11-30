@@ -126,7 +126,7 @@ npm test
 
 - `src/protocol/`, `src/model/`, `src/device/`: protocol core (framing, whitelist, records, profile, session, fake keyboard, Web Serial transport). The JSDoc at the top of each module describes its API.
 - `src/model/module-settings.js`: the single table of module settings and gestures (indices, ranges, encoding, editable slots, combined values), shared by the model, the whitelist and the interface.
-- `src/ui/`: interface (native ES modules, no framework). Logic without DOM (models, `format.js`, `layout.js`, `keycodes.js`…) is tested under Node; drawn icons are in `action-icons.js` and `button-icons.js`.
+- `src/ui/`: interface (native ES modules, no framework). Logic without DOM (models, `format.js`, `layout.js`, `keycodes.js`…) is tested under Node; drawn icons are in `action-icons.js`, `button-icons.js` and `icons.js`.
 - `src/i18n/`: `en.js` and `fr.js` dictionaries (same keys, checked by the tests).
 - `test/`: `node --test test/*.test.js` (files in `test/helpers/` are not tests), including replays of real, anonymised frames (`test/fixtures/*.json`).
 
@@ -164,6 +164,6 @@ GPL-3.0-or-later. See [`LICENSE`](LICENSE).
 
 ## Trademarks and interoperability
 
-“Naya” and “Naya Create” are trademarks of their respective owners; they are used here only to name the supported hardware. This project aims for interoperability with hardware whose maker has disappeared. The protocol was documented by observing the exchanges between NayaFlow and the keyboard; this repository contains **no Naya code or binaries**, apart from the icon paths listed below.
+“Naya” and “Naya Create” are trademarks of their respective owners; they are used here only to name the supported hardware. This project aims for interoperability with hardware whose maker has disappeared. The protocol was documented by observing the exchanges between NayaFlow and the keyboard; this repository contains **no Naya code or binaries**.
 
-The key layout reproduces NayaFlow's from positions and sizes measured on screen; the outlines are redrawn here. The module settings screen follows NayaFlow's layout. The Touch, Track, Tune and Reset icons (in `src/ui/icons.js`) are paths taken from NayaFlow (© Naya), with no known licence; they will be redrawn before any wide distribution. The module setting icons are Material Icons (Apache License 2.0), see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). All other icons are drawn for this project.
+The key layout reproduces NayaFlow's from positions and sizes measured on screen; the outlines are redrawn here. The module settings screen follows NayaFlow's layout. The module setting icons are Material Icons (Apache License 2.0), see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). All other icons, including those of the Touch, Track and Tune modules, are drawn for this project.

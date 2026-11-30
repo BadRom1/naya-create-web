@@ -45,7 +45,7 @@
 import { PAGE, usageName } from '../protocol/hid.js';
 import { BEHAVIOUR } from '../protocol/records.js';
 import { h } from './dom.js';
-import { DOT, circle, iconSvg, path as p, rect, strokeIconSpec } from './icons.js';
+import { DOT, REVERT_SHAPES, circle, iconSvg, path as p, rect, strokeIconSpec } from './icons.js';
 import { SHORTCUTS } from './action-picker-model.js';
 
 
@@ -115,7 +115,7 @@ export const ACTION_ICON_SHAPES = Object.freeze({
   // Key panel buttons
   transparent: [rect(3.5, 3.5, 17, 11, 2, { 'stroke-dasharray': '2.5 3' }), p('M12 7.5v12M8.5 16l3.5 3.5 3.5-3.5')],
   'no-action': [circle(12, 12, 8), p('M6.4 17.6 17.6 6.4')],
-  revert: [p('M4.5 12a7.5 7.5 0 1 0 2.2-5.3'), p('M4.5 3.5v4h4')],
+  revert: REVERT_SHAPES,
   clear: [p('M6.5 6.5l11 11M17.5 6.5l-11 11')],
 });
 
