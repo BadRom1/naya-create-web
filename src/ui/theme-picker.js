@@ -20,6 +20,7 @@
 import { h } from './dom.js';
 import { iconRootAttrs, iconSvg } from './icons.js';
 import { THEME_CHOICES } from './format.js';
+import { t } from '../i18n/index.js';
 
 const STROKE = Object.freeze({
   fill: 'none',
@@ -43,11 +44,19 @@ export const THEME_ICON_SHAPES = Object.freeze({
   dark: [p('M19.5 14.6A7.75 7.75 0 0 1 9.4 4.5a7.75 7.75 0 1 0 10.1 10.1Z')],
 });
 
-export const THEME_OPTIONS = Object.freeze([
-  Object.freeze({ value: 'system', label: 'Thème du système', title: 'Thème du système (clair ou sombre selon l’ordinateur)', icon: 'system' }),
-  Object.freeze({ value: 'light', label: 'Clair', title: 'Thème clair', icon: 'light' }),
-  Object.freeze({ value: 'dark', label: 'Sombre', title: 'Thème sombre', icon: 'dark' }),
-]);
+const themeOption = (value) =>
+  Object.freeze({
+    value,
+    get label() {
+      return t(`theme.${value}.label`);
+    },
+    get title() {
+      return t(`theme.${value}.title`);
+    },
+    icon: value,
+  });
+
+export const THEME_OPTIONS = Object.freeze([themeOption('system'), themeOption('light'), themeOption('dark')]);
 
 export function themeIconSpec(name) {
   const shapes = Object.hasOwn(THEME_ICON_SHAPES, name) ? THEME_ICON_SHAPES[name] : null;
@@ -92,6 +101,11 @@ export function syncThemePicker(group, choice) {
     const on = b.dataset.theme === active;
     b.setAttribute('aria-checked', String(on));
     b.setAttribute('tabindex', on ? '0' : '-1');
+    const o = THEME_OPTIONS.find((x) => x.value === b.dataset.theme);
+    if (o) {
+      b.setAttribute('aria-label', o.label);
+      b.setAttribute('title', o.title);
+    }
   }
 }
 

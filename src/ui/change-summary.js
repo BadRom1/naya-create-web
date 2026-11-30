@@ -10,17 +10,16 @@
 import { actionOf, decodeAction } from '../protocol/records.js';
 import { describePlace } from './layout.js';
 import { plainActionLabel } from './format.js';
+import { t } from '../i18n/index.js';
 
 const LAST_KEY = 0x49;
 
 function keyText(profile, layer, index) {
   const rec = profile?.layer(layer)?.records.find((r) => r.index === index);
-  if (!rec) return '(absente)';
+  if (!rec) return t('changes.missing');
   const p = plainActionLabel(decodeAction(actionOf(rec)));
-  return p.hold ? `${p.main} / appui long ${p.hold}` : p.main || p.full;
+  return p.hold ? t('changes.withHold', { main: p.main, hold: p.hold }) : p.main || p.full;
 }
-
-const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
 /**
  * `changeSummary(differences, { reference, target, moduleName })` → `string[]`.
@@ -35,17 +34,24 @@ export function changeSummary(differences, { reference, target, moduleName = (i)
   };
   for (const d of differences) {
     if (d.area === 'layer' && d.record !== null && d.record <= LAST_KEY) {
-      keys.push(`Couche ${d.index}, ${describePlace(d.record)} : ${keyText(reference, d.index, d.record)} → ${keyText(target, d.index, d.record)}`);
+      keys.push(
+        t('changes.key', {
+          layer: d.index,
+          place: describePlace(d.record),
+          from: keyText(reference, d.index, d.record),
+          to: keyText(target, d.index, d.record),
+        }),
+      );
     } else if (d.area === 'layer') {
-      count(`layer-${d.index}`, (n) => `Couche ${d.index} : ${plural(n, 'réglage avancé', 'réglages avancés')} (détail en mode debug)`);
+      count(`layer-${d.index}`, (n) => t('changes.advanced', { layer: d.index, count: n }));
     } else if (d.area === 'moduleConfig') {
-      count(`module-${d.index}`, (n) => `Module ${moduleName(d.index)} : ${plural(n, 'réglage ou geste', 'réglages ou gestes')}`);
+      count(`module-${d.index}`, (n) => t('changes.module', { name: moduleName(d.index), count: n }));
     } else if (d.area === 'ledMap') {
-      count(`led-${d.index}`, (n) => `Couleurs, couche ${d.index} : ${plural(n, 'LED', 'LED')}`);
+      count(`led-${d.index}`, (n) => t('changes.led', { layer: d.index, count: n }));
     } else if (d.area === 'layerList') {
-      count('layerList', () => 'Effet lumineux des couches');
+      count('layerList', () => t('changes.layerList'));
     } else {
-      count(d.area, () => 'Liste des modules');
+      count(d.area, () => t('changes.moduleList'));
     }
   }
   return [...keys, ...[...groups.values()].map((g) => g.text(g.n))];

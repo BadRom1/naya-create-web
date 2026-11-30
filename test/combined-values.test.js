@@ -25,6 +25,11 @@ import {
   gestureModel,
 } from '../src/ui/module-editor-model.js';
 import { moduleEpisodes, readEpisodes, withModuleRead } from './helpers/fixtures.js';
+import { errorMessage, setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const base = readEpisodes('lecture')[0].profile;
 const load = (name) => {
@@ -57,7 +62,7 @@ function withRecord(profile, config, index, raw) {
 function refuses(device, target, pattern) {
   assert.throws(
     () => diffToWritePlan(device, target),
-    (e) => e instanceof PlanError && pattern.test(e.message),
+    (e) => e instanceof PlanError && pattern.test(errorMessage(e, 'fr')),
   );
 }
 
@@ -66,7 +71,7 @@ function whitelist(device) {
   const frame = (data) => ({ src: 0, dst: 0x50, id: 0, type: 0x30, cmd: 0x100c, status: 0, data: Uint8Array.from(data) });
   return {
     ok: (data) => assertAllowed(frame(data), ctx),
-    deny: (data, pattern) => assert.throws(() => assertAllowed(frame(data), ctx), (e) => e instanceof WhitelistError && pattern.test(e.message)),
+    deny: (data, pattern) => assert.throws(() => assertAllowed(frame(data), ctx), (e) => e instanceof WhitelistError && pattern.test(errorMessage(e, 'fr'))),
   };
 }
 
@@ -103,7 +108,7 @@ test('catalogue : les 10 valeurs combinées de NayaFlow, encodage de chaque moit
   assert.deepEqual(combinedOptions().map((o) => o.key), [COMBINED_NONE, ...Object.keys(expected)]);
   // Deux « aucune action » ne sont pas une valeur combinée (le badge ne s'affiche pas sur un axe vide).
   assert.equal(combinedValueOf(encodeNone(), encodeNone()), null);
-  assert.throws(() => combinedActions('constructor'), /inconnue/);
+  assert.throws(() => combinedActions('constructor'), fr(/inconnue/));
 });
 
 // --- Axes combinables ---------------------------------------------------------
@@ -214,11 +219,11 @@ test('refus : moitié isolée d’un mouvement ou d’une LED, Tune 0x14 seul, a
   ok([1, 0x11, ...encodeRgb(8), 0x12, ...encodeRgb(7)]);
   // Une LED hors des opérations d'une valeur combinée, ou hors d'un axe combinable : refusée.
   deny([1, 0x11, ...encodeRgb(0x0b), 0x12, ...encodeRgb(7)], /seules les LED d'une valeur combinée/);
-  assert.throws(() => setModuleGesture(r, 1, 0x13, encodeRgb(7)), /LED : seulement en valeur combinée/);
-  assert.throws(() => setModuleGesture(r, 3, 0x22, encodeRgb(9)), /LED : seulement en valeur combinée/); // molette Tune
-  assert.throws(() => setModuleGesture(r, 1, 0x11, encodeRgb(7, 1)), /seules les LED d'une valeur combinée/);
+  assert.throws(() => setModuleGesture(r, 1, 0x13, encodeRgb(7)), fr(/LED : seulement en valeur combinée/));
+  assert.throws(() => setModuleGesture(r, 3, 0x22, encodeRgb(9)), fr(/LED : seulement en valeur combinée/)); // molette Tune
+  assert.throws(() => setModuleGesture(r, 1, 0x11, encodeRgb(7, 1)), fr(/seules les LED d'une valeur combinée/));
   // Action LED simple de NayaFlow (touche nulle) : jamais écrite, jamais proposée.
-  assert.throws(() => setModuleGesture(r, 3, 0x18, Uint8Array.of(0x01, 4, 0, 0, 0, 0)), /page HID 0x00/);
+  assert.throws(() => setModuleGesture(r, 3, 0x18, Uint8Array.of(0x01, 4, 0, 0, 0, 0)), fr(/page HID 0x00/));
   deny([3, 0x18, 0x01, 0x04, 0, 0, 0, 0], /page HID 0x00/);
   // Tune 0x14 : seulement avec 0x15, en valeur du catalogue ou deux « aucune action ».
   refuses(r, setModuleGesture(r, 3, 0x14, encodeKey({ usage: 0x68 })), /0x14 \(PINCH_IN_2\) ne s'écrit qu'en valeur combinée/);
@@ -232,9 +237,9 @@ test('refus : moitié isolée d’un mouvement ou d’une LED, Tune 0x14 seul, a
   const model = gestureModel({ reference: r, target: r, configIndex: 3 });
   const tunePinch = model.groups.flatMap((g) => g.gestures).find((g) => g.key === 'pinch&spread:tune:2_fingers');
   assert.deepEqual(tunePinch.halves.map((x) => [x.slot, x.editable, x.combinedOnly]), [[0x14, false, true], [0x15, true, false]]);
-  assert.throws(() => applyGestureEdit(r, r, 3, 0x14, key(0x68)), /modifiable seulement par la valeur combinée/);
+  assert.throws(() => applyGestureEdit(r, r, 3, 0x14, key(0x68)), fr(/modifiable seulement par la valeur combinée/));
   assert.equal(clearGesture(r, r, 3, 0x14), r); // déjà sans action : rien
-  assert.throws(() => clearGesture(G2.reads[1], G2.reads[1], 3, 0x14), /modifiable seulement par la valeur combinée/);
+  assert.throws(() => clearGesture(G2.reads[1], G2.reads[1], 3, 0x14), fr(/modifiable seulement par la valeur combinée/));
 });
 
 // --- Capture strace-gestes2.txt ---------------------------------------------------

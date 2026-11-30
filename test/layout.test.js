@@ -16,6 +16,10 @@ import {
   neighborKey,
   roundedOutlinePath,
 } from '../src/ui/layout.js';
+import { setLocale } from '../src/i18n/index.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const area = (r) => r.w * r.h;
 function overlap(a, b) {

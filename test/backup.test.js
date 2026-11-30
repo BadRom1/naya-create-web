@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import { BackupError, diffToWritePlan, fromBackup, setKey, toBackup } from '../src/model/profile.js';
 import { encodeMo } from '../src/protocol/records.js';
 import { readEpisodes } from './helpers/fixtures.js';
+import { setLocale } from '../src/i18n/index.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
 const modified = readEpisodes('retour')[0].profile;

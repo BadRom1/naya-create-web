@@ -8,6 +8,11 @@ import {
   isWebSerialAvailable,
   requestLeftPort,
 } from '../src/device/webserial-transport.js';
+import { setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 /** Faux SerialPort : mêmes règles que Chrome pour close() (flux non verrouillés). */
 class MockPort extends EventTarget {
@@ -87,7 +92,7 @@ test('close() : annule le lecteur, libère les verrous, ferme le port ; écritur
   await t.close();
   assert.deepEqual(port.calls.at(-1), ['close']);
   assert.equal(t.closed, true);
-  await assert.rejects(t.write(new Uint8Array([1])), /fermé/);
+  await assert.rejects(t.write(new Uint8Array([1])), fr(/fermé/));
   await t.close(); // idempotent
 });
 
@@ -99,7 +104,7 @@ test('événement disconnect : onDisconnect une seule fois, écriture refusée, 
   port.dispatchEvent(new Event('disconnect'));
   assert.equal(n, 1);
   assert.equal(t.disconnected, true);
-  await assert.rejects(t.write(new Uint8Array([1])), /déconnecté/);
+  await assert.rejects(t.write(new Uint8Array([1])), fr(/déconnecté/));
   await t.close();
   assert.equal(t.closed, true);
 });
@@ -110,7 +115,7 @@ test('requestLeftPort : filtre limité au Left (jamais le Right 0x00C8)', async 
   assert.equal(await requestLeftPort(serial), 'port');
   assert.deepEqual(opts, { filters: [{ usbVendorId: 0x37d1, usbProductId: 0x0064 }] });
   assert.deepEqual({ ...LEFT_PORT_FILTER }, { usbVendorId: 0x37d1, usbProductId: 0x0064 });
-  await assert.rejects(requestLeftPort(null), /indisponible/);
+  await assert.rejects(requestLeftPort(null), fr(/indisponible/));
 });
 
 test('isWebSerialAvailable', () => {

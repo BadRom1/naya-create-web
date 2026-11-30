@@ -7,6 +7,11 @@ import { fromHex } from '../src/protocol/bytes.js';
 import { decodeFrame } from '../src/protocol/frame.js';
 import { WhitelistError, assertAllowed } from '../src/protocol/whitelist.js';
 import { loadFixture } from './helpers/fixtures.js';
+import { setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const TIMEOUTS = fromHex('90 5f 01 00 e0 93 04 00 30 75 00 00');
 // Types des configs lus dans la liste des captures : 1 TOUCH, 2 TRACK, 3 TUNE, 0 vide.
@@ -50,7 +55,7 @@ test('écritures REMAP refusées sans writeEnabled', () => {
   const w = frame(0x30, 0x1004, [2, 0x10, 0x07, 0x00]);
   assertAllowed(w, CTX);
   assert.throws(() => assertAllowed(w, { activityTimeouts: TIMEOUTS }), WhitelistError);
-  assert.throws(() => assertAllowed(w), /écriture non activée/);
+  assert.throws(() => assertAllowed(w), fr(/écriture non activée/));
 });
 
 const REFUSED = [
@@ -101,12 +106,12 @@ for (const [name, f] of REFUSED) {
 }
 
 test('SET ACTIVITY TIMEOUTS refusé tant qu’aucun délai n’a été lu', () => {
-  assert.throws(() => assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { writeEnabled: true }), /aucun délai/);
+  assert.throws(() => assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { writeEnabled: true }), fr(/aucun délai/));
   assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { writeEnabled: true, activityTimeouts: TIMEOUTS });
 });
 
 test('I4 : SET ACTIVITY TIMEOUTS exige writeEnabled', () => {
-  assert.throws(() => assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { activityTimeouts: TIMEOUTS }), /écriture non activée/);
+  assert.throws(() => assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { activityTimeouts: TIMEOUTS }), fr(/écriture non activée/));
   assert.throws(() => assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { writeEnabled: false, activityTimeouts: TIMEOUTS }), WhitelistError);
 });
 

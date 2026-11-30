@@ -53,12 +53,19 @@ import { ADDR, CMD, MAX_DATA, TYPE, commandName, typeName } from './frame.js';
 import { combinedPairProblems, gestureWriteProblems, isGestureSlot, settingWriteProblems } from '../model/module-settings.js';
 import { LED_LAST, ledValueProblems } from '../model/led-colors.js';
 import { layerEffectProblems } from '../model/layer-effects.js';
+import { localize, msg, render } from '../i18n/index.js';
+import { joinMsgs } from './messages.js';
 
 export class WhitelistError extends Error {
   constructor(message) {
-    super(`trame refusée par la liste blanche : ${message}`);
+    super(`frame refused by the whitelist: ${message}`);
     this.name = 'WhitelistError';
   }
+}
+
+/** `WhitelistError` traduisible : `detail` est un message différé. */
+function refused(detail) {
+  return localize(new WhitelistError(render(detail, 'en')), 'errors.whitelist.refused', { detail });
 }
 
 const S = CMD.SYSTEM;
@@ -80,12 +87,12 @@ function isByte(v) {
 }
 
 export function assertAllowed(frame, ctx = {}) {
-  const deny = (why) => {
-    throw new WhitelistError(why);
+  const deny = (key, params) => {
+    throw refused(msg(key, params));
   };
-  if (!frame || typeof frame !== 'object') deny('trame absente');
+  if (!frame || typeof frame !== 'object') deny('errors.whitelist.noFrame');
   const { src, dst, id, type, cmd, status, data } = frame;
-  if (!(data instanceof Uint8Array)) deny('DATA doit être un Uint8Array');
+  if (!(data instanceof Uint8Array)) deny('errors.whitelist.dataType');
   for (const [name, v] of [
     ['SRC', src],
     ['DST', dst],
@@ -93,60 +100,60 @@ export function assertAllowed(frame, ctx = {}) {
     ['TYPE', type],
     ['STATUS', status],
   ]) {
-    if (!isByte(v)) deny(`${name} invalide`);
+    if (!isByte(v)) deny('errors.whitelist.fieldInvalid', { name });
   }
-  if (!Number.isInteger(cmd) || cmd < 0 || cmd > 0xffff) deny('CMD invalide');
-  if (src !== ADDR.HOST) deny(`SRC 0x${src.toString(16)} (seul 0x00 est permis)`);
-  if (dst !== ADDR.LEFT) deny(`DST 0x${dst.toString(16)} (seul le Left, 0x50, est permis)`);
-  if (id !== 0) deny(`ID 0x${id.toString(16)} (paquet unique seulement)`);
+  if (!Number.isInteger(cmd) || cmd < 0 || cmd > 0xffff) deny('errors.whitelist.fieldInvalid', { name: 'CMD' });
+  if (src !== ADDR.HOST) deny('errors.whitelist.src', { value: src.toString(16) });
+  if (dst !== ADDR.LEFT) deny('errors.whitelist.dst', { value: dst.toString(16) });
+  if (id !== 0) deny('errors.whitelist.id', { value: id.toString(16) });
   const what = `${typeName(type)} ${commandName(type, cmd)}`;
 
   if (type === TYPE.SYSTEM) {
     if (SYSTEM_GETS.has(cmd)) {
-      if (status !== 0) deny(`${what} : STATUS doit valoir 00`);
-      if (data.length !== 0) deny(`${what} : DATA doit être vide`);
+      if (status !== 0) deny('errors.whitelist.status00', { what });
+      if (data.length !== 0) deny('errors.whitelist.dataEmpty', { what });
       return;
     }
     if (cmd === S.SET_ACTIVITY_TIMEOUTS) {
-      if (!ctx.writeEnabled) deny(`${what} : écriture non activée`);
-      if (status !== 0) deny(`${what} : STATUS doit valoir 00`);
+      if (!ctx.writeEnabled) deny('errors.whitelist.writeDisabled', { what });
+      if (status !== 0) deny('errors.whitelist.status00', { what });
       const ref = ctx.activityTimeouts;
-      if (!(ref instanceof Uint8Array) || ref.length !== 12) deny(`${what} : aucun délai lu dans cette session`);
-      if (!bytesEqual(data, ref)) deny(`${what} : DATA différent des 12 octets lus par GET ACTIVITY TIMEOUTS`);
+      if (!(ref instanceof Uint8Array) || ref.length !== 12) deny('errors.whitelist.noTimeouts', { what });
+      if (!bytesEqual(data, ref)) deny('errors.whitelist.timeoutsDiffer', { what });
       return;
     }
-    deny(`${what} non autorisée`);
+    deny('errors.whitelist.notAllowed', { what });
   }
 
   if (type === TYPE.REMAP) {
     if (REMAP_READS.has(cmd)) {
-      if (status !== 0 && status !== 1) deny(`${what} : STATUS doit valoir 00 ou 01`);
-      if (data.length !== 1) deny(`${what} : DATA doit faire 1 octet`);
-      if (REMAP_LIST_READS.has(cmd) && data[0] !== 0) deny(`${what} : index 00 attendu`);
+      if (status !== 0 && status !== 1) deny('errors.whitelist.status0001', { what });
+      if (data.length !== 1) deny('errors.whitelist.dataOneByte', { what });
+      if (REMAP_LIST_READS.has(cmd) && data[0] !== 0) deny('errors.whitelist.index00', { what });
       return;
     }
     if (REMAP_WRITES.has(cmd)) {
-      if (!ctx.writeEnabled) deny(`${what} : écriture non activée`);
-      if (status !== 0) deny(`${what} : STATUS doit valoir 00`);
-      if (data.length < 1 || data.length > MAX_DATA) deny(`${what} : DATA de ${data.length} octets (1 à ${MAX_DATA})`);
+      if (!ctx.writeEnabled) deny('errors.whitelist.writeDisabled', { what });
+      if (status !== 0) deny('errors.whitelist.status00', { what });
+      if (data.length < 1 || data.length > MAX_DATA) deny('errors.whitelist.dataSize', { what, count: data.length, max: MAX_DATA });
       if (cmd === R.WRITE_MODULE_CONFIG_DATA) {
         const why = moduleConfigWriteProblem(data, ctx.moduleConfigTypes);
-        if (why) deny(`${what} : ${why}`);
+        if (why) deny('errors.whitelist.content', { what, problem: why });
       }
       if (cmd === R.WRITE_LED_MAP_DATA) {
         const why = ledMapWriteProblem(data);
-        if (why) deny(`${what} : ${why}`);
+        if (why) deny('errors.whitelist.content', { what, problem: why });
       }
       if (cmd === R.WRITE_LAYER_LIST) {
         const why = layerListWriteProblem(data, ctx.layerListEntries);
-        if (why) deny(`${what} : ${why}`);
+        if (why) deny('errors.whitelist.content', { what, problem: why });
       }
       return;
     }
-    deny(`${what} non autorisée`);
+    deny('errors.whitelist.notAllowed', { what });
   }
 
-  deny(`catégorie ${typeName(type)} non autorisée`);
+  deny('errors.whitelist.category', { type: typeName(type) });
 }
 
 /**
@@ -157,24 +164,24 @@ export function assertAllowed(frame, ctx = {}) {
  * la raison d'un refus, ou null.
  */
 function layerListWriteProblem(data, read) {
-  if (!Array.isArray(read)) return 'liste des couches non lue dans cette session';
-  if (data[0] !== 0x00) return `DATA[0] = 0x${data[0].toString(16)} au lieu de 00`;
-  if (data.length < 5) return 'DATA sans entrée : 00 + au moins une entrée attendue';
+  if (!Array.isArray(read)) return msg('protocol.whitelist.layerListNotRead');
+  if (data[0] !== 0x00) return msg('protocol.whitelist.data0', { value: data[0].toString(16) });
+  if (data.length < 5) return msg('protocol.whitelist.noEntry');
   const seen = new Set();
   for (let o = 1; o < data.length; ) {
-    if (o + 4 > data.length) return 'entrée tronquée en fin de DATA';
+    if (o + 4 > data.length) return msg('protocol.whitelist.entryTruncatedEnd');
     const [index, orderId, effect, len] = data.subarray(o, o + 4);
-    if (o + 4 + len > data.length) return `entrée de la couche ${index} tronquée (len ${len})`;
-    if (seen.has(index)) return `couche ${index} en double`;
+    if (o + 4 + len > data.length) return msg('protocol.whitelist.entryTruncated', { layer: index, len });
+    if (seen.has(index)) return msg('protocol.whitelist.layerDuplicate', { layer: index });
     seen.add(index);
     const matches = read.filter((e) => e.index === index);
-    if (matches.length !== 1) return matches.length ? `couche ${index} présente plusieurs fois dans la liste lue` : `couche ${index} absente de la liste lue`;
+    if (matches.length !== 1) return msg(matches.length ? 'protocol.whitelist.layerSeveral' : 'protocol.whitelist.layerAbsent', { layer: index });
     const [ref] = matches;
-    if (orderId !== ref.b1) return `couche ${index} : order_id ${orderId} au lieu de ${ref.b1} (lu)`;
-    if (len !== ref.name.length) return `couche ${index} : len ${len} au lieu de ${ref.name.length} (lu)`;
-    if (!bytesEqual(data.subarray(o + 4, o + 4 + len), ref.name)) return `couche ${index} : nom différent de celui lu`;
+    if (orderId !== ref.b1) return msg('protocol.whitelist.orderId', { layer: index, got: orderId, expected: ref.b1 });
+    if (len !== ref.name.length) return msg('protocol.whitelist.len', { layer: index, got: len, expected: ref.name.length });
+    if (!bytesEqual(data.subarray(o + 4, o + 4 + len), ref.name)) return msg('protocol.whitelist.name', { layer: index });
     const problems = layerEffectProblems(effect);
-    if (problems.length) return `couche ${index} : ${problems.join(' ; ')}`;
+    if (problems.length) return msg('protocol.whitelist.layerProblems', { layer: index, problems: joinMsgs(problems) });
     o += 4 + len;
   }
   return null;
@@ -187,16 +194,16 @@ function layerListWriteProblem(data, read) {
  */
 function ledMapWriteProblem(data) {
   if (data.length < 5 || (data.length - 1) % 4 !== 0) {
-    return `DATA de ${data.length} octets : [carte] + enregistrements de 4 octets attendus`;
+    return msg('protocol.whitelist.ledDataSize', { count: data.length });
   }
   let last = -1;
   for (let i = 1; i < data.length; i += 4) {
     const led = data[i];
-    if (led > LED_LAST) return `LED 0x${led.toString(16)} hors 0x00-0x${LED_LAST.toString(16)}`;
-    if (led <= last) return `LED 0x${led.toString(16)} : n° de LED non strictement croissants`;
+    if (led > LED_LAST) return msg('protocol.whitelist.ledRange', { led: led.toString(16), last: LED_LAST.toString(16) });
+    if (led <= last) return msg('protocol.whitelist.ledOrder', { led: led.toString(16) });
     last = led;
     const problems = ledValueProblems(data.subarray(i + 1, i + 4));
-    if (problems.length) return `LED 0x${led.toString(16)} : ${problems.join(' ; ')}`;
+    if (problems.length) return msg('protocol.whitelist.ledProblems', { led: led.toString(16), problems: joinMsgs(problems) });
   }
   return null;
 }
@@ -211,34 +218,34 @@ function ledMapWriteProblem(data) {
  * Renvoie la raison d'un refus, ou null.
  */
 function moduleConfigWriteProblem(data, types) {
-  if (!(types instanceof Map)) return 'types des configs non lus (liste des configs requise)';
+  if (!(types instanceof Map)) return msg('protocol.whitelist.typesNotRead');
   const config = data[0];
   const typeByte = types.get(config);
-  if (data.length < 2) return 'DATA sans enregistrement : [config] + au moins un réglage attendu';
+  if (data.length < 2) return msg('protocol.whitelist.noRecord');
   let last = -1;
   const records = [];
   for (let o = 1; o < data.length; ) {
-    if (o + 3 > data.length) return 'enregistrement tronqué en fin de DATA';
+    if (o + 3 > data.length) return msg('protocol.whitelist.recordTruncatedEnd');
     const [index, type, len] = data.subarray(o, o + 3);
-    if (o + 3 + len > data.length) return `enregistrement 0x${index.toString(16)} tronqué (LEN ${len})`;
-    if (index <= last) return 'index des enregistrements non strictement croissants';
+    if (o + 3 + len > data.length) return msg('protocol.whitelist.recordTruncated', { index: index.toString(16), len });
+    if (index <= last) return msg('protocol.whitelist.recordOrder');
     last = index;
     if (isGestureSlot(typeByte, index)) {
       const problems = gestureWriteProblems({ configIndex: config, typeByte, index, action: data.subarray(o + 1, o + 3 + len) });
-      if (problems.length) return problems.join(' ; ');
+      if (problems.length) return joinMsgs(problems);
       records.push({ index, raw: data.subarray(o, o + 3 + len) });
       o += 3 + len;
       continue;
     }
     // Réglage : emplacement d'abord (config, type, MODE), puis forme, puis valeur.
     const place = settingWriteProblems({ configIndex: config, typeByte, index });
-    if (place.length) return place.join(' ; ');
-    if (type !== 0x01 || len !== 0x01) return `enregistrement 0x${index.toString(16)} : réglage [index] 01 01 [valeur] attendu`;
+    if (place.length) return joinMsgs(place);
+    if (type !== 0x01 || len !== 0x01) return msg('protocol.whitelist.settingShape', { index: index.toString(16) });
     const problems = settingWriteProblems({ configIndex: config, typeByte, index, value: data[o + 3] });
-    if (problems.length) return problems.join(' ; ');
+    if (problems.length) return joinMsgs(problems);
     o += 3 + len;
   }
   // Déplacement ou défilement : seulement en valeur combinée complète, présente dans cette trame.
   const pairs = combinedPairProblems(typeByte, records, new Set(records.map((r) => r.index)));
-  return pairs.length ? pairs.map((p) => `config ${config}, ${p}`).join(' ; ') : null;
+  return pairs.length ? joinMsgs(pairs.map((p) => msg('model.plan.configPrefix', { config, problem: p }))) : null;
 }

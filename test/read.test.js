@@ -9,6 +9,11 @@ import { Session } from '../src/device/session.js';
 import { FakeKeyboard } from '../src/device/fake-keyboard.js';
 import { cleanStats, loadFixture, readEpisodes } from './helpers/fixtures.js';
 import { FAST_TIMING, LEFT_USB, ReplayTransport } from './helpers/replay-transport.js';
+import { setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const [lecture] = readEpisodes('lecture');
 const profile = lecture.profile;
@@ -126,7 +131,7 @@ test('sans PID USB confirmé ou avec un autre firmware : lecture seule', async (
   await s.detect();
   await s.readProfile();
   assert.equal(s.canWrite(), false);
-  assert.ok(s.writeBlockers().some((b) => b.includes('PID')));
+  assert.ok(s.writeBlockers().some((b) => String(b).includes('PID')));
 
   const fake = new FakeKeyboard({ profile, fw: '0.3.42.0' });
   const s2 = new Session(fake, { usbInfo: LEFT_USB, timing: FAST_TIMING });
@@ -134,7 +139,7 @@ test('sans PID USB confirmé ou avec un autre firmware : lecture seule', async (
   await s2.readProfile();
   assert.deepEqual(s2.readProblems, []);
   assert.equal(s2.canWrite(), false);
-  assert.ok(s2.writeBlockers().some((b) => b.includes('0.3.42.0')));
+  assert.ok(s2.writeBlockers().some((b) => String(b).includes('0.3.42.0')));
 });
 
 test('le faux clavier répond octet pour octet comme le clavier capturé', async () => {
@@ -161,7 +166,7 @@ test('octets parasites pendant la lecture : lecture impropre, écriture interdit
   fake.injectFault({ kind: 'garbage', cmd: 0x1003, data: [0x13, 0x37, 0xaa, 0x00] });
   await s.readProfile();
   assert.ok(s.stats.bytesDiscarded > 0);
-  assert.ok(s.readProblems.some((p) => p.includes('jeté')));
+  assert.ok(s.readProblems.some((p) => String(p).includes('jeté')));
   assert.equal(s.canWrite(), false);
 });
 
@@ -181,7 +186,7 @@ test('erreur de lecture (STATUS ≠ 00/01/12) : échec', async () => {
   const s = new Session(fake, { usbInfo: LEFT_USB, timing: FAST_TIMING });
   await s.detect();
   fake.injectFault({ kind: 'status', cmd: 0x1003, status: 0x16 });
-  await assert.rejects(s.readProfile(), /Load Failed/);
+  await assert.rejects(s.readProfile(), fr(/Load Failed/));
   assert.equal(s.canWrite(), false);
 });
 
@@ -196,5 +201,5 @@ test('détection : écho MEDIA ID exigé, 3 essais', async () => {
   const fake2 = new FakeKeyboard({ profile });
   const s2 = new Session(fake2, { timing: { ...FAST_TIMING, responseTimeoutMs: 30 } });
   fake2.injectFault({ kind: 'wrong-src', type: 0xfe, cmd: 0x1001, times: 3 });
-  await assert.rejects(s2.detect(), /MEDIA ID/);
+  await assert.rejects(s2.detect(), fr(/MEDIA ID/));
 });

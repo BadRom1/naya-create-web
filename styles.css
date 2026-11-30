@@ -2154,3 +2154,36 @@ button.tile.wide:hover:not([aria-disabled='true']) .action-icon,
   width: max(10px, 1.3cqw);
   height: max(10px, 1.3cqw);
 }
+
+/* Langue : deux petits boutons texte (radio), même logique visuelle que le thème. */
+.locale-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.locale-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 1.5rem;
+  padding: 0 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.locale-option:hover:not(:disabled) {
+  background: var(--nf-hover);
+  border-color: var(--border);
+  color: var(--text);
+}
+.locale-option[aria-checked='true'],
+.locale-option[aria-checked='true']:hover:not(:disabled) {
+  background: var(--nf-selected);
+  border-color: var(--accent);
+  color: var(--accent);
+}

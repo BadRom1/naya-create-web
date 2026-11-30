@@ -27,6 +27,10 @@ import { changeSummary } from '../src/ui/change-summary.js';
 import { findMessage } from '../src/ui/keycodes.js';
 import { applyLedColor } from '../src/ui/led-editor-model.js';
 import { readEpisodes } from './helpers/fixtures.js';
+import { setLocale } from '../src/i18n/index.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
 const plain = (a) => plainActionLabel(decodeAction(a));
@@ -219,13 +223,13 @@ test('index.html : cases sans `checked`, simulation en debug-only, sauvegarde da
   assert.doesNotMatch(input('chk-auto-backup'), /\bchecked\b/);
   // La case de simulation n'est visible qu'en mode debug ; le bouton dit « Écrire » par défaut.
   assert.match(html, /<label class="[^"]*\bdebug-only\b[^"]*"><input type="checkbox" id="chk-simulate"/);
-  assert.match(html, /<button[^>]*id="btn-flash"[^>]*>Écrire sur le clavier…<\/button>/);
+  assert.match(html, /<button[^>]*id="btn-flash"[^>]*>Write to keyboard…<\/button>/);
   // La sauvegarde avant flash est dans un bloc « Options » replié (sans `open`), visible dans les deux modes.
   const options = html.match(/<details class="dialog-options">[\s\S]*?<\/details>/)?.[0];
   assert.ok(options);
-  assert.match(options, /<summary>Options<\/summary>/);
+  assert.match(options, /<summary[^>]*>Options<\/summary>/);
   assert.match(options, /id="chk-auto-backup"/);
-  assert.match(options, /Télécharger une sauvegarde du clavier avant d'écrire/);
+  assert.match(options, /Download a backup of the keyboard before writing/);
 });
 
 test('options d’écriture : simulation forcée à décochée, sauvegarde jamais réinitialisée', () => {

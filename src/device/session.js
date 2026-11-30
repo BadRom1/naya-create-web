@@ -82,6 +82,8 @@ import { assertAllowed } from '../protocol/whitelist.js';
 import { joinPackets, parseList } from '../protocol/records.js';
 import { checkCleanRead, compareProfiles, diffToWritePlan, fwToString, profileFromReadBlocks } from '../model/profile.js';
 import { moduleConfigTypes } from '../model/module-settings.js';
+import { localize, localizedError, msg, translate } from '../i18n/index.js';
+import { errText, joinMsgs } from '../protocol/messages.js';
 
 export const DEFAULT_TIMING = Object.freeze({
   preWriteMs: 15,
@@ -97,8 +99,7 @@ export const NAYA_CREATE_VID = 0x37d1;
 /** PID USB attendu pour la moitié Left. */
 export const NAYA_CREATE_PID = 0x0064;
 /** Libellé de la trame qui suit les écritures d'un flash réel (§10.2, étapes 8-9). */
-export const FOLLOW_UP_DESCRIPTION =
-  'SET ACTIVITY TIMEOUTS, mêmes 12 octets que ceux lus (envoyée seulement après relecture identique)';
+export const FOLLOW_UP_DESCRIPTION = msg('device.session.followUp');
 /** Écho exact de MEDIA ID REQUEST par le Left (§7.1). */
 export const MEDIA_ID_ECHO = fromHex('aa 50 00 00 fe 03 10 01 00 11 04');
 
@@ -109,10 +110,12 @@ const R = CMD.REMAP;
 const S = CMD.SYSTEM;
 
 export class SessionError extends Error {
-  constructor(code, message) {
-    super(message);
+  /** `kind` : nature de l'erreur ('timeout', 'closed'…) ; `code` : clé du texte traduisible. */
+  constructor(kind, key, params = {}) {
+    super(translate('en', key, params));
     this.name = 'SessionError';
-    this.code = code;
+    this.kind = kind;
+    localize(this, key, params);
   }
 }
 
@@ -121,9 +124,9 @@ const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Objet trame d'une commande d'écriture du plan. */
 function writeFrameObject(command) {
   if (!command || command.type !== TYPE.REMAP || !(command.data instanceof Uint8Array)) {
-    throw new SessionError('bad-plan', 'commande de plan invalide');
+    throw new SessionError('bad-plan', 'errors.session.badCommand');
   }
-  if (command.data[0] !== command.index) throw new SessionError('bad-plan', 'DATA[0] ≠ index de la commande');
+  if (command.data[0] !== command.index) throw new SessionError('bad-plan', 'errors.session.dataIndex');
   return { src: ADDR.HOST, dst: ADDR.LEFT, id: 0, type: command.type, cmd: command.cmd, status: 0, data: command.data };
 }
 
@@ -137,7 +140,7 @@ export function writeContext(profile) {
 
 /** Trames exactes d'un plan d'écriture (liste blanche comprise). */
 export function planToFrames(plan, { moduleConfigTypes: types = null, layerListEntries = null } = {}) {
-  if (!Array.isArray(plan)) throw new SessionError('bad-plan', 'plan : tableau attendu');
+  if (!Array.isArray(plan)) throw new SessionError('bad-plan', 'errors.session.planArray');
   return plan.map((c) => {
     const f = writeFrameObject(c);
     assertAllowed(f, { writeEnabled: true, moduleConfigTypes: types, layerListEntries });
@@ -161,18 +164,18 @@ function samePlan(a, b) {
 
 /** Vérifie l'accusé exact d'une écriture (§10.3). Renvoie la raison d'un rejet, ou null. */
 function ackProblem(command, ack) {
-  if (ack.type !== command.type || ack.cmd !== command.cmd) return 'TYPE ou CMD différents';
-  if (ack.src !== ADDR.LEFT || ack.dst !== ADDR.HOST) return 'SRC/DST inattendus';
-  if (ack.id !== 0) return `ID 0x${ack.id.toString(16)} au lieu de 00`;
+  if (ack.type !== command.type || ack.cmd !== command.cmd) return msg('device.session.ack.typeCmd');
+  if (ack.src !== ADDR.LEFT || ack.dst !== ADDR.HOST) return msg('device.session.ack.srcDst');
+  if (ack.id !== 0) return msg('device.session.ack.id', { id: ack.id.toString(16) });
   if (ack.status !== 0) return `STATUS ${statusName(ack.status)}`;
-  if (ack.data.length !== 1 || ack.data[0] !== command.index) return `DATA ${toHex(ack.data)} au lieu de [${command.index}]`;
+  if (ack.data.length !== 1 || ack.data[0] !== command.index) return msg('device.session.ack.data', { hex: toHex(ack.data), index: command.index });
   return null;
 }
 
 export class Session {
   constructor(transport, { usbInfo = null, timing = {}, onLog = null, sleep = defaultSleep } = {}) {
     if (!transport || typeof transport.write !== 'function' || typeof transport.setOnData !== 'function') {
-      throw new TypeError('Session : transport invalide');
+      throw localizedError(TypeError, 'errors.session.badTransport');
     }
     this.transport = transport;
     this.usbInfo = usbInfo;
@@ -195,13 +198,13 @@ export class Session {
     this._fw = null;
     this._profile = null;
     this._activityTimeouts = null;
-    this._readProblems = ['aucune lecture'];
+    this._readProblems = [msg('device.session.noRead')];
     this._writeLocked = false;
     this._counters = { unexpectedFrames: 0, keyscanEvents: 0, busyResponses: 0, drainedBytes: 0 };
 
     this.parser = new FrameParser({
       onFrame: (f) => this._onFrame(f),
-      onDiscard: (bytes, reason) => this._event('warn', `${bytes.length} octet(s) jeté(s) (${reason}) : ${toHex(bytes)}`),
+      onDiscard: (bytes, reason) => this._event('warn', msg('device.session.events.discarded', { count: bytes.length, reason, hex: toHex(bytes) })),
     });
     transport.setOnData((chunk) => this._onData(chunk));
   }
@@ -290,13 +293,14 @@ export class Session {
       return;
     }
     this._counters.unexpectedFrames++;
-    const why = !p
-      ? `trame inattendue hors requête : ${toHex(f.raw)}`
+    const hex = toHex(f.raw);
+    const [key, params] = !p
+      ? ['device.session.events.unexpectedNoRequest', { hex }]
       : !p.sent
-        ? `trame inattendue reçue avant l'envoi de ${commandName(p.type, p.cmd)} : ${toHex(f.raw)}`
-        : `trame inattendue (attendu ${typeName(p.type)} ${commandName(p.type, p.cmd)} de 0x50) : ${toHex(f.raw)}`;
-    this._event('warn', why);
-    if (p && p.strict) this._settle(p, new SessionError('unexpected-frame', why));
+        ? ['device.session.events.unexpectedBeforeSend', { command: commandName(p.type, p.cmd), hex }]
+        : ['device.session.events.unexpectedFrame', { type: typeName(p.type), command: commandName(p.type, p.cmd), hex }];
+    this._event('warn', msg(key, params));
+    if (p && p.strict) this._settle(p, new SessionError('unexpected-frame', key, params));
   }
 
   _settle(p, error, frame) {
@@ -318,7 +322,7 @@ export class Session {
    * pendant les délais (trame parasite stricte), rien n'est envoyé.
    */
   async _send(frameObj, pending = null) {
-    if (this._closed) throw new SessionError('closed', 'session fermée');
+    if (this._closed) throw new SessionError('closed', 'errors.session.closed');
     const ctx = {
       writeEnabled: this._writeEnabled,
       activityTimeouts: this._activityTimeouts,
@@ -334,7 +338,7 @@ export class Session {
     const wait = this._lastEnd + this.timing.interCommandMs - Date.now();
     if (wait > 0) await this.sleep(wait);
     if (this.timing.preWriteMs > 0) await this.sleep(this.timing.preWriteMs);
-    if (pending && this._pending !== pending) throw new SessionError('aborted', 'requête abandonnée avant envoi');
+    if (pending && this._pending !== pending) throw new SessionError('aborted', 'errors.session.aborted');
     if (pending) pending.sent = true;
     this._log({ kind: 'frame', dir: 'H>K', hex: toHex(raw) });
     await this._write(raw);
@@ -343,22 +347,22 @@ export class Session {
 
   /** `transport.write` bornée dans le temps : une écriture sans fin rend la session non fiable. */
   async _write(raw) {
-    if (this._unreliable) throw new SessionError('unreliable', 'session non fiable : une écriture série précédente n’a jamais abouti');
+    if (this._unreliable) throw new SessionError('unreliable', 'errors.session.unreliable');
     const ms = this.timing.writeTimeoutMs;
     const write = Promise.resolve().then(() => this.transport.write(raw));
     write.catch(() => {}); // une écriture abandonnée ne doit pas lever plus tard
     if (!(ms > 0) || !Number.isFinite(ms)) return write;
     let timer;
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new SessionError('write-timeout', `écriture série sans fin après ${ms} ms`)), ms);
+      timer = setTimeout(() => reject(new SessionError('write-timeout', 'errors.session.writeTimeout', { ms })), ms);
     });
     try {
       await Promise.race([write, timeout]);
     } catch (e) {
-      if (e instanceof SessionError && e.code === 'write-timeout') {
+      if (e instanceof SessionError && e.kind === 'write-timeout') {
         this._unreliable = true;
         this._writeLocked = true;
-        this._event('error', `${e.message} : session non fiable, écriture verrouillée ; déconnectez puis éteignez et rallumez le Left`);
+        this._event('error', msg('device.session.events.writeTimeoutLocked', { error: errText(e) }));
       }
       throw e;
     } finally {
@@ -369,7 +373,7 @@ export class Session {
 
   /** Envoie une requête et attend la réponse de même TYPE/CMD venant du Left. */
   async _request(frameObj, { strict = false } = {}) {
-    if (this._pending) throw new SessionError('busy', 'une requête est déjà en vol');
+    if (this._pending) throw new SessionError('busy', 'errors.session.requestInFlight');
     let p;
     const done = new Promise((resolve, reject) => {
       p = { type: frameObj.type, cmd: frameObj.cmd, strict, sent: false, resolve, reject, timer: null };
@@ -383,8 +387,8 @@ export class Session {
     }
     if (this._pending === p) {
       p.timer = setTimeout(() => {
-        this._event('warn', `pas de réponse à ${commandName(p.type, p.cmd)} en ${this.timing.responseTimeoutMs} ms`);
-        this._settle(p, new SessionError('timeout', `délai de réponse dépassé (${commandName(p.type, p.cmd)})`));
+        this._event('warn', msg('device.session.events.noResponse', { command: commandName(p.type, p.cmd), ms: this.timing.responseTimeoutMs }));
+        this._settle(p, new SessionError('timeout', 'errors.session.timeout', { command: commandName(p.type, p.cmd) }));
       }, this.timing.responseTimeoutMs);
     }
     return done;
@@ -396,7 +400,7 @@ export class Session {
 
   /** Sérialise les opérations publiques ; `close()` attend la dernière. */
   _exclusive(fn) {
-    if (this._closed || this._closing) return Promise.reject(new SessionError('closed', 'session fermée'));
+    if (this._closed || this._closing) return Promise.reject(new SessionError('closed', 'errors.session.closed'));
     this._ops++;
     const run = this._chain.then(fn);
     this._chain = run.then(
@@ -417,7 +421,7 @@ export class Session {
    * compteurs à zéro. Seulement avant toute lecture (détection).
    */
   async _purge(why) {
-    this._event('info', `${why} : purge du tampon`);
+    this._event('info', msg('device.session.events.purge', { why }));
     this._draining = true;
     try {
       if (this.timing.drainMs > 0) await this.sleep(this.timing.drainMs);
@@ -432,31 +436,31 @@ export class Session {
 
   detect() {
     return this._exclusive(async () => {
-      await this._purge('détection');
+      await this._purge(msg('device.session.events.detection'));
 
       let echo = null;
       for (let attempt = 1; attempt <= MAX_MEDIA_ID_TRIES && !echo; attempt++) {
         try {
           echo = await this._system(S.MEDIA_ID_REQUEST);
         } catch (e) {
-          if (e.code !== 'timeout') throw e;
-          this._event('warn', `MEDIA ID : pas de réponse (essai ${attempt}/${MAX_MEDIA_ID_TRIES})`);
+          if (e.kind !== 'timeout') throw e;
+          this._event('warn', msg('device.session.events.mediaIdNoResponse', { attempt, max: MAX_MEDIA_ID_TRIES }));
           // Un écho tardif décalerait toutes les réponses suivantes : on le jette.
-          if (attempt < MAX_MEDIA_ID_TRIES) await this._purge('détection, nouvel essai');
+          if (attempt < MAX_MEDIA_ID_TRIES) await this._purge(msg('device.session.events.detectionRetry'));
         }
       }
-      if (!echo) throw new SessionError('not-detected', 'aucun écho MEDIA ID : ce port n’est pas un Left Naya Create en mode ProtocolCDC');
+      if (!echo) throw new SessionError('not-detected', 'errors.session.noEcho');
       if (!bytesEqual(echo.raw, MEDIA_ID_ECHO)) {
-        throw new SessionError('not-detected', `écho MEDIA ID inexact : ${toHex(echo.raw)}`);
+        throw new SessionError('not-detected', 'errors.session.badEcho', { hex: toHex(echo.raw) });
       }
       this._mediaEchoOk = true;
 
       const fwResp = await this._system(S.GET_FW_VERSION);
       if (fwResp.status !== 0 || fwResp.len !== 7) {
-        throw new SessionError('bad-response', `GET FW VERSION : réponse inattendue ${toHex(fwResp.raw)}`);
+        throw new SessionError('bad-response', 'errors.session.fwResponse', { hex: toHex(fwResp.raw) });
       }
       this._fw = fwToString(fwResp.data);
-      this._event('info', `Left détecté, firmware ${this._fw}`);
+      this._event('info', msg('device.session.events.detected', { fw: this._fw }));
       return { side: 'left', fw: this._fw };
     });
   }
@@ -479,16 +483,18 @@ export class Session {
           break;
         }
         if (resp.status !== STATUS.OK && resp.status !== STATUS.CONTINUE) {
-          throw new SessionError('read-error', `${commandName(TYPE.REMAP, cmd)} ${index} : ${statusName(resp.status)}`);
+          throw new SessionError('read-error', 'errors.session.readStatus', { command: commandName(TYPE.REMAP, cmd), index, status: statusName(resp.status) });
         }
         packets.push({ id: resp.id, status: resp.status, data: resp.data });
         if (resp.status === STATUS.OK) return { cmd, index, packets };
-        if (packets.length >= MAX_PACKETS) throw new SessionError('read-error', `${commandName(TYPE.REMAP, cmd)} ${index} : trop de paquets`);
+        if (packets.length >= MAX_PACKETS) throw new SessionError('read-error', 'errors.session.tooManyPackets', { command: commandName(TYPE.REMAP, cmd), index });
         status = STATUS.CONTINUE;
       }
-      if (busy && attempt < MAX_BUSY_RETRIES) this._event('warn', `${commandName(TYPE.REMAP, cmd)} ${index} : Busy, nouvel essai (${attempt + 1}/${MAX_BUSY_RETRIES})`);
+      if (busy && attempt < MAX_BUSY_RETRIES) {
+        this._event('warn', msg('device.session.events.busyRetry', { command: commandName(TYPE.REMAP, cmd), index, attempt: attempt + 1, max: MAX_BUSY_RETRIES }));
+      }
     }
-    throw new SessionError('busy', `${commandName(TYPE.REMAP, cmd)} ${index} : clavier occupé après ${MAX_BUSY_RETRIES} essais`);
+    throw new SessionError('busy', 'errors.session.keyboardBusy', { command: commandName(TYPE.REMAP, cmd), index, tries: MAX_BUSY_RETRIES });
   }
 
   /** Séquence de lecture REMAP §8 (sans les délais d'activité). */
@@ -511,7 +517,7 @@ export class Session {
   async _getActivityTimeouts() {
     const resp = await this._system(S.GET_ACTIVITY_TIMEOUTS);
     if (resp.status !== 0 || resp.data.length !== 12) {
-      throw new SessionError('bad-response', `GET ACTIVITY TIMEOUTS : réponse inattendue ${toHex(resp.raw)}`);
+      throw new SessionError('bad-response', 'errors.session.timeoutsResponse', { hex: toHex(resp.raw) });
     }
     return resp.data.slice();
   }
@@ -520,20 +526,20 @@ export class Session {
     const profile = profileFromReadBlocks({ fw: this._fw, blocks, activityTimeouts });
     this._profile = profile;
     this._readProblems = checkCleanRead(profile, { ...this.stats, blocks });
-    if (this._readProblems.length) this._event('warn', `lecture impropre à l'écriture : ${this._readProblems.join(' ; ')}`);
+    if (this._readProblems.length) this._event('warn', msg('device.session.events.readImproper', { problems: joinMsgs(this._readProblems) }));
     return profile;
   }
 
   readProfile() {
     return this._exclusive(async () => {
-      if (!this._fw) throw new SessionError('not-detected', 'detect() doit précéder readProfile()');
+      if (!this._fw) throw new SessionError('not-detected', 'errors.session.detectFirst');
       this._profile = null;
-      this._readProblems = ['lecture en cours'];
+      this._readProblems = [msg('device.session.readInProgress')];
       const blocks = await this._readRemap();
       const timeouts = await this._getActivityTimeouts();
       this._activityTimeouts = timeouts;
       const profile = this._adoptRead(blocks, timeouts);
-      this._event('info', `profil lu : ${profile.layers.length} couches, ${profile.moduleConfigs.length} configs`);
+      this._event('info', msg('device.session.events.profileRead', { layers: profile.layers.length, configs: profile.moduleConfigs.length }));
       return profile;
     });
   }
@@ -545,20 +551,21 @@ export class Session {
   /** Raisons qui interdisent l'écriture (liste vide = écriture permise). */
   writeBlockers() {
     const b = [];
-    if (this._closed) b.push('session fermée');
-    if (this.usbInfo?.usbProductId !== NAYA_CREATE_PID) b.push('PID USB 0x0064 non confirmé');
+    if (this._closed) b.push(msg('device.session.blockers.closed'));
+    if (this.usbInfo?.usbProductId !== NAYA_CREATE_PID) b.push(msg('device.session.blockers.pid'));
     if (this.usbInfo?.usbVendorId !== undefined && this.usbInfo.usbVendorId !== NAYA_CREATE_VID) {
-      b.push(`VID USB 0x${this.usbInfo.usbVendorId.toString(16)} au lieu de 0x37d1`);
+      b.push(msg('device.session.blockers.vid', { vid: this.usbInfo.usbVendorId.toString(16) }));
     }
-    if (!this._mediaEchoOk) b.push('écho MEDIA ID du Left (0x50) non reçu');
-    if (this._fw !== WRITABLE_FW) b.push(`firmware ${this._fw ?? 'inconnu'} : seul ${WRITABLE_FW} est validé (lecture seule)`);
-    if (!this._profile) b.push('aucune lecture complète');
-    b.push(...this._readProblems.map((p) => `lecture : ${p}`));
+    if (!this._mediaEchoOk) b.push(msg('device.session.blockers.mediaEcho'));
+    if (this._fw !== WRITABLE_FW) b.push(msg('device.session.blockers.firmware', { fw: this._fw ?? msg('device.session.blockers.unknownFirmware'), writable: WRITABLE_FW }));
+    if (!this._profile) b.push(msg('device.session.blockers.noRead'));
+    b.push(...this._readProblems.map((p) => msg('device.session.blockers.read', { problem: p })));
     const s = this.stats;
-    if (s.bytesDiscarded || s.invalidFrames || s.unexpectedFrames) b.push('incident de transmission depuis la détection');
-    if (this._unreliable) b.push('session non fiable : une écriture série n’a jamais abouti ; reconnectez le clavier');
-    if (this._writeLocked) b.push('écriture verrouillée après un flash en échec : reconnectez le clavier');
-    return [...new Set(b)];
+    if (s.bytesDiscarded || s.invalidFrames || s.unexpectedFrames) b.push(msg('device.session.blockers.transmission'));
+    if (this._unreliable) b.push(msg('device.session.blockers.unreliable'));
+    if (this._writeLocked) b.push(msg('device.session.blockers.locked'));
+    const seen = new Set();
+    return b.filter((m) => !seen.has(String(m)) && seen.add(String(m)));
   }
 
   canWrite() {
@@ -592,7 +599,7 @@ export class Session {
   _simulatedFollowUp(plan) {
     if (!plan.length) return null;
     const t = this._activityTimeouts;
-    if (!t) return { description: `${FOLLOW_UP_DESCRIPTION} : délais d’activité non lus, trame indisponible`, frame: null };
+    if (!t) return { description: msg('device.session.followUpUnavailable', { description: FOLLOW_UP_DESCRIPTION }), frame: null };
     return { description: FOLLOW_UP_DESCRIPTION, frame: toHex(activityTimeoutsFrame(t)) };
   }
 
@@ -605,11 +612,11 @@ export class Session {
 
   async _flash(plan, target) {
     const blockers = this.writeBlockers();
-    if (blockers.length) throw new SessionError('write-not-allowed', `écriture interdite : ${blockers.join(' ; ')}`);
-    if (!target) throw new SessionError('bad-plan', 'flash réel : profil cible (target) obligatoire');
+    if (blockers.length) throw new SessionError('write-not-allowed', 'errors.session.writeForbidden', { blockers: joinMsgs(blockers) });
+    if (!target) throw new SessionError('bad-plan', 'errors.session.targetRequired');
     planToFrames(plan, this._planContext()); // forme et liste blanche, avant tout envoi
     if (!samePlan(plan, diffToWritePlan(this._profile, target))) {
-      throw new SessionError('bad-plan', 'le plan ne correspond pas à la dernière lecture du clavier : recalculez-le');
+      throw new SessionError('bad-plan', 'errors.session.planMismatch');
     }
     const report = {
       ok: false,
@@ -624,7 +631,7 @@ export class Session {
     if (plan.length === 0) {
       report.ok = true;
       report.profile = this._profile;
-      this._event('info', 'rien à écrire');
+      this._event('info', msg('device.session.events.nothingToWrite'));
       return report;
     }
 
@@ -636,21 +643,21 @@ export class Session {
       try {
         ack = await this._request(writeFrameObject(command), { strict: true });
       } catch (e) {
-        reason = e.message;
+        reason = errText(e);
       } finally {
         this._writeEnabled = false;
       }
       if (ack) reason = ackProblem(command, ack);
-      report.written.push({ description: command.description, frame: toHex(encodeFrame(writeFrameObject(command))), ack: ack ? toHex(ack.raw) : null });
+      report.written.push({ description: command.descriptionMsg ?? command.description, frame: toHex(encodeFrame(writeFrameObject(command))), ack: ack ? toHex(ack.raw) : null });
       if (reason) {
         // Arrêt immédiat : plus aucune écriture dans cette session.
         this._writeLocked = true;
-        report.failure = { command: i, description: command.description, reason };
-        this._event('error', `écriture refusée (${command.description}) : ${reason} ; arrêt et relecture`);
+        report.failure = { command: i, description: command.descriptionMsg ?? command.description, reason };
+        this._event('error', msg('device.session.events.writeRefused', { description: command.descriptionMsg ?? command.description, reason }));
         if (this._unreliable) {
           // Le transport ne répond plus : une relecture ne ferait qu'accumuler les délais.
-          this._forgetProfile('état du clavier inconnu : session non fiable après un flash interrompu');
-          report.readback = { differences: null, error: 'relecture impossible : session non fiable' };
+          this._forgetProfile(msg('device.session.unknownAfterInterrupt'));
+          report.readback = { differences: null, error: msg('device.session.readbackUnreliable') };
           return report;
         }
         try {
@@ -659,8 +666,8 @@ export class Session {
           report.readback = { differences: compareProfiles(target, readback) };
           report.profile = readback;
         } catch (e) {
-          this._forgetProfile('relecture après échec impossible : état du clavier inconnu');
-          report.readback = { differences: null, error: e.message };
+          this._forgetProfile(msg('device.session.readbackAfterFailure'));
+          report.readback = { differences: null, error: errText(e) };
         }
         return report;
       }
@@ -674,9 +681,9 @@ export class Session {
       const blocks = await this._readRemap();
       readback = this._adoptRead(blocks, this._activityTimeouts);
     } catch (e) {
-      this._forgetProfile(`relecture après flash impossible (${e.message}) : état du clavier inconnu`);
-      report.verification = { identical: false, differences: null, problems: this.readProblems, error: e.message };
-      this._event('error', `relecture après flash impossible : ${e.message} ; écriture verrouillée, reconnectez le clavier`);
+      this._forgetProfile(msg('device.session.readbackAfterFlash', { error: errText(e) }));
+      report.verification = { identical: false, differences: null, problems: this.readProblems, error: errText(e) };
+      this._event('error', msg('device.session.events.readbackImpossible', { error: errText(e) }));
       return report;
     }
     const differences = compareProfiles(target, readback);
@@ -684,7 +691,7 @@ export class Session {
     report.verification = { identical: differences.length === 0, differences, problems: this.readProblems };
     if (differences.length || this._readProblems.length) {
       this._writeLocked = true;
-      this._event('error', 'la relecture ne correspond pas au profil visé : écriture verrouillée');
+      this._event('error', msg('device.session.events.readbackMismatch'));
       return report;
     }
 
@@ -698,24 +705,24 @@ export class Session {
       } finally {
         this._writeEnabled = false;
       }
-      if (set.status !== 0 || set.data.length !== 0) throw new SessionError('bad-response', `réponse inattendue ${toHex(set.raw)}`);
+      if (set.status !== 0 || set.data.length !== 0) throw new SessionError('bad-response', 'errors.session.unexpectedResponse', { hex: toHex(set.raw) });
       after = await this._getActivityTimeouts();
     } catch (e) {
       this._writeLocked = true;
-      report.activityTimeouts = { set: false, readBack: null, unchanged: false, error: e.message };
-      this._event('error', `SET/GET ACTIVITY TIMEOUTS : ${e.message}`);
+      report.activityTimeouts = { set: false, readBack: null, unchanged: false, error: errText(e) };
+      this._event('error', msg('device.session.events.timeoutsFailed', { error: errText(e) }));
       return report;
     }
     const unchanged = bytesEqual(after, this._activityTimeouts);
     report.activityTimeouts = { set: true, readBack: toHex(after), unchanged };
     if (!unchanged) {
       this._writeLocked = true;
-      this._event('error', 'GET ACTIVITY TIMEOUTS ne renvoie pas les octets écrits');
+      this._event('error', msg('device.session.events.timeoutsChanged'));
       return report;
     }
     readback.activityTimeouts = after;
     report.ok = true;
-    this._event('info', `flash terminé : ${plan.length} commande(s), relecture identique`);
+    this._event('info', msg('device.session.events.flashDone', { count: plan.length }));
     return report;
   }
 
@@ -745,7 +752,7 @@ export class Session {
       const r = await Promise.race([closing, timedOut]);
       if (r === 'timeout') {
         closing.catch(() => {});
-        this._event('warn', `fermeture du transport sans réponse après ${ms} ms : abandon`);
+        this._event('warn', msg('device.session.events.closeTimeout', { ms }));
       }
     } finally {
       clearTimeout(timer);

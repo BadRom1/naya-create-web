@@ -17,6 +17,11 @@ import { Session, planToFrames, writeContext } from '../src/device/session.js';
 import { FakeKeyboard } from '../src/device/fake-keyboard.js';
 import { layerListEpisodes, loadFixture, readEpisodes, withLayerList } from './helpers/fixtures.js';
 import { FAST_TIMING, LEFT_USB } from './helpers/replay-transport.js';
+import { errorMessage, setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const base = readEpisodes('lecture')[0].profile;
 const eps = layerListEpisodes('effets');
@@ -123,7 +128,7 @@ test('plan refusé : effet non défini, order_id ou nom changé, couche ajoutée
     fn(l);
     return withLayerList(before, l);
   };
-  const refuses = (t, re) => assert.throws(() => diffToWritePlan(before, t), (e) => e instanceof PlanError && re.test(e.message));
+  const refuses = (t, re) => assert.throws(() => diffToWritePlan(before, t), (e) => e instanceof PlanError && re.test(errorMessage(e, 'fr')));
   refuses(patched((l) => (l[40 + 2] = 4)), /couche 2 : effet 4 non défini/);
   refuses(patched((l) => (l[20 + 1] = 2)), /seul l'effet est inscriptible/);
   refuses(patched((l) => (l[59] ^= 1)), /seul l'effet est inscriptible/);
@@ -154,8 +159,8 @@ test('valeur d’effet inconnue lue : affichée, jamais écrite, sans bloquer le
 
 test('setLayerEffect refuse un effet hors 0..3 et une couche absente de la liste', () => {
   const p = READS[1];
-  for (const v of [4, -1, 1.5, '1']) assert.throws(() => setLayerEffect(p, 2, v), /effet de couche refusé/);
-  assert.throws(() => setLayerEffect(p, 5, 1), /couche 5 absente/);
+  for (const v of [4, -1, 1.5, '1']) assert.throws(() => setLayerEffect(p, 2, v), fr(/effet de couche refusé/));
+  assert.throws(() => setLayerEffect(p, 5, 1), fr(/couche 5 absente/));
   // order_id et nom gardés tels que lus.
   const t = setLayerEffect(p, 1, 2);
   const [a, b] = [p.layerList.entries[1], t.layerList.entries[1]];
@@ -205,7 +210,7 @@ test('liste blanche : WRITE LAYER LIST refusée hors des entrées lues ou avec u
   const ok = concatBytes(0, withEffect(2, 1));
   assertAllowed(listWrite(ok), ctx);
   assertAllowed(listWrite(concatBytes(0, withEffect(0, 3), withEffect(2, 2))), ctx);
-  const deny = (data, re, c = ctx) => assert.throws(() => assertAllowed(listWrite(data), c), (e) => e instanceof WhitelistError && re.test(e.message));
+  const deny = (data, re, c = ctx) => assert.throws(() => assertAllowed(listWrite(data), c), (e) => e instanceof WhitelistError && re.test(errorMessage(e, 'fr')));
   deny(concatBytes(0, withEffect(2, 4)), /effet 4 non défini/);
   const unknown = withEffect(2, 1);
   unknown[0] = 5;

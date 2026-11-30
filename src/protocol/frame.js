@@ -34,6 +34,7 @@
  */
 
 import { hex2 } from './bytes.js';
+import { localizedError, msg, t } from '../i18n/index.js';
 
 export const SOF = 0xaa;
 export const EOT = 0x04;
@@ -46,7 +47,13 @@ const OVERHEAD = 8;
 
 /** Adresses (§3). */
 export const ADDR = Object.freeze({ HOST: 0x00, LEFT: 0x50, RIGHT: 0x51 });
-export const ADDR_NAMES = Object.freeze({ 0x00: 'hôte', 0x50: 'Left', 0x51: 'Right' });
+export const ADDR_NAMES = Object.freeze({
+  get [0x00]() {
+    return t('protocol.frame.host');
+  },
+  0x50: 'Left',
+  0x51: 'Right',
+});
 
 /** Catégories, octet TYPE (§4). */
 export const TYPE = Object.freeze({
@@ -206,7 +213,7 @@ export function checksum(bytes) {
 }
 
 function checkByte(name, v) {
-  if (!Number.isInteger(v) || v < 0 || v > 0xff) throw new RangeError(`encodeFrame : ${name} invalide (${v})`);
+  if (!Number.isInteger(v) || v < 0 || v > 0xff) throw localizedError(RangeError, 'errors.frame.invalidField', { name, value: String(v) });
 }
 
 /**
@@ -219,11 +226,11 @@ export function encodeFrame({ src, dst, id = 0, type, cmd, status = 0, data = ne
   checkByte('ID', id);
   checkByte('TYPE', type);
   checkByte('STATUS', status);
-  if (!Number.isInteger(cmd) || cmd < 0 || cmd > 0xffff) throw new RangeError(`encodeFrame : CMD invalide (${cmd})`);
+  if (!Number.isInteger(cmd) || cmd < 0 || cmd > 0xffff) throw localizedError(RangeError, 'errors.frame.invalidField', { name: 'CMD', value: String(cmd) });
   const payload = data instanceof Uint8Array ? data : Uint8Array.from(data);
   for (const b of payload) checkByte('DATA', b);
   if (payload.length > MAX_DATA) {
-    throw new RangeError(`encodeFrame : DATA de ${payload.length} octets (maximum ${MAX_DATA})`);
+    throw localizedError(RangeError, 'errors.frame.dataTooLong', { count: payload.length, max: MAX_DATA });
   }
   const len = MIN_LEN + payload.length;
   const raw = new Uint8Array(len + OVERHEAD);
@@ -244,13 +251,13 @@ export function encodeFrame({ src, dst, id = 0, type, cmd, status = 0, data = ne
 
 /** Problème de cadrage d'une trame complète, ou null si elle est valide. */
 function frameProblem(raw) {
-  if (raw.length < MIN_LEN + OVERHEAD) return 'trame trop courte';
-  if (raw[0] !== SOF) return 'SOF absent';
+  if (raw.length < MIN_LEN + OVERHEAD) return msg('protocol.frame.tooShort');
+  if (raw[0] !== SOF) return msg('protocol.frame.noSof');
   const len = raw[5];
-  if (len < MIN_LEN || len > MAX_LEN) return `LEN 0x${hex2(len)} hors bornes`;
-  if (raw.length !== len + OVERHEAD) return 'longueur incohérente avec LEN';
-  if (raw[len + 7] !== EOT) return 'EOT invalide';
-  if (raw[len + 6] !== checksum(raw.subarray(6, 6 + len))) return 'checksum invalide';
+  if (len < MIN_LEN || len > MAX_LEN) return msg('protocol.frame.lenOutOfRange', { len: hex2(len) });
+  if (raw.length !== len + OVERHEAD) return msg('protocol.frame.lengthMismatch');
+  if (raw[len + 7] !== EOT) return msg('protocol.frame.badEot');
+  if (raw[len + 6] !== checksum(raw.subarray(6, 6 + len))) return msg('protocol.frame.badChecksum');
   return null;
 }
 
@@ -273,7 +280,7 @@ function frameFromRaw(raw) {
 export function decodeFrame(raw) {
   const bytes = raw instanceof Uint8Array ? raw : Uint8Array.from(raw);
   const problem = frameProblem(bytes);
-  if (problem) throw new Error(`decodeFrame : ${problem}`);
+  if (problem) throw localizedError(Error, 'errors.frame.decode', { problem });
   return frameFromRaw(bytes);
 }
 
@@ -333,7 +340,7 @@ export class FrameParser {
       if (this.buf[0] !== SOF) {
         let next = this.buf.indexOf(SOF);
         if (next < 0) next = this.buf.length;
-        this._discard(next, 'octets hors trame');
+        this._discard(next, msg('protocol.frame.outsideFrame'));
         continue;
       }
       if (this.buf.length < 6) break;
@@ -341,7 +348,7 @@ export class FrameParser {
       // LEN vérifié dès l'en-tête : un 0xAA parasite suivi d'un LEN énorme ne
       // doit pas bloquer la trame suivante.
       if (len < MIN_LEN || len > MAX_LEN) {
-        this._resync(`LEN 0x${hex2(len)} hors bornes`);
+        this._resync(msg('protocol.frame.lenOutOfRange', { len: hex2(len) }));
         continue;
       }
       const total = len + OVERHEAD;

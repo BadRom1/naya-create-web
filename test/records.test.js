@@ -20,6 +20,11 @@ import {
   parseModuleConfigStream,
   writableKeyActionProblems,
 } from '../src/protocol/records.js';
+import { setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const d = (hex) => decodeAction(fromHex(hex));
 
@@ -42,12 +47,12 @@ test('encodeurs : formats exacts de §9.3 et §10.5', () => {
 });
 
 test('encodeurs : refus', () => {
-  for (const mods of [0x10, 0x20, 0x40, 0x80, 0x11]) assert.throws(() => encodeKey({ usage: 4, mods }), /droits/);
-  assert.throws(() => encodeKey({ usage: 4, page: 0x01 }), /page/);
-  assert.throws(() => encodeKey({ usage: 0xa5 }), /inconnu/);
-  assert.throws(() => encodeKey({ usage: 0x31, page: 0x0c }), /sélection/);
-  assert.throws(() => encodeHoldTap({ layer: 2, tap: { usage: 4, mods: 0x20 } }), /droits/);
-  assert.throws(() => encodeHoldTap({ layer: 2, tap: { usage: 4 }, flavour: 4 }), /flavour/);
+  for (const mods of [0x10, 0x20, 0x40, 0x80, 0x11]) assert.throws(() => encodeKey({ usage: 4, mods }), fr(/droits/));
+  assert.throws(() => encodeKey({ usage: 4, page: 0x01 }), fr(/page/));
+  assert.throws(() => encodeKey({ usage: 0xa5 }), fr(/inconnu/));
+  assert.throws(() => encodeKey({ usage: 0x31, page: 0x0c }), fr(/sélection/));
+  assert.throws(() => encodeHoldTap({ layer: 2, tap: { usage: 4, mods: 0x20 } }), fr(/droits/));
+  assert.throws(() => encodeHoldTap({ layer: 2, tap: { usage: 4 }, flavour: 4 }), fr(/flavour/));
   assert.throws(() => encodeMo(-1), RangeError);
 });
 

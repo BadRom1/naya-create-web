@@ -6,6 +6,10 @@ import assert from 'node:assert/strict';
 import { concatBytes, fromHex, toHex } from '../src/protocol/bytes.js';
 import { FrameParser, checksum, decodeFrame, encodeFrame } from '../src/protocol/frame.js';
 import { loadFixture } from './helpers/fixtures.js';
+import { setLocale } from '../src/i18n/index.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const ALL = ['lecture', 'ecriture', 'retour', 'couleurs'].flatMap((n) => loadFixture(n));
 

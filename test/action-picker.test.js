@@ -27,6 +27,11 @@ import {
   toggleModifier,
 } from '../src/ui/action-picker-model.js';
 import { readEpisodes } from './helpers/fixtures.js';
+import { setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
 const modsMaskOf = (mods) => mods.reduce((m, name) => m | MODIFIER_BITS[name], 0);
@@ -127,7 +132,7 @@ test('transformations : touche, ajout et retrait de modificateurs', () => {
   assert.equal(hexOf(p), toHex(encodeKey({ usage: 0xe9, page: PAGE.CONSUMER })));
   assert.equal(modifierStatus(p, 'LCTRL').ok, false);
   assert.match(modifierStatus(p, 'LCTRL').reason, /média/);
-  assert.throws(() => toggleModifier(p, 'LCTRL'), /média/);
+  assert.throws(() => toggleModifier(p, 'LCTRL'), fr(/média/));
   // Modificateur droit : jamais proposé en pastille.
   assert.equal(modifierStatus(start(encodeKey({ usage: 4 })), 'RCTRL').ok, false);
 });
@@ -151,7 +156,7 @@ test('transformations : couche momentanée, maintien = couche, ✕', () => {
   assert.equal(modifierStatus(p, 'LCTRL').ok, false);
   assert.equal(tileStatus(p, tile('l-1'), 'tap', ctx(0)).ok, false);
   assert.equal(tileStatus(p, tile('s-copy'), 'tap', ctx(0)).ok, false);
-  assert.throws(() => applyTile(p, tile('s-copy'), 'tap', ctx(0)), /appui long/);
+  assert.throws(() => applyTile(p, tile('s-copy'), 'tap', ctx(0)), fr(/appui long/));
   p = applyTile(p, key(0x2c), 'tap', ctx(0)); // Espace, maintien couche 2
   assert.equal(hexOf(p), toHex(encodeHoldTap({ layer: 2, tap: { usage: 0x2c } })));
   // Appui avec modificateurs : appui long refusé.
@@ -170,7 +175,7 @@ test('transformations : transparente (jamais en couche 0), aucune action', () =>
   const p = start(encodeKey({ usage: 0x04 }), 1);
   assert.equal(specialStatus('trans', ctx(0)).ok, false);
   assert.match(specialStatus('trans', ctx(0)).reason, /couche 0/);
-  assert.throws(() => setSpecial(p, 'trans', ctx(0)), /couche 0/);
+  assert.throws(() => setSpecial(p, 'trans', ctx(0)), fr(/couche 0/));
   assert.equal(hexOf(setSpecial(p, 'trans', ctx(1)), 1), toHex(encodeTrans()));
   assert.equal(hexOf(setSpecial(p, 'none', ctx(0))), toHex(encodeNone()));
   assert.equal(slotView(setSpecial(p, 'none', ctx(0)), 'tap').label, '—');
@@ -254,9 +259,9 @@ test('affectation : passe par setKey (liste blanche) et compte une modification'
   const viaSetKey = setKey(original, 0, 0x10, encodeKey({ usage: 0x06, mods: 1 }));
   assert.deepEqual(diffToWritePlan(original, t), diffToWritePlan(original, viaSetKey));
   // Transparente en couche 0 : refusée par le modèle de l'éditeur.
-  assert.throws(() => assignKeyPicker(original, original, 0, 0x10, { supported: true, tap: { type: 'trans' }, mods: [], hold: null }), /couche 0/);
+  assert.throws(() => assignKeyPicker(original, original, 0, 0x10, { supported: true, tap: { type: 'trans' }, mods: [], hold: null }), fr(/couche 0/));
   // Couche inexistante.
-  assert.throws(() => applyTile(start(encodeNone()), { ...tile('l-1'), layer: 9 }, 'tap', ctx(0)), /n’existe pas/);
+  assert.throws(() => applyTile(start(encodeNone()), { ...tile('l-1'), layer: 9 }, 'tap', ctx(0)), fr(/n’existe pas/));
   // L'état du sélecteur et l'éditeur détaillé lisent la même action.
   const ed = editorStateFromAction(actionOf(t.layer(0).records.find((r) => r.index === 0x10)), ctx(0));
   assert.deepEqual([ed.kind, ed.usage, ed.mods], ['combo', 0x06, ['LCTRL']]);

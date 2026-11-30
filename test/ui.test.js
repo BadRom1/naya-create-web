@@ -30,6 +30,11 @@ import {
 } from '../src/ui/format.js';
 import { buildAction, editorStateFromAction, filterUsages, kindsForLayer, usageOptions } from '../src/ui/editor-model.js';
 import { readEpisodes } from './helpers/fixtures.js';
+import { setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
 const ctx = (layer) => ({ layer, layerIndices: original.layerIndices });
@@ -156,11 +161,11 @@ test('éditeur : aller-retour action → formulaire → action', () => {
 });
 
 test('éditeur : erreurs lisibles', () => {
-  assert.throws(() => buildAction({ kind: 'trans' }, ctx(0)), /couche 0/);
-  assert.throws(() => buildAction({ kind: 'combo', page: 0x07, usage: 4, mods: [] }, ctx(0)), /au moins un modificateur/);
-  assert.throws(() => buildAction({ kind: 'combo', page: 0x0c, usage: 0xe9, mods: ['LCTRL'] }, ctx(0)), /page clavier/);
-  assert.throws(() => buildAction({ kind: 'mo', layer: 7 }, ctx(0)), /inexistante/);
-  assert.throws(() => buildAction({ kind: 'combo', page: 0x07, usage: 4, mods: ['RCTRL'] }, ctx(0)), /non proposé/);
+  assert.throws(() => buildAction({ kind: 'trans' }, ctx(0)), fr(/couche 0/));
+  assert.throws(() => buildAction({ kind: 'combo', page: 0x07, usage: 4, mods: [] }, ctx(0)), fr(/au moins un modificateur/));
+  assert.throws(() => buildAction({ kind: 'combo', page: 0x0c, usage: 0xe9, mods: ['LCTRL'] }, ctx(0)), fr(/page clavier/));
+  assert.throws(() => buildAction({ kind: 'mo', layer: 7 }, ctx(0)), fr(/inexistante/));
+  assert.throws(() => buildAction({ kind: 'combo', page: 0x07, usage: 4, mods: ['RCTRL'] }, ctx(0)), fr(/non proposé/));
 });
 
 test('profil de démo : sauvegarde valide, identique à la fixture, sans plan', () => {

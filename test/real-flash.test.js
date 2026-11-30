@@ -14,6 +14,10 @@ import { Session, planToFrames } from '../src/device/session.js';
 import { FakeKeyboard } from '../src/device/fake-keyboard.js';
 import { readEpisodes } from './helpers/fixtures.js';
 import { FAST_TIMING, LEFT_USB } from './helpers/replay-transport.js';
+import { setLocale } from '../src/i18n/index.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const REAL = {
   write: 'aa 00 50 00 30 0b 10 04 00 02 1b 01 04 7f 00 07 00 70 04',

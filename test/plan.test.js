@@ -9,6 +9,11 @@ import { PlanError, Profile, diffToWritePlan, setKey, setModuleSetting } from '.
 import { moduleConfigTypes } from '../src/model/module-settings.js';
 import { planToFrames } from '../src/device/session.js';
 import { episodes, readEpisodes } from './helpers/fixtures.js';
+import { errorMessage, setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
 // Types des configs lus dans la liste (identiques dans toutes les captures : 1 TOUCH, 2 TRACK, 3 TUNE).
@@ -79,7 +84,7 @@ test('aucune différence → plan vide', () => {
 function refuses(device, target, pattern) {
   assert.throws(
     () => diffToWritePlan(device, target),
-    (e) => e instanceof PlanError && pattern.test(e.message),
+    (e) => e instanceof PlanError && pattern.test(errorMessage(e, 'fr')),
   );
 }
 
@@ -153,20 +158,20 @@ test('refus : ajout ou suppression d’enregistrement', () => {
 
 test('refus : trans sur la couche 0 et modificateurs droits (plan comme édition)', () => {
   refuses(original, replaceRaw(original, 'layers', 0, 5, concatBytes(5, encodeTrans())), /couche 0/);
-  assert.throws(() => setKey(original, 0, 5, encodeTrans()), /couche 0/);
+  assert.throws(() => setKey(original, 0, 5, encodeTrans()), fr(/couche 0/));
   const rctrl = concatBytes(5, [0x01, 0x04, 0x04, 0x00, 0x07, 0x10]);
   refuses(original, replaceRaw(original, 'layers', 1, 5, rctrl), /modificateurs droits/);
-  assert.throws(() => encodeKey({ usage: 0x04, mods: 0x10 }), /modificateurs droits/);
+  assert.throws(() => encodeKey({ usage: 0x04, mods: 0x10 }), fr(/modificateurs droits/));
 });
 
 test('refus : MO ou hold-tap vers une couche inexistante', () => {
-  assert.throws(() => setKey(original, 1, 5, encodeMo(3)), /couche 3 inexistante/);
-  assert.throws(() => setKey(original, 1, 5, encodeHoldTap({ layer: 7, tap: { usage: 0x28 } })), /couche 7 inexistante/);
+  assert.throws(() => setKey(original, 1, 5, encodeMo(3)), fr(/couche 3 inexistante/));
+  assert.throws(() => setKey(original, 1, 5, encodeHoldTap({ layer: 7, tap: { usage: 0x28 } })), fr(/couche 7 inexistante/));
   refuses(original, replaceRaw(original, 'layers', 1, 5, concatBytes(5, encodeMo(4))), /couche 4 inexistante/);
 });
 
 test('setKey refuse un index hors des touches', () => {
-  assert.throws(() => setKey(original, 1, 0x4a, encodeNone()), /hors 0x00-0x49/);
+  assert.throws(() => setKey(original, 1, 0x4a, encodeNone()), fr(/hors 0x00-0x49/));
 });
 
 // --- I1 : réglages de modules et couleurs LED -----------------------------
@@ -179,7 +184,7 @@ test('I1 : réglages inscriptibles selon le type lu dans la liste (Touch 0x00-0x
     assert.equal(diffToWritePlan(original, setModuleSetting(original, cfg, idx, v)).length, 1, `config ${cfg}, 0x${idx.toString(16)}`);
   }
   // MODE (0x04) et emplacements de gestes : refusés, à l'édition comme au plan.
-  assert.throws(() => setModuleSetting(original, 1, 0x04, 1), /MODE \(0x04\) n'est jamais écrit/);
+  assert.throws(() => setModuleSetting(original, 1, 0x04, 1), fr(/MODE \(0x04\) n'est jamais écrit/));
   refuses(original, replaceRaw(original, 'moduleConfigs', 1, 0x04, Uint8Array.from([0x04, 1, 1, 1])), /MODE \(0x04\)/);
   refuses(original, replaceRaw(original, 'moduleConfigs', 1, 0x05, Uint8Array.from([0x05, 1, 1, 1])), /0x05 \(TAP_1\) : en lecture seule/);
   refuses(original, replaceRaw(original, 'moduleConfigs', 3, 0x08, Uint8Array.from([0x08, 1, 1, 1])), /0x08 \(TAP_1\) : action non inscriptible dans un geste/);
@@ -241,5 +246,5 @@ test('M1 : souris limitée aux boutons, hold-tap limité à la forme capturée',
   refuses(original, onKey(encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 250 })), /tapping term 250 ms jamais observé/);
   refuses(original, onKey(encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, flavour: 1 })), /flavour 1 jamais observée/);
   refuses(original, onKey(encodeHoldTap({ layer: 2, tap: { usage: 0x28, mods: 0x02 } })), /modificateurs sur le tap/);
-  assert.throws(() => setKey(original, 1, 5, encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 150 })), /tapping term 150/);
+  assert.throws(() => setKey(original, 1, 5, encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 150 })), fr(/tapping term 150/));
 });

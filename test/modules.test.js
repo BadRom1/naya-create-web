@@ -26,6 +26,11 @@ import { FakeKeyboard } from '../src/device/fake-keyboard.js';
 import { applySetting, defaultModuleConfig, gestureModel, moduleConfigEntries, resetRecord, settingRows } from '../src/ui/module-editor-model.js';
 import { loadFixture, moduleEpisodes, readEpisodes, withModuleRead } from './helpers/fixtures.js';
 import { FAST_TIMING, LEFT_USB } from './helpers/replay-transport.js';
+import { errorMessage, setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const base = readEpisodes('lecture')[0].profile; // firmware 0.3.41.0, couches et LED de la capture de lecture
 const eps = moduleEpisodes();
@@ -37,7 +42,7 @@ const TYPES = new Map([[0, 0x80], [1, 0x00], [2, 0x01], [3, 0x02]]);
 function refuses(device, target, pattern) {
   assert.throws(
     () => diffToWritePlan(device, target),
-    (e) => e instanceof PlanError && pattern.test(e.message),
+    (e) => e instanceof PlanError && pattern.test(errorMessage(e, 'fr')),
   );
 }
 
@@ -164,18 +169,18 @@ test('crans qui ne changent pas l’angle : aucune écriture', () => {
 
 test('refus : hors bornes, non entier, octet ≥ 0x80, angle inatteignable', () => {
   const p = reads[0];
-  assert.throws(() => setModuleSetting(p, 1, 0x00, 0), /hors des bornes 1-100/);
-  assert.throws(() => setModuleSetting(p, 1, 0x01, 101), /hors des bornes 1-100/);
-  assert.throws(() => setModuleSetting(p, 3, 0x06, 101), /hors des bornes 0-100/);
+  assert.throws(() => setModuleSetting(p, 1, 0x00, 0), fr(/hors des bornes 1-100/));
+  assert.throws(() => setModuleSetting(p, 1, 0x01, 101), fr(/hors des bornes 1-100/));
+  assert.throws(() => setModuleSetting(p, 3, 0x06, 101), fr(/hors des bornes 0-100/));
   assert.equal(diffToWritePlan(p, setModuleSetting(p, 3, 0x06, 0)).length, 1); // force des crans : 0 permis
-  assert.throws(() => setModuleSetting(p, 1, 0x03, 2), /hors des bornes 0-1/);
-  assert.throws(() => setModuleSetting(p, 1, 0x00, 1.5), /octet 1.5 invalide/);
-  assert.throws(() => setModuleSetting(p, 1, 0x00, 0x90), /≥ 0x80/);
-  assert.throws(() => setModuleSetting(p, 3, 0x05, 61), /angle 61° inatteignable/);
-  assert.throws(() => encodeSetting(MODULE_TYPE.TUNE, 0x05, 4), /hors des bornes 5-170/);
-  assert.throws(() => encodeSetting(MODULE_TYPE.TUNE, 0x05, 171), /hors des bornes/);
-  assert.throws(() => encodeSetting(MODULE_TYPE.TOUCH, 0x00, 2.5), /non entière/);
-  assert.throws(() => applySetting(p, p, 1, 0x00, Number.NaN), /non entière/);
+  assert.throws(() => setModuleSetting(p, 1, 0x03, 2), fr(/hors des bornes 0-1/));
+  assert.throws(() => setModuleSetting(p, 1, 0x00, 1.5), fr(/octet 1.5 invalide/));
+  assert.throws(() => setModuleSetting(p, 1, 0x00, 0x90), fr(/≥ 0x80/));
+  assert.throws(() => setModuleSetting(p, 3, 0x05, 61), fr(/angle 61° inatteignable/));
+  assert.throws(() => encodeSetting(MODULE_TYPE.TUNE, 0x05, 4), fr(/hors des bornes 5-170/));
+  assert.throws(() => encodeSetting(MODULE_TYPE.TUNE, 0x05, 171), fr(/hors des bornes/));
+  assert.throws(() => encodeSetting(MODULE_TYPE.TOUCH, 0x00, 2.5), fr(/non entière/));
+  assert.throws(() => applySetting(p, p, 1, 0x00, Number.NaN), fr(/non entière/));
   // Mêmes refus au plan quand la cible est fabriquée sans passer par l'édition.
   refuses(p, withConfigRecord(p, 1, 0x00, Uint8Array.of(0x00, 1, 1, 0)), /config 1, enregistrement 0x00 \(Vitesse du pointeur\) : 0 hors des bornes/);
   refuses(p, withConfigRecord(p, 3, 0x05, Uint8Array.of(0x05, 1, 1, 61)), /angle 61°/);
@@ -185,14 +190,14 @@ test('refus : hors bornes, non entier, octet ≥ 0x80, angle inatteignable', () 
 test('refus : MODE (0x04), emplacements de gestes, config 0', () => {
   const p = reads[0];
   for (const cfg of [1, 2, 3]) {
-    assert.throws(() => setModuleSetting(p, cfg, 0x04, 0), /MODE \(0x04\) n'est jamais écrit/);
+    assert.throws(() => setModuleSetting(p, cfg, 0x04, 0), fr(/MODE \(0x04\) n'est jamais écrit/));
     refuses(p, withConfigRecord(p, cfg, 0x04, Uint8Array.of(0x04, 1, 1, 1)), /MODE \(0x04\)/);
   }
   refuses(p, withConfigRecord(p, 1, 0x05, Uint8Array.of(0x05, 0x0e, 0x00)), /0x05 \(TAP_1\) : en lecture seule/);
   refuses(p, withConfigRecord(p, 2, 0x0f, Uint8Array.of(0x0f, 0x0e, 0x00)), /0x0f \(sans nom\) : emplacement masqué dans NayaFlow/);
   refuses(p, withConfigRecord(p, 3, 0x08, Uint8Array.of(0x08, 0x0e, 0x00)), /0x08 \(TAP_1\) : action non inscriptible dans un geste : Transparente/);
   refuses(p, withConfigRecord(p, 0, 0x00, Uint8Array.of(0x00, 1, 1, 5)), /config 0 n'est jamais écrite/);
-  assert.throws(() => setModuleSetting(p, 0, 0x00, 5), /config 0 n'est jamais écrite/);
+  assert.throws(() => setModuleSetting(p, 0, 0x00, 5), fr(/config 0 n'est jamais écrite/));
 });
 
 test('refus : le type vient de la liste, jamais de l’index de la config', () => {
@@ -213,19 +218,19 @@ test('refus : le type vient de la liste, jamais de l’index de la config', () =
   assert.deepEqual(frames(plan, swapped), [toHex(encodeFrame({ src: 0, dst: 0x50, id: 0, type: 0x30, cmd: 0x100c, status: 0, data: Uint8Array.of(1, 5, 1, 1, 14) }))]);
   // … et un emplacement de geste de la config 3, désormais Touch.
   refuses(swapped, withConfigRecord(swapped, 3, 0x05, Uint8Array.of(0x05, 1, 1, 10)), /config 3, enregistrement 0x05 \(TAP_1\) : en lecture seule/);
-  assert.throws(() => setModuleSetting(swapped, 3, 0x06, 10), /emplacement de geste d'un module Touch/);
+  assert.throws(() => setModuleSetting(swapped, 3, 0x06, 10), fr(/emplacement de geste d'un module Touch/));
   // La liste blanche suit les mêmes types.
-  assert.throws(() => planToFrames(plan, { moduleConfigTypes: TYPES }), /config 1, enregistrement 0x05 \(TAP_1\) : en lecture seule/);
+  assert.throws(() => planToFrames(plan, { moduleConfigTypes: TYPES }), fr(/config 1, enregistrement 0x05 \(TAP_1\) : en lecture seule/));
   // Type inconnu dans la liste : rien n'est écrit.
   const odd = withListTypes(reads[0], { 2: 0x05 });
-  assert.throws(() => setModuleSetting(odd, 2, 0x00, 5), /type 0x05 sans réglage connu/);
+  assert.throws(() => setModuleSetting(odd, 2, 0x00, 5), fr(/type 0x05 sans réglage connu/));
   refuses(odd, withConfigRecord(odd, 2, 0x00, Uint8Array.of(0x00, 1, 1, 5)), /type 0x05 sans réglage connu/);
 });
 
 test('refus : un enregistrement existant qui n’est pas 01 01', () => {
   // Réglage 0x01 de la config 1 lu sous une autre forme (TYPE 01 LEN 2, fabriqué).
   const odd = withConfigRecord(reads[0], 1, 0x01, Uint8Array.of(0x01, 0x01, 0x02, 0x1e, 0x00));
-  assert.throws(() => setModuleSetting(odd, 1, 0x01, 40), /un réglage doit être \[index\] 01 01 \[valeur\]/);
+  assert.throws(() => setModuleSetting(odd, 1, 0x01, 40), fr(/un réglage doit être \[index\] 01 01 \[valeur\]/));
   refuses(odd, withConfigRecord(odd, 1, 0x01, Uint8Array.of(0x01, 1, 1, 40)), /seuls les réglages \(\[index\] 01 01 \[valeur\]\) sont inscriptibles/);
 });
 
@@ -249,7 +254,7 @@ test('liste blanche : toutes les trames H>K des captures modules et gestes passe
 test('liste blanche : contenu de WRITE MODULE CONFIG DATA', () => {
   assertAllowed(writeFrame([1, 0x03, 1, 1, 0x00]), CTX);
   assertAllowed(writeFrame([3, 0x05, 1, 1, 14, 0x07, 1, 1, 1]), CTX);
-  const deny = (data, pattern, ctx = CTX) => assert.throws(() => assertAllowed(writeFrame(data), ctx), (e) => e instanceof WhitelistError && pattern.test(e.message));
+  const deny = (data, pattern, ctx = CTX) => assert.throws(() => assertAllowed(writeFrame(data), ctx), (e) => e instanceof WhitelistError && pattern.test(errorMessage(e, 'fr')));
   deny([1, 0x03, 1, 1, 0x00], /types des configs non lus/, { writeEnabled: true });
   deny([0, 0x00, 1, 1, 5], /config 0 n'est jamais écrite/);
   deny([4, 0x00, 1, 1, 5], /absent de la liste des configs/);

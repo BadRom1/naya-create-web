@@ -71,7 +71,9 @@ import {
   settingWriteProblems,
 } from './module-settings.js';
 import { ledValueProblems } from './led-colors.js';
-import { layerEffectName, layerEffectProblems } from './layer-effects.js';
+import { layerEffectNameMsg, layerEffectProblems } from './layer-effects.js';
+import { localize, localizedError, msg, render, translate } from '../i18n/index.js';
+import { codedError, errText, joinMsgs } from '../protocol/messages.js';
 import {
   KEY_COUNT,
   KEY_FIRST,
@@ -95,8 +97,14 @@ export const EXPECTED_MODULE_CONFIGS = 4;
 export const ACTIVITY_TIMEOUTS_LENGTH = 12;
 
 export function fwToString(bytes) {
-  if (!bytes || bytes.length !== 4) throw new RangeError('version de firmware : 4 octets attendus');
+  if (!bytes || bytes.length !== 4) throw localizedError(RangeError, 'errors.profile.fwLength');
   return Array.from(bytes).join('.');
+}
+
+/** Messages sans doublon (comparés par leur texte). */
+function uniqueMsgs(list) {
+  const seen = new Set();
+  return list.filter((m) => !seen.has(String(m)) && seen.add(String(m)));
 }
 
 function byIndex(list) {
@@ -127,17 +135,17 @@ export class Profile {
         try {
           return { index, records: parse(stream) };
         } catch (e) {
-          if (e instanceof MalformedStreamError) throw new MalformedStreamError(`${what} ${index} : ${e.message}`);
+          if (e instanceof MalformedStreamError) throw codedError(MalformedStreamError, 'errors.profile.malformedIn', { what: msg(what), index, error: errText(e) });
           throw e;
         }
       });
     return new Profile({
       fw,
       layerList: layerListOf(layerList),
-      layers: parsed(layers, parseLayerStream, 'couche'),
+      layers: parsed(layers, parseLayerStream, 'model.what.layer'),
       moduleConfigList: list(moduleConfigList),
-      moduleConfigs: parsed(moduleConfigs, parseModuleConfigStream, 'config'),
-      ledMaps: parsed(ledMaps, parseLedStream, 'carte LED'),
+      moduleConfigs: parsed(moduleConfigs, parseModuleConfigStream, 'model.what.config'),
+      ledMaps: parsed(ledMaps, parseLedStream, 'model.what.ledMap'),
       activityTimeouts: activityTimeouts ? activityTimeouts.slice() : null,
     });
   }
@@ -190,16 +198,16 @@ export function profileFromReadBlocks({ fw = null, blocks, activityTimeouts = nu
   for (const b of blocks) {
     const { stream } = joinPackets(b.packets, b.index);
     if (b.cmd === R.READ_LAYER_LIST || b.cmd === R.READ_MODULE_CONFIG_LIST) {
-      if (lists[b.cmd]) throw new Error(`liste 0x${b.cmd.toString(16)} lue deux fois`);
+      if (lists[b.cmd]) throw localizedError(Error, 'errors.profile.listReadTwice', { cmd: b.cmd.toString(16) });
       lists[b.cmd] = stream;
     } else if (groups[b.cmd]) {
-      if (groups[b.cmd].some((x) => x.index === b.index)) throw new Error(`index ${b.index} lu deux fois (0x${b.cmd.toString(16)})`);
+      if (groups[b.cmd].some((x) => x.index === b.index)) throw localizedError(Error, 'errors.profile.indexReadTwice', { index: b.index, cmd: b.cmd.toString(16) });
       groups[b.cmd].push({ index: b.index, stream });
     } else {
-      throw new Error(`commande de lecture 0x${b.cmd.toString(16)} inattendue`);
+      throw localizedError(Error, 'errors.profile.unexpectedReadCommand', { cmd: b.cmd.toString(16) });
     }
   }
-  if (!lists[R.READ_LAYER_LIST] || !lists[R.READ_MODULE_CONFIG_LIST]) throw new Error('liste des couches ou des configs non lue');
+  if (!lists[R.READ_LAYER_LIST] || !lists[R.READ_MODULE_CONFIG_LIST]) throw localizedError(Error, 'errors.profile.listsNotRead');
   return Profile.fromStreams({
     fw,
     layerList: lists[R.READ_LAYER_LIST],
@@ -227,34 +235,34 @@ export function structuralProblems(profile) {
   const p = [];
   const listIdx = profile.layerList.entries.map((e) => e.index);
   const layerIdx = profile.layers.map((l) => l.index);
-  if (profile.layers.length !== EXPECTED_LAYERS) p.push(`${profile.layers.length} couches lues au lieu de ${EXPECTED_LAYERS}`);
-  if (listIdx.join() !== layerIdx.join()) p.push(`couches lues (${layerIdx}) ≠ liste des couches (${listIdx})`);
+  if (profile.layers.length !== EXPECTED_LAYERS) p.push(msg('model.structure.layerCount', { count: profile.layers.length, expected: EXPECTED_LAYERS }));
+  if (listIdx.join() !== layerIdx.join()) p.push(msg('model.structure.layersVsList', { read: String(layerIdx), list: String(listIdx) }));
   for (const { index, records } of profile.layers) {
     const dup = duplicateIndexes(records);
-    if (dup.length) p.push(`couche ${index} : index en double ${dup.map(hex2).join(', ')}`);
+    if (dup.length) p.push(msg('model.structure.layerDuplicates', { index, list: dup.map(hex2).join(', ') }));
     const keys = new Set(records.filter((r) => r.kind === 'key').map((r) => r.index));
     const missing = [];
     for (let k = KEY_FIRST; k <= KEY_LAST; k++) if (!keys.has(k)) missing.push(k);
-    if (missing.length) p.push(`couche ${index} : ${missing.length} touche(s) manquante(s) sur ${KEY_COUNT}`);
+    if (missing.length) p.push(msg('model.structure.missingKeys', { index, count: missing.length, total: KEY_COUNT }));
   }
   const cfgListIdx = profile.moduleConfigList.entries.map((e) => e.index);
   const cfgIdx = profile.moduleConfigs.map((c) => c.index);
   if (profile.moduleConfigs.length !== EXPECTED_MODULE_CONFIGS) {
-    p.push(`${profile.moduleConfigs.length} configs de modules lues au lieu de ${EXPECTED_MODULE_CONFIGS}`);
+    p.push(msg('model.structure.configCount', { count: profile.moduleConfigs.length, expected: EXPECTED_MODULE_CONFIGS }));
   }
-  if (cfgListIdx.join() !== cfgIdx.join()) p.push(`configs lues (${cfgIdx}) ≠ liste des configs (${cfgListIdx})`);
+  if (cfgListIdx.join() !== cfgIdx.join()) p.push(msg('model.structure.configsVsList', { read: String(cfgIdx), list: String(cfgListIdx) }));
   for (const { index, records } of profile.moduleConfigs) {
     const dup = duplicateIndexes(records);
-    if (dup.length) p.push(`config ${index} : index en double ${dup.map(hex2).join(', ')}`);
+    if (dup.length) p.push(msg('model.structure.configDuplicates', { index, list: dup.map(hex2).join(', ') }));
   }
   const ledIdx = profile.ledMaps.map((m) => m.index);
-  if (ledIdx.join() !== layerIdx.join()) p.push(`cartes LED (${ledIdx}) ≠ couches (${layerIdx})`);
+  if (ledIdx.join() !== layerIdx.join()) p.push(msg('model.structure.ledMapsVsLayers', { maps: String(ledIdx), layers: String(layerIdx) }));
   for (const { index, records } of profile.ledMaps) {
     const dup = duplicateIndexes(records);
-    if (dup.length) p.push(`carte LED ${index} : index en double ${dup.map(hex2).join(', ')}`);
+    if (dup.length) p.push(msg('model.structure.ledMapDuplicates', { index, list: dup.map(hex2).join(', ') }));
   }
   if (!profile.activityTimeouts || profile.activityTimeouts.length !== ACTIVITY_TIMEOUTS_LENGTH) {
-    p.push('délais d’activité absents ou de longueur ≠ 12');
+    p.push(msg('model.structure.activityTimeouts'));
   }
   return p;
 }
@@ -265,17 +273,17 @@ export function structuralProblems(profile) {
  */
 export function checkCleanRead(profile, stats) {
   const p = [];
-  if (!stats) return ['statistiques de session absentes'];
-  if (stats.bytesDiscarded) p.push(`${stats.bytesDiscarded} octet(s) jeté(s) pendant la session`);
-  if (stats.invalidFrames) p.push(`${stats.invalidFrames} trame(s) invalide(s) (checksum, EOT ou LEN) pendant la session`);
-  if (stats.unexpectedFrames) p.push(`${stats.unexpectedFrames} trame(s) inattendue(s) pendant la session`);
+  if (!stats) return [msg('model.cleanRead.noStats')];
+  if (stats.bytesDiscarded) p.push(msg('model.cleanRead.bytesDiscarded', { count: stats.bytesDiscarded }));
+  if (stats.invalidFrames) p.push(msg('model.cleanRead.invalidFrames', { count: stats.invalidFrames }));
+  if (stats.unexpectedFrames) p.push(msg('model.cleanRead.unexpectedFrames', { count: stats.unexpectedFrames }));
   const blocks = stats.blocks ?? [];
-  if (blocks.length === 0) p.push('aucune lecture REMAP enregistrée');
+  if (blocks.length === 0) p.push(msg('model.cleanRead.noBlocks'));
   for (const b of blocks) {
     const j = joinPackets(b.packets, b.index);
-    for (const why of j.problems) p.push(`lecture 0x${b.cmd.toString(16)} index ${b.index} : ${why}`);
+    for (const why of j.problems) p.push(msg('model.cleanRead.blockProblem', { cmd: b.cmd.toString(16), index: b.index, problem: why }));
   }
-  if (!profile) return [...p, 'profil absent'];
+  if (!profile) return [...p, msg('model.cleanRead.noProfile')];
   p.push(...structuralProblems(profile));
   return p;
 }
@@ -286,7 +294,7 @@ export function checkCleanRead(profile, stats) {
 
 function replaceRecord(records, index, raw, parse) {
   const pos = records.findIndex((r) => r.index === index);
-  if (pos < 0) throw new RangeError(`enregistrement 0x${hex2(index)} absent`);
+  if (pos < 0) throw localizedError(RangeError, 'errors.profile.recordMissing', { index: hex2(index) });
   const [rec] = parse(raw);
   const out = records.slice();
   out[pos] = rec;
@@ -301,12 +309,12 @@ function replaceRecord(records, index, raw, parse) {
  */
 export function setKey(profile, layer, keyIndex, action) {
   if (!Number.isInteger(keyIndex) || keyIndex < KEY_FIRST || keyIndex > KEY_LAST) {
-    throw new RangeError(`setKey : index de touche 0x${keyIndex?.toString(16)} hors 0x00-0x49`);
+    throw localizedError(RangeError, 'errors.profile.keyIndex', { index: String(keyIndex?.toString(16)) });
   }
   const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
   const problems = writableKeyActionProblems(bytes, { layer, layerIndices: profile.layerIndices });
-  if (problems.length) throw new RangeError(`setKey : ${problems.join(' ; ')}`);
-  if (!profile.layer(layer)) throw new RangeError(`setKey : couche ${layer} inexistante`);
+  if (problems.length) throw localizedError(RangeError, 'errors.profile.keyRefused', { problems: joinMsgs(problems) });
+  if (!profile.layer(layer)) throw localizedError(RangeError, 'errors.profile.keyLayerMissing', { layer: String(layer) });
   const next = profile.clone();
   const l = next.layer(layer);
   l.records = replaceRecord(l.records, keyIndex, concatBytes(keyIndex, bytes), parseLayerStream);
@@ -321,9 +329,9 @@ export function setKey(profile, layer, keyIndex, action) {
  */
 export function setLayerEffect(profile, layer, effect) {
   const problems = layerEffectProblems(effect);
-  if (problems.length) throw new RangeError(`effet de couche refusé : ${problems.join(' ; ')}`);
+  if (problems.length) throw localizedError(RangeError, 'errors.profile.layerEffectRefused', { problems: joinMsgs(problems) });
   const entry = layerListEntry(profile, layer);
-  if (!entry) throw new RangeError(`couche ${layer} absente de la liste des couches`);
+  if (!entry) throw localizedError(RangeError, 'errors.profile.layerNotInList', { layer: String(layer) });
   const raw = entry.raw.slice();
   raw[2] = effect;
   return replaceLayerListEntry(profile, layer, raw);
@@ -342,8 +350,8 @@ export function layerListEntry(profile, layer) {
 export function replaceLayerListEntry(profile, layer, raw) {
   const entries = profile.layerList.entries;
   const n = entries.filter((e) => e.index === layer).length;
-  if (n === 0) throw new RangeError(`couche ${layer} absente de la liste des couches`);
-  if (n > 1) throw new RangeError(`couche ${layer} présente ${n} fois dans la liste des couches`);
+  if (n === 0) throw localizedError(RangeError, 'errors.profile.layerNotInList', { layer: String(layer) });
+  if (n > 1) throw localizedError(RangeError, 'errors.profile.layerInListTwice', { layer: String(layer), count: n });
   const list = concatBytes(...entries.map((e) => (e.index === layer ? raw : e.raw)));
   return Profile.fromStreams({ ...profile.streams(), layerList: list });
 }
@@ -357,8 +365,8 @@ export function replaceLayerListEntry(profile, layer, raw) {
 export function setLedValues(profile, mapIndex, ledIndices, value) {
   const bytes = value instanceof Uint8Array ? value : Uint8Array.from(value);
   const problems = ledValueProblems(bytes);
-  if (problems.length) throw new RangeError(`couleur de LED refusée : ${problems.join(' ; ')}`);
-  if (!profile.ledMap(mapIndex)) throw new RangeError(`carte LED ${mapIndex} inexistante`);
+  if (problems.length) throw localizedError(RangeError, 'errors.profile.ledRefused', { problems: joinMsgs(problems) });
+  if (!profile.ledMap(mapIndex)) throw localizedError(RangeError, 'errors.profile.ledMapMissing', { map: String(mapIndex) });
   const next = profile.clone();
   const m = next.ledMap(mapIndex);
   for (const i of ledIndices) m.records = replaceRecord(m.records, i, concatBytes(i, bytes), parseLedStream);
@@ -375,14 +383,14 @@ export function setLedValues(profile, mapIndex, ledIndices, value) {
  */
 export function setModuleSetting(profile, configIndex, settingIndex, value) {
   const cfg = profile.moduleConfig(configIndex);
-  if (!cfg) throw new RangeError(`config ${configIndex} inexistante`);
+  if (!cfg) throw localizedError(RangeError, 'errors.profile.configMissing', { config: String(configIndex) });
   const entry = profile.moduleConfigList.entries.find((e) => e.index === configIndex);
   const problems = settingWriteProblems({ configIndex, typeByte: entry?.b2, index: settingIndex, value });
-  if (problems.length) throw new RangeError(`réglage refusé : ${problems.join(' ; ')}`);
+  if (problems.length) throw localizedError(RangeError, 'errors.profile.settingRefused', { problems: joinMsgs(problems) });
   const rec = cfg.records.find((r) => r.index === settingIndex);
-  if (!rec) throw new RangeError(`config ${configIndex} : enregistrement 0x${hex2(settingIndex)} absent`);
+  if (!rec) throw localizedError(RangeError, 'errors.profile.configRecordMissing', { config: String(configIndex), index: hex2(settingIndex) });
   const shape = settingRecordShapeProblems(rec.raw);
-  if (shape.length) throw new RangeError(`config ${configIndex} : ${shape.join(' ; ')}`);
+  if (shape.length) throw localizedError(RangeError, 'errors.profile.configShape', { config: String(configIndex), problems: joinMsgs(shape) });
   const next = profile.clone();
   const c = next.moduleConfig(configIndex);
   c.records = replaceRecord(c.records, settingIndex, new Uint8Array([settingIndex, 0x01, 0x01, value]), parseModuleConfigStream);
@@ -398,12 +406,12 @@ export function setModuleSetting(profile, configIndex, settingIndex, value) {
  */
 export function setModuleGesture(profile, configIndex, index, action) {
   const cfg = profile.moduleConfig(configIndex);
-  if (!cfg) throw new RangeError(`config ${configIndex} inexistante`);
+  if (!cfg) throw localizedError(RangeError, 'errors.profile.configMissing', { config: String(configIndex) });
   const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
   const entry = profile.moduleConfigList.entries.find((e) => e.index === configIndex);
   const problems = gestureWriteProblems({ configIndex, typeByte: entry?.b2, index, action: bytes });
-  if (problems.length) throw new RangeError(`geste refusé : ${problems.join(' ; ')}`);
-  if (!cfg.records.some((r) => r.index === index)) throw new RangeError(`config ${configIndex} : enregistrement 0x${hex2(index)} absent`);
+  if (problems.length) throw localizedError(RangeError, 'errors.profile.gestureRefused', { problems: joinMsgs(problems) });
+  if (!cfg.records.some((r) => r.index === index)) throw localizedError(RangeError, 'errors.profile.configRecordMissing', { config: String(configIndex), index: hex2(index) });
   const next = profile.clone();
   const c = next.moduleConfig(configIndex);
   c.records = replaceRecord(c.records, index, concatBytes(index, bytes), parseModuleConfigStream);
@@ -432,7 +440,7 @@ function compareRecordSets(area, index, expected, actual, out) {
   }
   // Appelée seulement quand les flux diffèrent : si chaque enregistrement est
   // identique, c'est leur ordre qui change.
-  if (out.length === 0) out.push({ area, index, record: null, expected: 'même ordre', actual: 'ordre différent' });
+  if (out.length === 0) out.push({ area, index, record: null, expected: msg('model.compare.sameOrder'), actual: msg('model.compare.otherOrder') });
 }
 
 /**
@@ -464,7 +472,7 @@ export function compareProfiles(expected, actual) {
       const e = expected[key].find((x) => x.index === i);
       const a = actual[key].find((x) => x.index === i);
       if (!e || !a) {
-        out.push({ area, index: i, record: null, expected: e ? 'présent' : null, actual: a ? 'présent' : null });
+        out.push({ area, index: i, record: null, expected: e ? msg('model.compare.present') : null, actual: a ? msg('model.compare.present') : null });
         continue;
       }
       const diffs = [];
@@ -481,9 +489,11 @@ export function compareProfiles(expected, actual) {
 
 export class PlanError extends Error {
   constructor(errors) {
-    super(`plan d'écriture refusé : ${errors.join(' ; ')}`);
+    const params = { errors: joinMsgs(errors) };
+    super(translate('en', 'errors.plan.refused', params));
     this.name = 'PlanError';
     this.errors = errors;
+    localize(this, 'errors.plan.refused', params);
   }
 }
 
@@ -499,11 +509,11 @@ function changedRecords(what, before, after, errors) {
   const bKeys = [...b.keys()].sort((x, y) => x - y);
   const aKeys = [...a.keys()].sort((x, y) => x - y);
   if (bKeys.join() !== aKeys.join() || b.size !== before.length || a.size !== after.length) {
-    errors.push(`${what} : ensemble d'enregistrements différent (ajout ou suppression non pris en charge)`);
+    errors.push(msg('model.plan.recordSetDiffers', { what }));
     return [];
   }
   if (before.map((r) => r.index).join() !== after.map((r) => r.index).join()) {
-    errors.push(`${what} : ordre des enregistrements différent de celui du clavier (réordonnancement non pris en charge)`);
+    errors.push(msg('model.plan.recordOrderDiffers', { what }));
     return [];
   }
   return aKeys.filter((k) => !bytesEqual(b.get(k).raw, a.get(k).raw)).map((k) => ({ before: b.get(k), after: a.get(k) }));
@@ -520,25 +530,35 @@ function layerListChanges(dev, tgt, errors) {
   const before = dev.layerList.entries;
   const after = tgt.layerList.entries;
   if (before.length !== after.length) {
-    errors.push(`liste des couches : ${after.length} entrée(s) au lieu de ${before.length} (ajout ou suppression de couche non pris en charge)`);
+    errors.push(msg('model.plan.layerListCount', { count: after.length, before: before.length }));
     return [];
   }
   if (new Set(before.map((e) => e.index)).size !== before.length) {
-    errors.push('liste des couches lue : index en double, effet non inscriptible');
+    errors.push(msg('model.plan.layerListDuplicates'));
     return [];
   }
   const changes = [];
   before.forEach((b, i) => {
     const a = after[i];
     if (a.index !== b.index || a.orderId !== b.orderId || !bytesEqual(a.name, b.name)) {
-      errors.push(`liste des couches, entrée ${i} (couche ${b.index}) : seul l'effet est inscriptible (index, order_id et nom inchangés)`);
+      errors.push(msg('model.plan.layerListEntryChanged', { entry: i, layer: b.index }));
       return;
     }
     if (a.effect === b.effect) return;
-    for (const why of layerEffectProblems(a.effect)) errors.push(`couche ${a.index} : ${why}`);
+    for (const why of layerEffectProblems(a.effect)) errors.push(msg('model.plan.layerProblem', { layer: a.index, problem: why }));
     changes.push({ before: b, after: a });
   });
   return changes;
+}
+
+/**
+ * Commande du plan : `description` est un texte dans la langue courante (relu à
+ * chaque accès) ; `descriptionMsg` (non énumérable) en est le message différé.
+ */
+function withDescription(command, description) {
+  Object.defineProperty(command, 'description', { get: () => String(description), enumerable: true });
+  Object.defineProperty(command, 'descriptionMsg', { value: description });
+  return command;
 }
 
 /** LED par commande WRITE LED MAP DATA : `[carte]` + 60 × 4 octets = 241 ≤ MAX_DATA. */
@@ -548,13 +568,11 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
   if (changes.length === 0) return;
   const data = concatBytes(index, ...changes.map((c) => c.after.raw));
   if (data.length > MAX_DATA) {
-    errors.push(
-      `${label} : ${data.length} octets à écrire (maximum ${MAX_DATA} en un paquet) — flashez en plusieurs fois`,
-    );
+    errors.push(msg('model.plan.commandTooBig', { label, count: data.length, max: MAX_DATA }));
     return;
   }
   const list = changes.map((c) => `0x${hex2(c.after.index)}`).join(', ');
-  commands.push({ type: 0x30, cmd, index, data, description: `${label} : ${changes.length} enregistrement(s) (${list})` });
+  commands.push(withDescription({ type: 0x30, cmd, index, data }, msg('model.plan.commandDescription', { label, count: changes.length, list })));
 }
 
 /**
@@ -591,40 +609,40 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
   const errors = [];
   const dev = deviceProfile;
   const tgt = targetProfile;
-  if (!dev.fw || dev.fw !== tgt.fw) errors.push(`firmware différent (appareil ${dev.fw}, cible ${tgt.fw})`);
+  if (!dev.fw || dev.fw !== tgt.fw) errors.push(msg('model.plan.fwDiffers', { device: String(dev.fw), target: String(tgt.fw) }));
   const listChanges = layerListChanges(dev, tgt, errors);
   if (!bytesEqual(dev.moduleConfigList.raw, tgt.moduleConfigList.raw)) {
-    errors.push('liste des configs de modules différente : non inscriptible en v1');
+    errors.push(msg('model.plan.configListDiffers'));
   }
   for (const [what, key] of [
-    ['couches', 'layers'],
-    ['configs de modules', 'moduleConfigs'],
-    ['cartes LED', 'ledMaps'],
+    ['model.plan.area.layers', 'layers'],
+    ['model.plan.area.moduleConfigs', 'moduleConfigs'],
+    ['model.plan.area.ledMaps', 'ledMaps'],
   ]) {
     const a = dev[key].map((x) => x.index).join();
     const b = tgt[key].map((x) => x.index).join();
-    if (a !== b) errors.push(`${what} : index différents (appareil ${a}, cible ${b})`);
+    if (a !== b) errors.push(msg('model.plan.indexesDiffer', { what: msg(what), device: a, target: b }));
   }
   if (errors.length) throw new PlanError(errors);
 
   const layerIndices = dev.layerIndices;
   const layerCmds = [];
   for (const { index } of byIndex(dev.layers)) {
-    const changes = changedRecords(`couche ${index}`, dev.layer(index).records, tgt.layer(index).records, errors);
+    const changes = changedRecords(msg('model.plan.what.layer', { index }), dev.layer(index).records, tgt.layer(index).records, errors);
     for (const { before, after } of changes) {
-      const where = `couche ${index}, enregistrement 0x${hex2(after.index)}`;
+      const where = msg('model.plan.layerRecord', { layer: index, record: hex2(after.index) });
       if (after.kind !== 'key' || before.kind !== 'key') {
-        errors.push(`${where} : hors des touches 0x00-0x49 (emplacements de modules et second jeu jamais écrits)`);
+        errors.push(msg('model.plan.notKey', { where }));
         continue;
       }
       const problems = writableKeyActionProblems(actionOf(after), { layer: index, layerIndices });
-      for (const why of problems) errors.push(`${where} : ${why}`);
+      for (const why of problems) errors.push(msg('model.problems.prefixed', { where, problem: why }));
     }
-    pushCommand(layerCmds, errors, CMD.REMAP.WRITE_LAYER_DATA, index, changes, `WRITE LAYER DATA couche ${index}`);
+    pushCommand(layerCmds, errors, CMD.REMAP.WRITE_LAYER_DATA, index, changes, msg('model.plan.cmd.layerData', { index }));
   }
   const configCmds = [];
   for (const { index } of byIndex(dev.moduleConfigs)) {
-    const changes = changedRecords(`config ${index}`, dev.moduleConfig(index).records, tgt.moduleConfig(index).records, errors);
+    const changes = changedRecords(msg('model.plan.what.config', { index }), dev.moduleConfig(index).records, tgt.moduleConfig(index).records, errors);
     // Le type vient de l'entrée de liste lue sur l'appareil, jamais de l'index.
     const typeByte = dev.moduleConfigList.entries.find((e) => e.index === index)?.b2;
     // Une valeur combinée part entière : l'autre moitié est écrite même inchangée.
@@ -642,25 +660,25 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
         errors.push(...gestureWriteProblems({ configIndex: index, typeByte, index: after.index, action: after.raw.subarray(1) }));
         continue;
       }
-      const where = `config ${index}, enregistrement 0x${hex2(after.index)}`;
+      const where = msg('model.problems.where', { config: String(index), record: `0x${hex2(after.index)}` });
       const place = settingWriteProblems({ configIndex: index, typeByte, index: after.index });
       if (place.length) {
         errors.push(...place);
         continue;
       }
-      const shape = [...new Set([...settingRecordShapeProblems(before.raw), ...settingRecordShapeProblems(after.raw)])];
+      const shape = uniqueMsgs([...settingRecordShapeProblems(before.raw), ...settingRecordShapeProblems(after.raw)]);
       if (shape.length) {
-        errors.push(`${where} : seuls les réglages ([index] 01 01 [valeur]) sont inscriptibles ; ${shape.join(' ; ')}`);
+        errors.push(msg('model.plan.settingsOnly', { where, problems: joinMsgs(shape) }));
         continue;
       }
       errors.push(...settingWriteProblems({ configIndex: index, typeByte, index: after.index, value: after.value }));
     }
     if (changes.length) {
       const changed = new Set(changes.map((c) => c.after.index));
-      errors.push(...combinedPairProblems(typeByte, tgt.moduleConfig(index).records, changed).map((p) => `config ${index}, ${p}`));
+      errors.push(...combinedPairProblems(typeByte, tgt.moduleConfig(index).records, changed).map((p) => msg('model.plan.configPrefix', { config: index, problem: p })));
       // (`changed` comprend les moitiés ajoutées ci-dessus.)
     }
-    pushCommand(configCmds, errors, CMD.REMAP.WRITE_MODULE_CONFIG_DATA, index, changes, `WRITE MODULE CONFIG DATA config ${index}`);
+    pushCommand(configCmds, errors, CMD.REMAP.WRITE_MODULE_CONFIG_DATA, index, changes, msg('model.plan.cmd.moduleConfigData', { index }));
   }
   // LED : `[H lo][H hi][S]` (teinte et saturation tronquées, luminosité non
   // transmise) ; seule une valeur dans les bornes (teinte 0..359, saturation
@@ -668,24 +686,24 @@ export function diffToWritePlan(deviceProfile, targetProfile) {
   // modification part en plusieurs commandes pour la même carte.
   const ledCmds = [];
   for (const { index } of byIndex(dev.ledMaps)) {
-    const changes = changedRecords(`carte LED ${index}`, dev.ledMap(index).records, tgt.ledMap(index).records, errors);
+    const changes = changedRecords(msg('model.plan.what.ledMap', { index }), dev.ledMap(index).records, tgt.ledMap(index).records, errors);
     for (const { after } of changes) {
       for (const why of ledValueProblems(after.value)) {
-        errors.push(`carte LED ${index}, LED 0x${hex2(after.index)} : couleur ${toHex(after.value)} non inscriptible (${why})`);
+        errors.push(msg('model.plan.ledNotWritable', { map: index, led: hex2(after.index), hex: toHex(after.value), problem: why }));
       }
     }
     const parts = Math.ceil(changes.length / LED_PER_COMMAND);
     for (let p = 0; p < parts; p++) {
-      const label = `WRITE LED MAP DATA couche ${index}${parts > 1 ? ` (partie ${p + 1}/${parts})` : ''}`;
+      const label = parts > 1 ? msg('model.plan.cmd.ledMapDataPart', { index, part: p + 1, parts }) : msg('model.plan.cmd.ledMapData', { index });
       pushCommand(ledCmds, errors, CMD.REMAP.WRITE_LED_MAP_DATA, index, changes.slice(p * LED_PER_COMMAND, (p + 1) * LED_PER_COMMAND), label);
     }
   }
   const listCmds = [];
   if (listChanges.length) {
-    const what = listChanges.map((c) => `couche ${c.after.index} ${layerEffectName(c.before.effect)} → ${layerEffectName(c.after.effect)}`).join(', ');
+    const what = listChanges.map((c) => msg('model.plan.effectChange', { layer: c.after.index, before: layerEffectNameMsg(c.before.effect), after: layerEffectNameMsg(c.after.effect) }));
     const data = concatBytes(0x00, ...listChanges.map((c) => c.after.raw));
-    if (data.length > MAX_DATA) errors.push(`WRITE LAYER LIST : ${data.length} octets à écrire (maximum ${MAX_DATA})`);
-    else listCmds.push({ type: 0x30, cmd: CMD.REMAP.WRITE_LAYER_LIST, index: 0, data, description: `WRITE LAYER LIST : effet LED, ${what}` });
+    if (data.length > MAX_DATA) errors.push(msg('model.plan.layerListTooBig', { count: data.length, max: MAX_DATA }));
+    else listCmds.push(withDescription({ type: 0x30, cmd: CMD.REMAP.WRITE_LAYER_LIST, index: 0, data }, msg('model.plan.layerListDescription', { changes: what })));
   }
   if (errors.length) throw new PlanError(errors);
   return [...listCmds, ...layerCmds, ...configCmds, ...ledCmds];
@@ -700,9 +718,14 @@ export const BACKUP_VERSION = 1;
 
 export class BackupError extends Error {
   constructor(message) {
-    super(`sauvegarde invalide : ${message}`);
+    super(`invalid backup: ${message}`);
     this.name = 'BackupError';
   }
+}
+
+/** `BackupError` traduisible : `detail` est un message différé (ou un texte). */
+function backupError(detail) {
+  return localize(new BackupError(render(detail, 'en')), 'errors.backup.invalid', { detail });
 }
 
 function decodedView(profile) {
@@ -771,30 +794,30 @@ export function fromBackup(json) {
     try {
       obj = JSON.parse(json);
     } catch (e) {
-      throw new BackupError(`JSON illisible (${e.message})`);
+      throw backupError(msg('errors.backup.unreadableJson', { error: e.message }));
     }
   }
-  if (!obj || typeof obj !== 'object') throw new BackupError('objet attendu');
-  if (obj.format !== BACKUP_FORMAT) throw new BackupError(`format « ${obj.format} » inconnu`);
-  if (obj.version !== BACKUP_VERSION) throw new BackupError(`version ${obj.version} non prise en charge`);
+  if (!obj || typeof obj !== 'object') throw backupError(msg('errors.backup.objectExpected'));
+  if (obj.format !== BACKUP_FORMAT) throw backupError(msg('errors.backup.unknownFormat', { format: String(obj.format) }));
+  if (obj.version !== BACKUP_VERSION) throw backupError(msg('errors.backup.unsupportedVersion', { version: String(obj.version) }));
   const fw = obj.device?.fw;
-  if (typeof fw !== 'string' || !/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(fw)) throw new BackupError('version de firmware absente ou invalide');
+  if (typeof fw !== 'string' || !/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(fw)) throw backupError(msg('errors.backup.badFirmware'));
   const raw = obj.raw;
-  if (!raw || typeof raw !== 'object') throw new BackupError('partie raw absente');
+  if (!raw || typeof raw !== 'object') throw backupError(msg('errors.backup.noRaw'));
   const hex = (v, what) => {
-    if (typeof v !== 'string') throw new BackupError(`${what} : texte hexadécimal attendu`);
+    if (typeof v !== 'string') throw backupError(msg('errors.backup.hexExpected', { what }));
     try {
       return fromHex(v);
     } catch {
-      throw new BackupError(`${what} : hexadécimal invalide`);
+      throw backupError(msg('errors.backup.badHex', { what }));
     }
   };
   const items = (list, what) => {
-    if (!Array.isArray(list)) throw new BackupError(`${what} : tableau attendu`);
+    if (!Array.isArray(list)) throw backupError(msg('errors.backup.arrayExpected', { what }));
     const seen = new Set();
     return list.map((it, i) => {
-      if (!it || !Number.isInteger(it.index) || it.index < 0 || it.index > 255) throw new BackupError(`${what}[${i}] : index invalide`);
-      if (seen.has(it.index)) throw new BackupError(`${what} : index ${it.index} en double`);
+      if (!it || !Number.isInteger(it.index) || it.index < 0 || it.index > 255) throw backupError(msg('errors.backup.badIndex', { what: `${what}[${i}]` }));
+      if (seen.has(it.index)) throw backupError(msg('errors.backup.duplicateIndex', { what, index: it.index }));
       seen.add(it.index);
       return { index: it.index, stream: hex(it.hex, `${what}[${i}]`) };
     });
@@ -812,9 +835,9 @@ export function fromBackup(json) {
     });
   } catch (e) {
     if (e instanceof BackupError) throw e;
-    throw new BackupError(e.message);
+    throw backupError(errText(e));
   }
   const problems = structuralProblems(profile);
-  if (problems.length) throw new BackupError(problems.join(' ; '));
+  if (problems.length) throw backupError(joinMsgs(problems));
   return profile;
 }

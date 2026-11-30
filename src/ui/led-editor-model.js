@@ -49,6 +49,7 @@
  *   **lue sur le clavier** (même une valeur inconnue) ; idem.
  */
 
+import { localizedError } from '../i18n/index.js';
 import { bytesEqual, toHex } from '../protocol/bytes.js';
 import { layerListEntry as layerEntry, replaceLayerListEntry, setLayerEffect, setLedValues } from '../model/profile.js';
 import { LAYER_EFFECTS, layerEffectName } from '../model/layer-effects.js';
@@ -57,7 +58,7 @@ import { LED_BARS, LED_KEY_LAST, LED_LAST, encodeLedColor, ledValueToHex, normal
 
 function recordsOf(profile, mapIndex) {
   const m = profile?.ledMap(mapIndex);
-  if (!m) throw new RangeError(`carte LED ${mapIndex} inexistante`);
+  if (!m) throw localizedError(RangeError, 'led.errors.mapMissing', { map: mapIndex });
   return new Map(m.records.map((r) => [r.index, r]));
 }
 
@@ -105,7 +106,7 @@ export function applyLedColor(reference, target, mapIndex, leds, hex) {
   const toRestore = [];
   for (const i of leds) {
     const cur = tgt.get(i);
-    if (!cur) throw new RangeError(`carte LED ${mapIndex} : LED 0x${i.toString(16)} absente`);
+    if (!cur) throw localizedError(RangeError, 'led.errors.ledMissing', { map: mapIndex, led: i.toString(16) });
     if (bytesEqual(cur.value, value) || ledValueToHex(cur.value) === color) continue;
     const read = ref.get(i);
     if (read && bytesEqual(read.value, value)) toRestore.push(i);
@@ -122,8 +123,8 @@ export function resetLeds(reference, target, mapIndex, leds) {
   const tgt = recordsOf(target, mapIndex);
   const wanted = new Set();
   for (const i of leds) {
-    if (!ref.has(i)) throw new RangeError(`carte LED ${mapIndex} : LED 0x${i.toString(16)} absente de la lecture`);
-    if (!tgt.has(i)) throw new RangeError(`carte LED ${mapIndex} : LED 0x${i.toString(16)} absente`);
+    if (!ref.has(i)) throw localizedError(RangeError, 'led.errors.ledNotRead', { map: mapIndex, led: i.toString(16) });
+    if (!tgt.has(i)) throw localizedError(RangeError, 'led.errors.ledMissing', { map: mapIndex, led: i.toString(16) });
     if (!bytesEqual(ref.get(i).raw, tgt.get(i).raw)) wanted.add(i);
   }
   if (!wanted.size) return target;
@@ -165,7 +166,7 @@ export function layerEffectModel({ reference, target, layer }) {
 
 export function applyLayerEffect(reference, target, layer, effect) {
   const cur = layerEntry(target, layer);
-  if (!cur) throw new RangeError(`couche ${layer} absente de la liste des couches`);
+  if (!cur) throw localizedError(RangeError, 'led.errors.layerMissing', { layer });
   if (cur.effect === effect) return target;
   const read = layerEntry(reference, layer);
   if (read && read.effect === effect) return resetLayerEffect(reference, target, layer);
@@ -174,9 +175,9 @@ export function applyLayerEffect(reference, target, layer, effect) {
 
 export function resetLayerEffect(reference, target, layer) {
   const read = layerEntry(reference, layer);
-  if (!read) throw new RangeError(`couche ${layer} absente de la liste lue`);
+  if (!read) throw localizedError(RangeError, 'led.errors.layerNotRead', { layer });
   const cur = layerEntry(target, layer);
-  if (!cur) throw new RangeError(`couche ${layer} absente de la liste des couches`);
+  if (!cur) throw localizedError(RangeError, 'led.errors.layerMissing', { layer });
   if (bytesEqual(read.raw, cur.raw)) return target;
   return replaceLayerListEntry(target, layer, read.raw);
 }

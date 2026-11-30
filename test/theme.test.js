@@ -10,6 +10,10 @@ import { THEME_CHOICES, THEME_SETTING_KEY, loadThemeSetting, saveThemeSetting, t
 import { DEFAULT_LED_COLOR, LED_INK_DARK, LED_INK_LIGHT, ledInkFor } from '../src/ui/led-view.js';
 import { THEME_OPTIONS, nextThemeChoice, syncThemePicker, themeIconSpec, themePickerView } from '../src/ui/theme-picker.js';
 import { FakeNode, installFakeDom } from './helpers/fake-dom.js';
+import { setLocale } from '../src/i18n/index.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 installFakeDom();
 
@@ -117,8 +121,9 @@ test('index.html : groupe radio « Thème » sur la même ligne que Lisez-moi et
   const bar = footer.slice(footer.indexOf('<div class="footer-bar">'));
   assert.match(bar, /href="README.md"/);
   assert.match(bar, /id="debug-toggle"/);
-  assert.match(bar, /<div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Thème"><\/div>/);
-  assert.equal([...bar.matchAll(/class="footer-sep" aria-hidden="true">·</g)].length, 2);
+  assert.match(bar, /<div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Theme" data-i18n-attr="aria-label:theme.picker.label"><\/div>/);
+  assert.match(bar, /<div id="locale-picker" class="locale-picker" role="radiogroup" aria-label="Language" data-i18n-attr="aria-label:locale.picker.label"><\/div>/);
+  assert.equal([...bar.matchAll(/class="footer-sep" aria-hidden="true">·</g)].length, 3);
   assert.doesNotMatch(html, /theme-select|<select[^>]*theme/);
 });
 

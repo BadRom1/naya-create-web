@@ -21,22 +21,38 @@
  * - `layerEffectProblems(value) → string[]` : vide si `value` est un effet défini (entier 0..3).
  */
 
+import { msg, t } from '../i18n/index.js';
+
+const effect = (value, name, helpKey) =>
+  Object.freeze({
+    value,
+    name,
+    get help() {
+      return t(helpKey);
+    },
+  });
+
 export const LAYER_EFFECTS = Object.freeze([
-  Object.freeze({ value: 0, name: 'Solid', help: 'couleurs fixes, celles de la carte LED de la couche' }),
-  Object.freeze({ value: 1, name: 'Breathe', help: 'la luminosité monte et descend' }),
-  Object.freeze({ value: 2, name: 'Spectrum', help: 'tout le clavier change de couleur ensemble' }),
-  Object.freeze({ value: 3, name: 'Swirl', help: 'arc-en-ciel qui défile' }),
+  effect(0, 'Solid', 'model.layerEffects.help.solid'),
+  effect(1, 'Breathe', 'model.layerEffects.help.breathe'),
+  effect(2, 'Spectrum', 'model.layerEffects.help.spectrum'),
+  effect(3, 'Swirl', 'model.layerEffects.help.swirl'),
 ]);
 
 export const LAYER_EFFECT_MAX = LAYER_EFFECTS.length - 1;
 
 export function layerEffectName(value) {
-  return LAYER_EFFECTS.find((e) => e.value === value)?.name ?? `inconnu (${value})`;
+  return String(layerEffectNameMsg(value));
+}
+
+/** Nom de l'effet, ou message différé « inconnu (n) » (paramètre d'un autre message). */
+export function layerEffectNameMsg(value) {
+  return LAYER_EFFECTS.find((e) => e.value === value)?.name ?? msg('model.layerEffects.unknown', { value: String(value) });
 }
 
 export function layerEffectProblems(value) {
   if (!Number.isInteger(value) || value < 0 || value > LAYER_EFFECT_MAX) {
-    return [`effet ${value} non défini (0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl)`];
+    return [msg('model.layerEffects.undefined', { value: String(value) })];
   }
   return [];
 }

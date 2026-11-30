@@ -11,6 +11,10 @@ import { PAGE } from '../protocol/hid.js';
 import { BEHAVIOUR } from '../protocol/records.js';
 import { MODULE_TYPE, moduleRecordName as moduleRecordNameFromTable, moduleTypeInfo } from '../model/module-settings.js';
 import { ledValueToHex } from '../model/led-colors.js';
+import { errorMessage, hasKey, msg, normalizeLocale, render, t } from '../i18n/index.js';
+
+/** Erreur traduite au moment de l'affichage (`String(x)`, `${x}`). */
+const errorLabel = (e) => ({ toString: () => errorMessage(e) });
 
 export { hex2 };
 export const hexIndex = (n) => `0x${hex2(n)}`;
@@ -24,8 +28,8 @@ const pad = (n, w = 2) => String(n).padStart(w, '0');
 /** `naya-create-backup-AAAAMMJJ-HHMMSS.json`, en heure locale. */
 export function backupFileName(date = new Date(), prefix = 'naya-create-backup') {
   const d = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
-  const t = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
-  return `${prefix}-${d}-${t}.json`;
+  const hms = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  return `${prefix}-${d}-${hms}.json`;
 }
 
 export const LOCAL_BACKUPS_KEY = 'naya-create-web:backups-before-flash';
@@ -38,7 +42,7 @@ export const LOCAL_BACKUPS_MAX = 5;
  */
 export function storeLocalBackup(storage, backup, date = new Date(), max = LOCAL_BACKUPS_MAX) {
   try {
-    if (!storage) return { ok: false, count: 0, error: 'stockage local indisponible' };
+    if (!storage) return { ok: false, count: 0, error: msg('format.storageUnavailable') };
     let list = [];
     try {
       const prev = JSON.parse(storage.getItem(LOCAL_BACKUPS_KEY) ?? '[]');
@@ -54,12 +58,12 @@ export function storeLocalBackup(storage, backup, date = new Date(), max = LOCAL
         return { ok: true, count: list.length };
       } catch (e) {
         // Quota dépassé : on retire la plus ancienne tant qu'il en reste une autre.
-        if (list.length <= 1) return { ok: false, count: 0, error: e?.message ?? String(e) };
+        if (list.length <= 1) return { ok: false, count: 0, error: errorLabel(e) };
         list = list.slice(1);
       }
     }
   } catch (e) {
-    return { ok: false, count: 0, error: e?.message ?? String(e) };
+    return { ok: false, count: 0, error: errorLabel(e) };
   }
 }
 
@@ -137,6 +141,34 @@ export function saveThemeSetting(storage, choice) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Langue de l'interface (« en » ou « fr ») ; sans réglage : langues du navigateur
+// ---------------------------------------------------------------------------
+
+export const LOCALE_SETTING_KEY = 'naya-create-web:locale';
+
+/** Langue mémorisée, ou null (aucune, inconnue, ou stockage absent ou refusant la lecture). */
+export function loadLocaleSetting(storage) {
+  try {
+    return normalizeLocale(storage?.getItem(LOCALE_SETTING_KEY) ?? null);
+  } catch {
+    return null;
+  }
+}
+
+/** Mémorise la langue. Renvoie false pour une langue inconnue, ou si le stockage est absent ou refuse l'écriture. */
+export function saveLocaleSetting(storage, locale) {
+  const l = normalizeLocale(locale);
+  if (!l || l !== locale) return false;
+  try {
+    if (!storage) return false;
+    storage.setItem(LOCALE_SETTING_KEY, l);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Valeur de l'attribut `data-theme` de <html> : « light », « dark », ou null (attribut absent : thème du système). */
 export function themeAttribute(choice) {
   return choice === 'light' || choice === 'dark' ? choice : null;
@@ -204,17 +236,14 @@ export function actionCategory(decoded) {
   }
 }
 
-export const CATEGORY_NAMES = Object.freeze({
-  key: 'touche',
-  trans: 'transparente',
-  none: 'aucune action',
-  holdtap: 'hold-tap',
-  layer: 'couche',
-  mouse: 'souris',
-  bluetooth: 'bluetooth',
-  other: 'autre',
-  unknown: 'inconnue',
-});
+const CATEGORY_KEYS = ['key', 'trans', 'none', 'holdtap', 'layer', 'mouse', 'bluetooth', 'other', 'unknown'];
+
+export const CATEGORY_NAMES = Object.freeze(
+  Object.defineProperties(
+    {},
+    Object.fromEntries(CATEGORY_KEYS.map((k) => [k, { enumerable: true, get: () => t(`format.category.${k}`) }])),
+  ),
+);
 
 /*
  * Libellés des usages HID : nom → [court, simple]. Le court sert au mode debug
@@ -225,8 +254,6 @@ export const CATEGORY_NAMES = Object.freeze({
 const USAGE_LABELS = {
   ESCAPE: ['Esc'],
   BACKSPACE: ['Bksp', '⌫'],
-  ENTER: ['Entrée'],
-  SPACE: ['Espace'],
   TAB: ['Tab'],
   MINUS: ['-'],
   EQUAL: ['='],
@@ -240,104 +267,55 @@ const USAGE_LABELS = {
   COMMA: [','],
   PERIOD: ['.'],
   SLASH: ['/'],
-  CAPS_LOCK: ['Caps', 'Verr. Maj'],
-  PRINT_SCREEN: ['ImpÉc'],
-  SCROLL_LOCK: ['ScrLk', 'Arrêt défil.'],
   PAUSE: ['Pause'],
-  INSERT: ['Ins', 'Inser'],
-  HOME: ['Début'],
-  PAGE_UP: ['PgUp', 'Page ↑'],
-  DELETE: ['Suppr'],
-  END: ['Fin'],
-  PAGE_DOWN: ['PgDn', 'Page ↓'],
   RIGHT: ['→'],
   LEFT: ['←'],
   DOWN: ['↓'],
   UP: ['↑'],
-  NUM_LOCK: ['NumLk', 'Verr. Num'],
   NON_US_BACKSLASH: ['<>'],
-  APPLICATION: ['Menu', 'Menu contextuel'],
-  POWER: [null, 'Marche/arrêt'],
-  EXECUTE: [null, 'Exécuter'],
-  HELP: [null, 'Aide'],
-  MENU: [null, 'Menu'],
-  SELECT: [null, 'Sélection'],
   STOP: [null, 'Stop'],
-  AGAIN: [null, 'Refaire'],
-  UNDO: [null, 'Annuler'],
-  CUT: [null, 'Couper'],
-  COPY: [null, 'Copier'],
-  PASTE: [null, 'Coller'],
-  FIND: [null, 'Rechercher'],
-  MUTE: [null, 'Muet'],
   VOLUME_UP: [null, 'Vol+'],
   VOLUME_DOWN: [null, 'Vol−'],
-  LOCKING_CAPS_LOCK: [null, 'Verr. Maj (à bascule)'],
-  LOCKING_NUM_LOCK: [null, 'Verr. Num (à bascule)'],
-  LOCKING_SCROLL_LOCK: [null, 'Arrêt défil. (à bascule)'],
-  ALTERNATE_ERASE: [null, 'Effacement'],
-  SYSREQ: [null, 'Syst'],
-  CANCEL: [null, 'Abandon'],
-  CLEAR: [null, 'Effacer'],
-  PRIOR: [null, 'Précédent'],
-  RETURN: [null, 'Retour'],
-  SEPARATOR: [null, 'Séparateur'],
-  OUT: [null, 'Sortie'],
-  OPER: [null, 'Opération'],
-  CLEAR_AGAIN: [null, 'Effacer encore'],
-  CRSEL: [null, 'Sélection curseur'],
-  EXSEL: [null, 'Sélection étendue'],
-  THOUSANDS_SEPARATOR: [null, 'Séparateur de milliers'],
-  DECIMAL_SEPARATOR: [null, 'Séparateur décimal'],
-  CURRENCY_UNIT: [null, 'Monnaie'],
-  CURRENCY_SUBUNIT: [null, 'Centimes'],
   LCTRL: ['LCtrl', 'Ctrl'],
-  LSHIFT: ['LShift', 'Maj'],
   LALT: ['LAlt', 'Alt'],
   LGUI: ['LGui', 'Win'],
-  RCTRL: ['RCtrl', 'Ctrl d.'],
-  RSHIFT: ['RShift', 'Maj d.'],
   RALT: ['RAlt', 'AltGr'],
-  RGUI: ['RGui', 'Win d.'],
-  C_POWER: ['Power', 'Marche/arrêt'],
-  C_BRIGHTNESS_UP: ['Lum+'],
-  C_BRIGHTNESS_DOWN: ['Lum−'],
-  C_FAST_FORWARD: [null, 'Avance rapide'],
-  C_REWIND: [null, 'Retour rapide'],
-  C_NEXT: ['Suiv.'],
-  C_PREV: ['Préc.'],
   C_STOP: ['Stop'],
-  C_PLAY_PAUSE: ['Lecture'],
-  C_MUTE: ['Muet'],
   C_VOL_UP: ['Vol+'],
   C_VOL_DOWN: ['Vol−'],
 };
+// Les autres libellés dépendent de la langue : i18n keys.short.* et keys.plain.*.
+
 
 /** Modificateurs d'une combinaison : [court, simple] (« d. » : touche de droite). */
 const MOD_LABELS = {
   LCTRL: ['Ctrl', 'Ctrl'],
-  LSHIFT: ['Maj', 'Maj'],
   LALT: ['Alt', 'Alt'],
   LGUI: ['Gui', 'Win'],
-  RCTRL: ['RCtrl', 'Ctrl d.'],
-  RSHIFT: ['RMaj', 'Maj d.'],
   RALT: ['AltGr', 'AltGr'],
-  RGUI: ['RGui', 'Win d.'],
 };
+const MOD_KEYS = ['keys.mod.short', 'keys.mod.plain'];
 
 /** Touches du pavé numérique (« KP_… ») dans le mode normal : « Pavé * ». */
 const KEYPAD = {
-  ASTERISK: '*', PLUS: '+', MINUS: '−', SLASH: '/', DOT: '.', ENTER: 'Entrée', EQUAL: '=', COMMA: ',', EQUAL_AS400: '=',
+  ASTERISK: '*', PLUS: '+', MINUS: '−', SLASH: '/', DOT: '.', EQUAL: '=', COMMA: ',', EQUAL_AS400: '=',
   LEFT_PAREN: '(', RIGHT_PAREN: ')', LEFT_BRACE: '{', RIGHT_BRACE: '}', TAB: 'Tab', BACKSPACE: '⌫', XOR: 'XOR', CARET: '^',
   PERCENT: '%', LESS: '<', GREATER: '>', AMPERSAND: '&', DOUBLE_AMPERSAND: '&&', PIPE: '|', DOUBLE_PIPE: '||', COLON: ':',
-  HASH: '#', SPACE: 'Espace', AT: '@', EXCLAMATION: '!', MEM_STORE: 'M mémoriser', MEM_RECALL: 'M rappel', MEM_CLEAR: 'M effacer',
-  MEM_ADD: 'M+', MEM_SUBTRACT: 'M−', MEM_MULTIPLY: 'M×', MEM_DIVIDE: 'M÷', PLUS_MINUS: '±', CLEAR: 'Effacer',
-  CLEAR_ENTRY: 'Effacer l’entrée', BINARY: 'Binaire', OCTAL: 'Octal', DECIMAL: 'Décimal', HEXADECIMAL: 'Hexadécimal',
+  HASH: '#', AT: '@', EXCLAMATION: '!', MEM_ADD: 'M+', MEM_SUBTRACT: 'M−', MEM_MULTIPLY: 'M×', MEM_DIVIDE: 'M÷', PLUS_MINUS: '±',
 };
+
+// Libellé traduit s'il existe (anglais complet : il sert de référence), sinon null.
+const tOrNull = (key) => (hasKey(key, 'en') ? t(key) : null);
+
+function keypadName(k) {
+  return KEYPAD[k] ?? tOrNull(`keys.keypad.${k}`) ?? k;
+}
 
 /** Nom court d'un usage HID (« ESCAPE » → « Esc », « KP_1 » → « KP_1 »). */
 export function shortUsageName(name) {
-  return USAGE_LABELS[name]?.[0] ?? name;
+  const entry = USAGE_LABELS[name];
+  if (entry) return entry[0] ?? name;
+  return tOrNull(`keys.short.${name}`) ?? name;
 }
 
 /** Nom simple d'un usage HID, pour le mode normal (« KP_7 » → « Pavé 7 », « RSHIFT » → « Maj d. »). */
@@ -345,17 +323,19 @@ export function plainUsageName(name) {
   const entry = USAGE_LABELS[name];
   if (entry) return entry[1] ?? entry[0];
   const n = String(name ?? '');
-  if (n.startsWith('page 0x')) return 'Touche inconnue';
-  if (n.startsWith('KP_')) return `Pavé ${KEYPAD[n.slice(3)] ?? n.slice(3)}`;
+  const plain = /^[A-Z][A-Z0-9_]*$/.test(n) ? tOrNull(`keys.plain.${n}`) : null;
+  if (plain) return plain;
+  if (n.startsWith('page 0x')) return t('keys.unknown');
+  if (n.startsWith('KP_')) return t('keys.keypad.label', { key: keypadName(n.slice(3)) });
   let m = /^INTERNATIONAL(\d)$/.exec(n);
-  if (m) return `Touche internationale ${m[1]}`;
+  if (m) return t('keys.international', { n: m[1] });
   m = /^LANG(\d)$/.exec(n);
-  if (m) return `Langue ${m[1]}`;
+  if (m) return t('keys.lang', { n: m[1] });
   return n;
 }
 
 function keyLabelWith(params, column) {
-  const mods = (params.modifiers ?? []).map((m) => MOD_LABELS[m]?.[column] ?? m);
+  const mods = (params.modifiers ?? []).map((m) => MOD_LABELS[m]?.[column] ?? tOrNull(`${MOD_KEYS[column]}.${m}`) ?? m);
   return [...mods, column ? plainUsageName(params.name) : shortUsageName(params.name)].join('+');
 }
 
@@ -378,34 +358,34 @@ export function shortActionLabel(decoded) {
   const p = decoded?.params ?? {};
   switch (cat) {
     case 'key':
-      return { main: shortKeyLabel(p), sub: p.page === PAGE.CONSUMER ? 'média' : '' };
+      return { main: shortKeyLabel(p), sub: p.page === PAGE.CONSUMER ? t('format.short.media') : '' };
     case 'trans':
       return { main: '▽', sub: 'trans' };
     case 'none':
-      return { main: '—', sub: 'aucune' };
+      return { main: '—', sub: t('format.short.none') };
     case 'holdtap': {
       const tap = p.tap && actionCategory(p.tap) === 'key' ? shortKeyLabel(p.tap.params) : (p.tap?.label ?? '?');
       const hold = p.hold ? p.hold.label : '?';
-      return { main: tap, sub: `maint. ${hold}` };
+      return { main: tap, sub: t('format.short.hold', { hold }) };
     }
     case 'layer':
-      return { main: decoded.label, sub: 'couche' };
+      return { main: decoded.label, sub: t('format.short.layer') };
     case 'mouse': {
-      if (p.subtype === 3) return { main: p.buttons?.join('+') || '—', sub: 'clic souris' };
-      const names = { 0: 'X', 1: 'Y', 4: 'Molette ↕', 6: 'Molette ↔' };
+      if (p.subtype === 3) return { main: p.buttons?.join('+') || '—', sub: t('format.short.mouseClick') };
+      const names = { 0: 'X', 1: 'Y', 4: t('format.short.wheelV'), 6: t('format.short.wheelH') };
       const v = `${p.value > 0 ? '+' : ''}${p.value}`;
-      return { main: `${names[p.subtype] ?? `type ${p.subtype}`} ${v}`, sub: 'souris' };
+      return { main: `${names[p.subtype] ?? t('format.short.mouseType', { subtype: p.subtype })} ${v}`, sub: t('format.short.mouse') };
     }
     case 'bluetooth':
       if (p.name?.startsWith('BT_DEVICE_')) return { main: `BT ${p.name.slice(10)}`, sub: 'bluetooth' };
-      if (p.name === 'BT_CLEAR') return { main: 'BT effacer', sub: 'bluetooth' };
+      if (p.name === 'BT_CLEAR') return { main: t('format.short.btClear'), sub: 'bluetooth' };
       return { main: 'BT ?', sub: 'bluetooth' };
     case 'unknown':
-      return { main: '?', sub: 'inconnu' };
+      return { main: '?', sub: t('format.short.unknown') };
     default:
       if (decoded.type === BEHAVIOUR.RGB_UG) return { main: (p.name ?? 'LED').replace(/^LED_/, ''), sub: p.detail ?? 'LED' };
-      if (decoded.type === BEHAVIOUR.OUTPUTS) return { main: p.name === 'BT_OUT' ? 'Sortie BT' : p.name === 'USB_DEVICE' ? 'Sortie USB' : 'Sortie ?', sub: 'sortie' };
-      if (decoded.type === BEHAVIOUR.NAYA) return { main: p.name === 'MODULE_FORCE_CHARGING' ? 'Charge mod.' : 'Naya ?', sub: 'naya' };
+      if (decoded.type === BEHAVIOUR.OUTPUTS) return { main: t(p.name === 'BT_OUT' ? 'format.short.outputBt' : p.name === 'USB_DEVICE' ? 'format.short.outputUsb' : 'format.short.outputUnknown'), sub: t('format.short.output') };
+      if (decoded.type === BEHAVIOUR.NAYA) return { main: p.name === 'MODULE_FORCE_CHARGING' ? t('format.short.moduleCharge') : 'Naya ?', sub: 'naya' };
       return { main: decoded.label, sub: '' };
   }
 }
@@ -477,7 +457,7 @@ export function ledGroups(records) {
 
 /** Type d'une config d'après le 3e octet de l'entrée de liste (confirmé par la capture des réglages). */
 export function moduleTypeName(typeByte) {
-  if (typeByte === MODULE_TYPE.EMPTY) return 'vide';
+  if (typeByte === MODULE_TYPE.EMPTY) return t('format.module.empty');
   return moduleTypeInfo(typeByte)?.name.toUpperCase() ?? `type 0x${hex2(typeByte)}`;
 }
 
@@ -488,18 +468,19 @@ const MODULE_SLOT_NAMES = {
   0x4d: 'track (2)',
   0x4e: 'tune (1)',
   0x4f: 'tune (2)',
-  0x50: 'inutilisé',
-  0x51: 'inutilisé',
+  0x50: null,
+  0x51: null,
 };
 
 export function moduleSlotName(index) {
+  if (MODULE_SLOT_NAMES[index] === null) return t('format.module.unused');
   return MODULE_SLOT_NAMES[index] ?? '?';
 }
 
 /** Valeur d'un emplacement de module : config 1-3, aucun (0) ou non assigné (0x78). */
 export function moduleSlotValue(value) {
-  if (value === 0) return 'aucun module';
-  if (value === 0x78) return 'non assigné (hérite ? hypothèse)';
+  if (value === 0) return t('format.module.noModule');
+  if (value === 0x78) return t('format.module.unassigned');
   return `config ${value}`;
 }
 
@@ -534,15 +515,15 @@ export function formatMs(ms) {
 export function formatListName(bytes) {
   const h = Array.from(bytes, hex2).join('');
   if (bytes.length === 16) return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-  return bytes.length ? Array.from(bytes, hex2).join(' ') : '(vide)';
+  return bytes.length ? Array.from(bytes, hex2).join(' ') : t('format.listEmpty');
 }
 
 /** Une ligne de journal : « 12:34:56.789  H>K  aa 00 … » ou « … [warn] message ». */
 export function formatLogEntry(entry) {
   const d = new Date(entry.time ?? 0);
-  const t = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
-  if (entry.kind === 'frame') return `${t}  ${entry.dir}  ${entry.hex}`;
-  return `${t}  [${entry.level ?? 'info'}] ${entry.message}`;
+  const stamp = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+  if (entry.kind === 'frame') return `${stamp}  ${entry.dir}  ${entry.hex}`;
+  return `${stamp}  [${entry.level ?? 'info'}] ${render(entry.message)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -550,31 +531,23 @@ export function formatLogEntry(entry) {
 // ---------------------------------------------------------------------------
 
 /** Actions LED (TYPE RGB) du mode normal. */
-const PLAIN_LED = {
-  LED_EFFECT_ON_OFF: 'LED marche/arrêt',
-  LED_BRIGHTNESS_UP: 'LED plus fortes',
-  LED_BRIGHTNESS_DOWN: 'LED moins fortes',
-  LED_SPEED_UP: 'Effet plus rapide',
-  LED_SPEED_DOWN: 'Effet plus lent',
-  LED_EFFECT: 'Effet suivant',
-  LED_EFFECT_SELECT: 'Effet',
-  LED_COLOR: 'Couleur',
-};
-const PLAIN_LED_DETAIL = { SOLID: 'Solid', BREATHE: 'Breathe', SWIRL: 'Swirl', SPEC: 'Spectrum', WHITE: 'blanc', RED: 'rouge', GREEN: 'vert', BLUE: 'bleu' };
+const PLAIN_LED = new Set([
+  'LED_EFFECT_ON_OFF',
+  'LED_BRIGHTNESS_UP',
+  'LED_BRIGHTNESS_DOWN',
+  'LED_SPEED_UP',
+  'LED_SPEED_DOWN',
+  'LED_EFFECT',
+  'LED_EFFECT_SELECT',
+  'LED_COLOR',
+]);
+const PLAIN_LED_DETAIL = { SOLID: 'Solid', BREATHE: 'Breathe', SWIRL: 'Swirl', SPEC: 'Spectrum' };
+const PLAIN_LED_COLORS = new Set(['WHITE', 'RED', 'GREEN', 'BLUE']);
 
-/** Souris, hors boutons : sous-type → [libellé court, phrase]. */
-const PLAIN_MOUSE_MOVES = {
-  0: ['Souris ↔', 'déplacement horizontal'],
-  1: ['Souris ↕', 'déplacement vertical'],
-  2: ['Souris', 'position fixe'],
-  4: ['Molette ↕', 'molette verticale'],
-  5: ['Défilement', 'défilement fixe'],
-  6: ['Molette ↔', 'molette horizontale'],
-  7: ['Défilement', 'défilement fixe'],
-  8: ['Zoom', 'zoom'],
-};
+/** Souris, hors boutons : sous-types connus (libellé court et phrase traduits). */
+const PLAIN_MOUSE_MOVES = new Set([0, 1, 2, 4, 5, 6, 7, 8]);
 
-const PLAIN_MOUSE_BUTTONS = { M1: 'Clic gauche', M2: 'Clic droit', M3: 'Clic milieu', M4: 'Bouton 4', M5: 'Bouton 5' };
+const PLAIN_MOUSE_BUTTONS = new Set(['M1', 'M2', 'M3', 'M4', 'M5']);
 
 /**
  * Libellé lisible d'une action décodée, pour le mode normal :
@@ -589,57 +562,67 @@ export function plainActionLabel(decoded) {
   switch (cat) {
     case 'key': {
       const main = plainKeyLabel(p);
-      return { main, hold: null, full: p.page === PAGE.CONSUMER ? `${main} (média)` : main };
+      return { main, hold: null, full: p.page === PAGE.CONSUMER ? t('format.plain.media', { main }) : main };
     }
     case 'trans':
-      return { main: '', hold: null, full: 'Transparente : reprend la touche de la couche en dessous' };
+      return { main: '', hold: null, full: t('format.plain.trans') };
     case 'none':
-      return { main: '', hold: null, full: 'Aucune action' };
+      return { main: '', hold: null, full: t('format.plain.none') };
     case 'holdtap': {
       const tap = p.tap ? plainActionLabel(p.tap) : null;
       const hold = p.hold ? plainActionLabel(p.hold) : null;
       const tapMain = tap?.main || tap?.full || '?';
       const holdMain = hold?.main || hold?.full || '?';
-      return { main: tapMain, hold: holdMain, full: `Appui court : ${tap?.full ?? '?'} · appui long : ${hold?.full ?? '?'}` };
+      return { main: tapMain, hold: holdMain, full: t('format.plain.holdTap', { tap: tap?.full ?? '?', hold: hold?.full ?? '?' }) };
     }
     case 'layer': {
-      const n = p.layer;
-      if (decoded.type === BEHAVIOUR.MO) return { main: `Couche ${n}`, hold: null, full: `Couche ${n} tant que la touche est maintenue` };
-      if (decoded.type === BEHAVIOUR.STICKY_LAYER) return { main: `Couche ${n} ×1`, hold: null, full: `Couche ${n} pour la touche suivante` };
-      if (decoded.type === BEHAVIOUR.TO_LAYER) return { main: `→ Couche ${n}`, hold: null, full: `Passe à la couche ${n}` };
-      return { main: `⇄ Couche ${n}`, hold: null, full: `Active ou désactive la couche ${n}` };
+      const layer = p.layer;
+      const L = (k) => t(`format.plain.layer.${k}`, { layer });
+      if (decoded.type === BEHAVIOUR.MO) return { main: L('mo'), hold: null, full: L('moFull') };
+      if (decoded.type === BEHAVIOUR.STICKY_LAYER) return { main: L('sticky'), hold: null, full: L('stickyFull') };
+      if (decoded.type === BEHAVIOUR.TO_LAYER) return { main: L('to'), hold: null, full: L('toFull') };
+      return { main: L('toggle'), hold: null, full: L('toggleFull') };
     }
     case 'mouse': {
       if (p.subtype === 3) {
-        const main = (p.buttons ?? []).map((b) => PLAIN_MOUSE_BUTTONS[b] ?? b).join('+') || 'Souris';
-        return { main, hold: null, full: `Souris : ${main.toLowerCase()}` };
+        const main =
+          (p.buttons ?? []).map((b) => (PLAIN_MOUSE_BUTTONS.has(b) ? t(`format.plain.mouse.button.${b}`) : b)).join('+') ||
+          t('format.plain.mouse.name');
+        return { main, hold: null, full: t('format.plain.mouse.buttons', { buttons: main.toLowerCase() }) };
       }
-      const [short, phrase] = PLAIN_MOUSE_MOVES[p.subtype] ?? ['Souris', 'action souris'];
+      const known = PLAIN_MOUSE_MOVES.has(p.subtype);
+      const short = known ? t(`format.plain.mouse.short.${p.subtype}`) : t('format.plain.mouse.name');
+      const phrase = known ? t(`format.plain.mouse.phrase.${p.subtype}`) : t('format.plain.mouse.otherPhrase');
       const v = `${p.value > 0 ? '+' : ''}${p.value}`;
-      return { main: `${short} ${v}`, hold: null, full: `Souris : ${phrase} ${v}` };
+      return { main: `${short} ${v}`, hold: null, full: t('format.plain.mouse.move', { phrase, value: v }) };
     }
     case 'bluetooth':
-      if (p.name?.startsWith('BT_DEVICE_')) return { main: `Bluetooth ${p.name.slice(10)}`, hold: null, full: `Bluetooth : appareil ${p.name.slice(10)}` };
-      if (p.name === 'BT_CLEAR') return { main: 'Oublier Bluetooth', hold: null, full: 'Bluetooth : oublier l’appareil' };
+      if (p.name?.startsWith('BT_DEVICE_')) return { main: `Bluetooth ${p.name.slice(10)}`, hold: null, full: t('format.plain.bluetooth.deviceFull', { n: p.name.slice(10) }) };
+      if (p.name === 'BT_CLEAR') return { main: t('format.plain.bluetooth.clear'), hold: null, full: t('format.plain.bluetooth.clearFull') };
       return { main: 'Bluetooth', hold: null, full: 'Bluetooth' };
     case 'unknown':
-      return { main: '?', hold: null, full: 'Action inconnue' };
+      return { main: '?', hold: null, full: t('format.plain.unknown') };
     default: {
-      if (decoded.type === BEHAVIOUR.RGB_UG && PLAIN_LED[p.name]) {
-        const detail = p.detail ? PLAIN_LED_DETAIL[p.detail] ?? null : null;
-        const main = detail ? `${PLAIN_LED[p.name]} ${detail}` : PLAIN_LED[p.name];
-        return { main, hold: null, full: main.startsWith('LED') ? main : `LED : ${main}` };
+      if (decoded.type === BEHAVIOUR.RGB_UG && PLAIN_LED.has(p.name)) {
+        const action = t(`format.plain.led.${p.name}`);
+        const detail = !p.detail
+          ? null
+          : PLAIN_LED_COLORS.has(p.detail)
+            ? t(`format.plain.led.detail.${p.detail}`)
+            : (PLAIN_LED_DETAIL[p.detail] ?? null);
+        const main = detail ? `${action} ${detail}` : action;
+        return { main, hold: null, full: main.startsWith('LED') ? main : t('format.plain.led.full', { action: main }) };
       }
       if (decoded.type === BEHAVIOUR.OUTPUTS) {
-        if (p.name === 'BT_OUT') return { main: 'Vers Bluetooth', hold: null, full: 'Envoyer les touches en Bluetooth' };
-        if (p.name === 'USB_DEVICE') return { main: 'Vers USB', hold: null, full: 'Envoyer les touches par le câble USB' };
-        return { main: '?', hold: null, full: 'Sortie non reconnue' };
+        if (p.name === 'BT_OUT') return { main: t('format.plain.output.bt'), hold: null, full: t('format.plain.output.btFull') };
+        if (p.name === 'USB_DEVICE') return { main: t('format.plain.output.usb'), hold: null, full: t('format.plain.output.usbFull') };
+        return { main: '?', hold: null, full: t('format.plain.output.unknownFull') };
       }
       if (decoded.type === BEHAVIOUR.NAYA && p.name === 'MODULE_FORCE_CHARGING') {
-        return { main: 'Charger modules', hold: null, full: 'Recharge forcée des modules' };
+        return { main: t('format.plain.moduleCharge'), hold: null, full: t('format.plain.moduleChargeFull') };
       }
-      if (decoded.behaviour === 'empty') return { main: '', hold: null, full: 'Emplacement vide' };
-      return { main: '?', hold: null, full: 'Action spéciale non reconnue' };
+      if (decoded.behaviour === 'empty') return { main: '', hold: null, full: t('format.plain.empty') };
+      return { main: '?', hold: null, full: t('format.plain.special') };
     }
   }
 }
@@ -651,10 +634,11 @@ export function plainActionLabel(decoded) {
  * l'écriture est bloquée ; sinon « prêt ».
  */
 export function deviceHealth({ session, disconnected = false }) {
-  if (disconnected) return { tone: 'bad', label: 'problème', reasons: ['clavier déconnecté'] };
-  if (!session?.profile) return { tone: 'bad', label: 'problème', reasons: ['profil non lu'] };
-  if (session.readProblems.length) return { tone: 'bad', label: 'problème', reasons: [...session.readProblems] };
+  const problem = () => t('format.health.problem');
+  if (disconnected) return { tone: 'bad', label: problem(), reasons: [t('format.health.disconnected')] };
+  if (!session?.profile) return { tone: 'bad', label: problem(), reasons: [t('format.health.notRead')] };
+  if (session.readProblems.length) return { tone: 'bad', label: problem(), reasons: session.readProblems.map((m) => render(m)) };
   const blockers = session.writeBlockers();
-  if (blockers.length) return { tone: 'warn', label: 'lecture seule', reasons: blockers };
-  return { tone: 'ok', label: 'prêt', reasons: [] };
+  if (blockers.length) return { tone: 'warn', label: t('format.health.readOnly'), reasons: blockers.map((m) => render(m)) };
+  return { tone: 'ok', label: t('format.health.ready'), reasons: [] };
 }

@@ -42,6 +42,7 @@ import { parseLayerStream, parseLedStream, parseList, parseModuleConfigStream, s
 import { Profile } from '../model/profile.js';
 import { CONFIG_RECORD_COUNT } from '../model/module-settings.js';
 import { layerEffectProblems } from '../model/layer-effects.js';
+import { localizedError } from '../i18n/index.js';
 
 const R = CMD.REMAP;
 const S = CMD.SYSTEM;
@@ -75,7 +76,7 @@ function upsert(records, incoming) {
 
 export class FakeKeyboard {
   constructor({ profile, fw = '0.3.41.0', activityTimeouts = null, battery = [0x10, 0x06], seed = 1, maxChunk = 24, delayMs = 0 } = {}) {
-    if (!(profile instanceof Profile)) throw new TypeError('FakeKeyboard : profil attendu');
+    if (!(profile instanceof Profile)) throw localizedError(TypeError, 'errors.fakeKeyboard.profileExpected');
     this.state = profile.clone();
     this.fwBytes = Uint8Array.from(fw.split('.').map(Number));
     this.timeouts = (activityTimeouts ?? profile.activityTimeouts ?? DEFAULT_TIMEOUTS).slice();
@@ -102,7 +103,7 @@ export class FakeKeyboard {
   }
 
   async write(bytes) {
-    if (this.closed) throw new Error('faux clavier fermé');
+    if (this.closed) throw localizedError(Error, 'errors.fakeKeyboard.closed');
     this._parser.push(bytes);
   }
 
@@ -193,7 +194,7 @@ export class FakeKeyboard {
           case 'wrong-src':
             return this._reply(f, { src: ADDR.RIGHT, data: [index] });
           default:
-            throw new Error(`faute inconnue : ${fault.kind}`);
+            throw localizedError(Error, 'errors.fakeKeyboard.unknownFault', { kind: String(fault.kind) });
         }
       }
     }
@@ -287,7 +288,7 @@ export class FakeKeyboard {
   _writeLayerList(f, reply) {
     let incoming;
     try {
-      if (f.data[0] !== 0) throw new Error('octet 00 attendu');
+      if (f.data[0] !== 0) throw localizedError(Error, 'errors.fakeKeyboard.zeroExpected');
       incoming = parseList(f.data.subarray(1));
     } catch {
       return reply({ status: STATUS.INVALID_FORMAT, data: [0] });

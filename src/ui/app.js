@@ -45,6 +45,9 @@ import {
   nextFlashOptions,
   loadDebugSetting,
   loadThemeSetting,
+  loadLocaleSetting,
+  LOCALE_SETTING_KEY,
+  saveLocaleSetting,
   moduleSlotName,
   moduleSlotValue,
   plainActionLabel,
@@ -90,11 +93,23 @@ import { moduleTypeInfo } from '../model/module-settings.js';
 import { allLedIndices, applyLayerEffect, applyLedColor, applyLedColorToAllMaps, resetLayerEffect, resetLeds } from './led-editor-model.js';
 import { DEFAULT_LED_COLOR, ledScreenView } from './led-view.js';
 import { nextThemeChoice, syncThemePicker, themePickerView } from './theme-picker.js';
+import { localePickerView, nextLocaleChoice, syncLocalePicker } from './locale-picker.js';
+import { applyStaticTranslations } from './i18n-dom.js';
+import { errorMessage, getLocale, localizedError, msg, onLocaleChange, resolveLocale, setLocale, t } from '../i18n/index.js';
 
 const LOG_MAX_LINES = 5000;
 
 /** Texte réservé au mode debug, dans une ligne d'état ou un message. */
 const dbg = (text) => h('span', { class: 'debug-only' }, text);
+
+/** Texte réservé au mode normal (version courte d'un texte technique). */
+const plainOnly = (text) => h('span', { class: 'normal-only' }, text);
+
+/** Texte recalculé à chaque affichage (paramètre de message, erreur montrée par une vue). */
+const lazy = (fn) => ({ toString: fn });
+
+/** Erreur montrée par une vue : retraduite à chaque rendu. */
+const errorLabel = (e) => lazy(() => errorText(e));
 
 /** Vues de premier niveau, une par onglet du rail (`#tab-<vue>` → `#view-<vue>`). */
 const VIEWS = ['keymap', 'modules', 'led', 'backup'];
@@ -137,7 +152,8 @@ const state = {
   debug: loadDebugSetting(safeLocalStorage()), // mode debug : tout le détail technique (sinon, seulement ce qui sert à modifier le clavier)
 };
 
-const logLines = [];
+// Entrées brutes du journal : mises en forme à l'affichage (dans la langue courante).
+const logEntries = [];
 let logRenderPending = false;
 
 // ---------------------------------------------------------------------------
@@ -169,7 +185,7 @@ function planInfo() {
     const plan = diffToWritePlan(ref, state.target);
     return { plan, frames: planToFrames(plan, writeContext(ref)).map((f) => toHex(f)), errors: [] };
   } catch (e) {
-    return { plan: [], frames: [], errors: e instanceof PlanError ? e.errors : [e.message] };
+    return { plan: [], frames: [], errors: e instanceof PlanError ? e.errors : [errorLabel(e)] };
   }
 }
 
@@ -185,40 +201,78 @@ const actionsLocked = () => state.busy || state.disconnected;
 // Messages et journal
 // ---------------------------------------------------------------------------
 
-/** Ligne d'état : texte, ou morceaux (dont `dbg(...)`, visibles en mode debug seulement). */
-function setStatus(...parts) {
-  replace($('#status'), ...parts);
+let statusView = () => t('app.status.noKeyboard');
+
+/**
+ * Ligne d'état : fonction qui renvoie un texte ou des morceaux (dont
+ * `dbg(...)`, visibles en mode debug seulement) ; elle est rappelée au
+ * changement de langue. Un texte simple est aussi accepté.
+ */
+function setStatus(view) {
+  statusView = typeof view === 'function' ? view : () => view;
+  renderStatus();
+}
+
+function renderStatus() {
+  replace($('#status'), statusView());
 }
 
 function errorText(e) {
   if (!e) return '';
-  if (e instanceof PlanError) return `Plan refusé :\n- ${e.errors.join('\n- ')}`;
-  return e.message ?? String(e);
+  if (e instanceof PlanError) return t('app.errors.planRefused', { list: e.errors.map(String).join('\n- ') });
+  return errorMessage(e);
 }
+
+// Erreur affichée : gardée telle quelle pour être retraduite au changement de langue.
+let currentError = null;
 
 function setError(e) {
-  const el = $('#error');
-  el.textContent = errorText(e);
-  el.hidden = !e;
+  currentError = e ?? null;
+  renderError();
 }
+
+function renderError() {
+  const el = $('#error');
+  el.textContent = errorText(currentError);
+  el.hidden = !currentError;
+}
+
+/** Textes d'état gardés sous forme de fonction (sélecteur → fonction), réécrits au changement de langue. */
+const liveTexts = new Map();
+
+function setLiveText(selector, view) {
+  if (view) liveTexts.set(selector, view);
+  else liveTexts.delete(selector);
+  $(selector).textContent = view ? view() : '';
+}
+
+function renderLiveTexts() {
+  for (const [selector, view] of liveTexts) $(selector).textContent = view();
+}
+
+const logText = () => logEntries.map(formatLogEntry).join('\n');
 
 function pushLog(entry) {
-  logLines.push(formatLogEntry(entry));
-  if (logLines.length > LOG_MAX_LINES) logLines.splice(0, logLines.length - LOG_MAX_LINES);
-  if (!logRenderPending) {
-    logRenderPending = true;
-    requestAnimationFrame(() => {
-      logRenderPending = false;
-      const pre = $('#log');
-      const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
-      pre.textContent = logLines.join('\n');
-      if (atBottom) pre.scrollTop = pre.scrollHeight;
-    });
-  }
+  logEntries.push(entry);
+  if (logEntries.length > LOG_MAX_LINES) logEntries.splice(0, logEntries.length - LOG_MAX_LINES);
+  scheduleLogRender();
 }
 
+function scheduleLogRender() {
+  if (logRenderPending) return;
+  logRenderPending = true;
+  requestAnimationFrame(() => {
+    logRenderPending = false;
+    const pre = $('#log');
+    const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+    pre.textContent = logText();
+    if (atBottom) pre.scrollTop = pre.scrollHeight;
+  });
+}
+
+/** Événement de l'interface : `message` est un `msg(...)` (ou un texte recalculé), traduit à l'affichage. */
 function logEvent(level, message) {
-  pushLog({ kind: 'event', level, message: `[interface] ${message}`, time: Date.now() });
+  pushLog({ kind: 'event', level, message: msg('app.log.interface', { message }), time: Date.now() });
 }
 
 // ---------------------------------------------------------------------------
@@ -236,7 +290,7 @@ async function run(label, fn) {
     return await fn();
   } catch (e) {
     setError(e);
-    logEvent('error', errorText(e));
+    logEvent('error', errorLabel(e));
     return undefined;
   } finally {
     state.busy = false;
@@ -252,9 +306,9 @@ function startSession(transport, usbInfo, mode) {
 }
 
 async function detectAndRead() {
-  setStatus('Détection du clavier…');
+  setStatus(() => t('app.status.detecting'));
   const { fw } = await state.session.detect();
-  setStatus(dbg(`Firmware ${fw}. `), 'Lecture du profil (lecture seule)…');
+  setStatus(() => [dbg(t('app.status.firmware', { fw })), t('app.status.readingProfile')]);
   renderAll();
   await state.session.readProfile();
   state.target = state.session.profile.clone();
@@ -269,7 +323,8 @@ async function detectAndRead() {
   state.selectedKey = null;
   state.report = null;
   state.simulation = null;
-  setStatus('Profil lu', dbg(` : firmware ${fw}`), `, ${state.target.layers.length} couches.`);
+  const count = state.target.layers.length;
+  setStatus(() => [plainOnly(t('app.status.profileRead', { count })), dbg(t('app.status.profileReadDebug', { fw, count }))]);
 }
 
 async function teardown() {
@@ -278,7 +333,7 @@ async function teardown() {
   try {
     if (session) await session.close();
   } catch (e) {
-    logEvent('warn', `fermeture : ${e.message}`);
+    logEvent('warn', msg('app.log.closeFailed', { reason: errorLabel(e) }));
   }
   if (transport && !transport.closed) {
     try {
@@ -309,31 +364,31 @@ async function onConnect() {
   if (state.session || state.busy || !isWebSerialAvailable()) return;
   // `run` pose l'état « occupé » avant la fenêtre de choix du port : un clic
   // sur « Mode démo » pendant ce temps est ignoré et ne peut pas écraser la session.
-  await run('Choix du port…', async () => {
+  await run(() => t('app.status.choosingPort'), async () => {
     let port;
     try {
       // Fenêtre de choix du navigateur, filtrée sur le Left (37D1:0064).
       port = await requestLeftPort();
     } catch (e) {
       if (e?.name === 'NotFoundError') {
-        setStatus('Aucun port choisi.');
+        setStatus(() => t('app.status.noPortChosen'));
         return;
       }
       throw e;
     }
-    setStatus('Ouverture du port…');
+    setStatus(() => t('app.status.openingPort'));
     const info = port.getInfo();
     if (info.usbVendorId !== NAYA_VENDOR_ID || info.usbProductId !== NAYA_LEFT_PRODUCT_ID) {
-      throw new Error('Ce port n’est pas la moitié Left d’un Naya Create (USB 37D1:0064 attendu).');
+      throw localizedError(Error, 'app.errors.notLeftPort');
     }
     let transport;
     try {
       transport = await WebSerialTransport.open(port, {
         onDisconnect: onPortDisconnect,
-        onError: (e) => logEvent('error', `lecture série : ${e.message}`),
+        onError: (e) => logEvent('error', msg('app.log.serialRead', { reason: errorLabel(e) })),
       });
     } catch (e) {
-      throw new Error(`Impossible d’ouvrir le port : ${e.message}. Fermez NayaFlow (port exclusif) et vérifiez les droits d’accès (Linux : groupe dialout).`);
+      throw localizedError(Error, 'app.errors.openPort', { reason: errorLabel(e) });
     }
     startSession(transport, transport.usbInfo, 'device');
     try {
@@ -350,13 +405,13 @@ async function onConnect() {
 
 async function onDemo() {
   if (state.session || state.busy) return;
-  await run('Chargement du profil de démonstration…', async () => {
+  await run(() => t('app.status.loadingDemo'), async () => {
     const resp = await fetch(new URL('../../demo/demo-profile.json', import.meta.url));
-    if (!resp.ok) throw new Error(`Profil de démonstration introuvable (HTTP ${resp.status}).`);
+    if (!resp.ok) throw localizedError(Error, 'app.errors.demoMissing', { status: resp.status });
     const profile = fromBackup(await resp.text());
     const fake = new FakeKeyboard({ profile, fw: profile.fw, delayMs: 1, seed: Date.now() & 0xffff });
     startSession(fake, { usbVendorId: NAYA_VENDOR_ID, usbProductId: NAYA_LEFT_PRODUCT_ID }, 'demo');
-    logEvent('info', 'mode démo : faux clavier en mémoire, aucun port série');
+    logEvent('info', msg('app.log.demo'));
     await detectAndRead();
   });
 }
@@ -364,8 +419,8 @@ async function onDemo() {
 function onPortDisconnect() {
   exitFindMode();
   state.disconnected = true;
-  setError(new Error('Le clavier a été déconnecté. Toutes les actions sont verrouillées ; cliquez sur « Déconnecter » pour fermer la session. Si le Left semble désynchronisé, éteignez-le puis rallumez-le.'));
-  logEvent('error', 'port série déconnecté');
+  setError(localizedError(Error, 'app.errors.disconnected'));
+  logEvent('error', msg('app.log.portDisconnected'));
   closeFlashDialog();
   renderAll();
 }
@@ -374,13 +429,13 @@ async function onDisconnectClick() {
   if (!state.session || state.busy) return;
   // Avant toute fenêtre de confirmation : le mode ne doit pas capter sa saisie.
   exitFindMode();
-  if (isDirty() && !window.confirm('Des modifications ne sont pas écrites. Déconnecter quand même ?')) return;
+  if (isDirty() && !window.confirm(t('app.confirm.disconnect'))) return;
   state.busy = true;
-  setStatus('Fermeture de la session…');
+  setStatus(() => t('app.status.closing'));
   renderAll();
   try {
     await teardown();
-    setStatus('Aucun clavier connecté.');
+    setStatus(() => t('app.status.noKeyboard'));
     setError(null);
   } finally {
     state.busy = false;
@@ -391,7 +446,7 @@ async function onDisconnectClick() {
 async function onReread() {
   if (!state.session || actionsLocked()) return;
   const keepTarget = isDirty();
-  await run('Relecture du profil (lecture seule)…', async () => {
+  await run(() => t('app.status.rereading'), async () => {
     await state.session.readProfile();
     if (!keepTarget || !state.target) state.target = state.session.profile.clone();
     // Nouvelle lecture : l'octet lu fait foi pour l'affichage des crans.
@@ -399,7 +454,7 @@ async function onReread() {
     state.gestureEdit = null;
     state.report = null;
     state.simulation = null;
-    setStatus(keepTarget ? 'Profil relu ; vos modifications sont conservées et comparées à cette lecture.' : 'Profil relu.');
+    setStatus(keepTarget ? () => t('app.status.rereadKept') : () => t('app.status.reread'));
   });
 }
 
@@ -417,14 +472,14 @@ function exportBackup(profile, extra = {}) {
 function onExport() {
   const ref = reference();
   if (!ref || actionsLocked()) return;
-  exportBackup(ref, { content: state.mode === 'demo' ? 'lecture du faux clavier (démo)' : 'lecture du clavier' });
-  $('#backup-status').textContent = 'Sauvegarde de la lecture téléchargée.';
+  exportBackup(ref, { content: t(state.mode === 'demo' ? 'app.backup.contentReadDemo' : 'app.backup.contentRead') });
+  setLiveText('#backup-status', () => t('app.backup.exported'));
 }
 
 function onExportTarget() {
   if (!state.target || actionsLocked()) return;
-  exportBackup(state.target, { content: 'version modifiée (non écrite)' });
-  $('#backup-status').textContent = 'Version modifiée téléchargée.';
+  exportBackup(state.target, { content: t('app.backup.contentTarget') });
+  setLiveText('#backup-status', () => t('app.backup.exportedTarget'));
 }
 
 async function onImport(ev) {
@@ -432,7 +487,8 @@ async function onImport(ev) {
   const file = input.files?.[0];
   input.value = '';
   if (!file || !reference() || actionsLocked()) return;
-  await run(`Import de ${file.name}…`, async () => {
+  const name = file.name;
+  await run(() => t('app.status.importing', { name }), async () => {
     const profile = fromBackup(await file.text());
     state.target = profile;
     state.moduleTicks = new Map();
@@ -441,9 +497,9 @@ async function onImport(ev) {
     state.simulation = null;
     if (!state.target.layer(state.layer)) state.layer = state.target.layerIndices[0] ?? 0;
     syncEditorWithSelection();
-    const n = differences().length;
-    $('#backup-status').textContent = `« ${file.name} » importé : ${n} différence(s) avec la lecture du clavier.`;
-    setStatus('Sauvegarde importée : c’est maintenant la version à écrire.');
+    const count = differences().length;
+    setLiveText('#backup-status', () => t('app.backup.imported', { name, count }));
+    setStatus(() => t('app.status.imported'));
   });
 }
 
@@ -459,7 +515,7 @@ function onRevert() {
   state.gestureEdit = null;
   state.moduleError = null;
   syncEditorWithSelection();
-  $('#backup-status').textContent = 'Modifications annulées : retour à la lecture du clavier.';
+  setLiveText('#backup-status', () => t('app.backup.reverted'));
   renderAll();
 }
 
@@ -485,33 +541,37 @@ async function onFlashClick() {
   const { plan, errors } = planInfo();
   if (errors.length || !plan.length) return;
   if (simulateChecked()) {
-    await run('Simulation…', async () => {
+    await run(() => t('app.status.simulating'), async () => {
       state.simulation = await state.session.flash(plan, { simulate: true });
       state.report = null;
-      const n = state.simulation.frames.length + (state.simulation.followUp?.frame ? 1 : 0);
-      setStatus('Simulation : ', dbg(`${n} trame(s) d’écriture préparée(s), `), 'rien n’a été envoyé.');
+      const count = state.simulation.frames.length + (state.simulation.followUp?.frame ? 1 : 0);
+      setStatus(() => [plainOnly(t('app.status.simulated')), dbg(t('app.status.simulatedDebug', { count }))]);
     });
     return;
   }
   if (!state.session.canWrite()) {
-    setError(new Error(`Écriture interdite :\n- ${state.session.writeBlockers().join('\n- ')}`));
+    const blockers = state.session.writeBlockers();
+    setError(localizedError(Error, 'app.errors.writeForbidden', { list: lazy(() => blockers.map(String).join('\n- ')) }));
     return;
   }
-  replace(
-    $('#flash-dialog-summary'),
-    // Mode normal : le nombre de modifications du tiroir ; mode debug : le nombre de commandes du plan.
-    h('span', { class: 'normal-only' }, `${differences().length} modification(s) à écrire sur `),
-    dbg(`${plan.length} commande(s) d’écriture vers `),
-    state.mode === 'demo' ? 'le faux clavier de démonstration' : 'le Create Left',
-    dbg(` (firmware ${state.session.fw})`),
-    ', puis relecture complète',
-    dbg(' et, si elle est identique, SET ACTIVITY TIMEOUTS avec les 12 octets lus (comme NayaFlow)'),
-    '.',
-  );
+  // Mode normal : le nombre de modifications du tiroir ; mode debug : le nombre de commandes du plan.
+  const changes = differences().length;
+  const commands = plan.length;
+  const fw = state.session.fw;
+  const target = msg(state.mode === 'demo' ? 'app.flash.targetDemo' : 'app.flash.targetDevice');
+  flashSummaryView = () => [plainOnly(t('app.flash.summary', { count: changes, target })), dbg(t('app.flash.summaryDebug', { count: commands, target, fw }))];
+  renderFlashSummary();
   applyFlashOptions({ type: 'open-dialog' });
   $('#flash-dialog').showModal();
   // Écriture réelle : le focus va d'abord sur « Annuler », pas sur une option.
   $('#btn-flash-cancel').focus();
+}
+
+// Résumé du dialogue d'écriture : fonction gardée pour le réécrire au changement de langue.
+let flashSummaryView = null;
+
+function renderFlashSummary() {
+  replace($('#flash-dialog-summary'), flashSummaryView ? flashSummaryView() : null);
 }
 
 function closeFlashDialog() {
@@ -538,12 +598,13 @@ function onFlashConfirm() {
   }
   if ($('#chk-auto-backup').checked) {
     const now = new Date();
-    const backup = exportBackup(ref, { content: 'sauvegarde automatique avant flash' });
+    const backup = exportBackup(ref, { content: t('app.backup.contentAuto') });
     const stored = storeLocalBackup(safeLocalStorage(), backup, now);
-    $('#backup-status').textContent = stored.ok
-      ? `Sauvegarde avant flash téléchargée ; copie gardée dans ce navigateur (${stored.count} conservée(s)).`
-      : `Sauvegarde avant flash téléchargée ; copie locale impossible (${stored.error}).`;
-    logEvent('info', `sauvegarde avant flash : ${backupFileName(now)}`);
+    setLiveText(
+      '#backup-status',
+      stored.ok ? () => t('app.backup.autoStored', { count: stored.count }) : () => t('app.backup.autoNotStored', { error: stored.error }),
+    );
+    logEvent('info', msg('app.log.autoBackup', { file: backupFileName(now) }));
   }
   closeFlashDialog();
   runFlash(plan, target);
@@ -553,7 +614,7 @@ async function runFlash(plan, target) {
   // Effacés avant le premier rendu de l'opération.
   state.simulation = null;
   state.report = null;
-  await run('Écriture en cours… ne débranchez pas le clavier.', async () => {
+  await run(() => t('app.status.writing'), async () => {
     const report = await state.session.flash(plan, { target });
     state.report = report;
     if (report.ok) {
@@ -562,14 +623,14 @@ async function runFlash(plan, target) {
       state.moduleTicks = new Map();
       state.gestureEdit = null;
       syncEditorWithSelection();
-      setStatus('Écriture réussie et vérifiée.');
+      setStatus(() => t('app.status.written'));
     } else if (!state.session.profile) {
       // Relecture impossible : l'état du clavier est inconnu, aucun plan n'est possible.
-      setStatus('Écriture interrompue, état du clavier inconnu : voir le rapport.');
-      setError(new Error('L’écriture ne s’est pas terminée correctement et le profil n’a pas pu être relu : l’état du clavier est inconnu. Écriture verrouillée. Cliquez sur « Déconnecter », éteignez puis rallumez le Left, puis reconnectez-le pour relire son profil.'));
+      setStatus(() => t('app.status.writeUnknown'));
+      setError(localizedError(Error, 'app.errors.writeUnknown'));
     } else {
-      setStatus('Écriture interrompue : voir le rapport.');
-      setError(new Error('L’écriture ne s’est pas terminée correctement. L’écriture est verrouillée jusqu’à la reconnexion. Si le Left se comporte mal, éteignez-le puis rallumez-le.'));
+      setStatus(() => t('app.status.writeInterrupted'));
+      setError(localizedError(Error, 'app.errors.writeInterrupted'));
     }
   });
   // Rapport en échec alors que le tiroir a été fermé pendant l'écriture : on le rouvre pour le montrer.
@@ -640,7 +701,7 @@ function applyEditor() {
     renderAll();
     $('#ed-apply')?.focus();
   } catch (e) {
-    state.editorError = e.message;
+    state.editorError = errorLabel(e);
     renderDetails();
   }
 }
@@ -659,18 +720,25 @@ let catalogCache = { key: null, catalog: null };
 
 function libraryCatalog() {
   const layers = state.target?.layerIndices ?? [];
-  const key = layers.join(',');
+  // Libellés des tuiles dans la langue courante : la langue fait partie de la clé.
+  const key = `${getLocale()}|${layers.join(',')}`;
   if (catalogCache.key !== key) catalogCache = { key, catalog: pickerCatalog({ layerIndices: layers }) };
   return catalogCache.catalog;
 }
 
-/** Annonce courte (zone `role=status` dédiée) : le panneau et la bibliothèque ne sont pas des zones live. */
-function announcePicker(text) {
+let pickerStatusView = null;
+
+/**
+ * Annonce courte (zone `role=status` dédiée) : le panneau et la bibliothèque ne sont pas des zones live.
+ * `view` : fonction qui renvoie le texte, rappelée au changement de langue.
+ */
+function announcePicker(view) {
   const el = $('#picker-status');
   if (!el) return;
+  pickerStatusView = view;
   el.textContent = '';
   requestAnimationFrame(() => {
-    el.textContent = text;
+    el.textContent = view();
   });
 }
 
@@ -688,10 +756,12 @@ function applyPicker(next) {
     if (state.pickerSlot === 'hold' && !holdAvailable(currentPicker())) state.pickerSlot = 'tap';
     renderAll();
     const rec = layerRecord(state.target, state.layer, state.selectedKey);
-    const d = decodeAction(actionOf(rec));
-    announcePicker(`Touche : ${state.debug ? d.label : plainActionLabel(d).full}`);
+    announcePicker(() => {
+      const d = decodeAction(actionOf(rec));
+      return t('app.picker.announce', { label: state.debug ? d.label : plainActionLabel(d).full });
+    });
   } catch (e) {
-    state.pickerError = e.message;
+    state.pickerError = errorLabel(e);
     renderDetails();
   }
 }
@@ -702,7 +772,7 @@ function onPickerTile(tile) {
   try {
     applyPicker(applyTile(p, tile, state.pickerSlot, editorCtx()));
   } catch (e) {
-    state.pickerError = e.message;
+    state.pickerError = errorLabel(e);
     renderDetails();
   }
 }
@@ -728,7 +798,7 @@ function onPickerModifier(mod) {
   try {
     applyPicker(toggleModifier(p, mod));
   } catch (e) {
-    state.pickerError = e.message;
+    state.pickerError = errorLabel(e);
     renderDetails();
   }
 }
@@ -740,7 +810,7 @@ function onPickerSpecial(kind) {
     state.pickerSlot = 'tap';
     applyPicker(setSpecial(p, kind, editorCtx()));
   } catch (e) {
-    state.pickerError = e.message;
+    state.pickerError = errorLabel(e);
     renderDetails();
   }
 }
@@ -767,21 +837,24 @@ const FIND_LISTENER_OPTIONS = { capture: true };
 const canFind = () => Boolean(state.target) && !state.busy;
 
 let findStatusFrame = 0;
+let findStatusView = null;
 
 /**
  * Message du mode dans la zone `aria-live`. Le texte est vidé puis réécrit au
  * frame suivant : un même résultat obtenu deux fois de suite est réannoncé.
+ * `view` : fonction qui renvoie le texte (rappelée au changement de langue), ou null.
  */
-function setFindStatus(text) {
+function setFindStatus(view) {
   const el = $('#find-status');
   cancelAnimationFrame(findStatusFrame);
   findStatusFrame = 0;
+  findStatusView = view ?? null;
   if (!el) return;
   el.textContent = '';
-  if (!text) return;
+  if (!view) return;
   findStatusFrame = requestAnimationFrame(() => {
     findStatusFrame = 0;
-    el.textContent = text;
+    el.textContent = view();
   });
 }
 
@@ -792,7 +865,7 @@ function enterFindMode() {
   window.addEventListener('keydown', onFindKeydown, FIND_LISTENER_OPTIONS);
   window.addEventListener('keyup', onFindKeyup, FIND_LISTENER_OPTIONS);
   window.addEventListener('blur', onFindBlur);
-  setFindStatus('Mode Trouver actif : appuyez sur une touche du clavier (sortie : Échap, re-cliquer sur le bouton ou quitter la fenêtre).');
+  setFindStatus(() => t('app.find.active'));
   renderFindControls();
   renderKeymap();
   // Focus sur un conteneur non interactif : Entrée, Espace et Tab ne visent plus le bouton.
@@ -811,7 +884,7 @@ function exitFindMode() {
   window.removeEventListener('keydown', onFindKeydown, FIND_LISTENER_OPTIONS);
   window.removeEventListener('keyup', onFindKeyup, FIND_LISTENER_OPTIONS);
   window.removeEventListener('blur', onFindBlur);
-  setFindStatus('');
+  setFindStatus(null);
   renderFindControls();
   renderKeymap();
   if ($('#keymap-grid').contains(document.activeElement)) $('#btn-find').focus();
@@ -848,8 +921,9 @@ function onFindKeydown(e) {
   const usage = usageForCode(e.code);
   const layer0 = state.target.layer(0);
   const positions = usage === null || !layer0 ? [] : findKeyPositions(layer0.records, usagesForCode(e.code));
-  state.found = { code: e.code, usage, positions };
-  setFindStatus(layer0 ? findMessage(state.found, { plain: !state.debug }) : 'Couche 0 absente de ce profil : recherche impossible.');
+  const found = { code: e.code, usage, positions };
+  state.found = found;
+  setFindStatus(layer0 ? () => findMessage(found, { plain: !state.debug }) : () => t('app.find.noLayer0'));
   if (state.layer !== 0 && layer0) {
     // L'éditeur ne doit pas viser en silence la même position sur la couche 0.
     clearSelection();
@@ -925,6 +999,58 @@ function onThemeKeydown(e) {
   e.currentTarget.querySelector(`[data-theme="${next}"]`)?.focus();
 }
 
+/** Langue choisie par le réglage mémorisé, sinon par les langues du navigateur, sinon l'anglais. */
+function preferredLocale() {
+  const languages = navigator.languages?.length ? navigator.languages : [navigator.language].filter(Boolean);
+  return resolveLocale({ stored: loadLocaleSetting(safeLocalStorage()), languages });
+}
+
+/** HTML statique, `<html lang>` et sélecteurs dans la langue courante. */
+function applyLocale() {
+  document.documentElement.lang = getLocale();
+  applyStaticTranslations();
+  syncLocalePicker($('#locale-picker'), getLocale());
+  const theme = $('#theme-picker [aria-checked="true"]')?.dataset.theme ?? loadThemeSetting(safeLocalStorage());
+  syncThemePicker($('#theme-picker'), theme);
+}
+
+function chooseLocale(locale) {
+  // Stockage refusé : le choix vaut pour cette page seulement.
+  saveLocaleSetting(safeLocalStorage(), locale);
+  setLocale(locale);
+}
+
+/** Groupe radio de la langue : flèches, Début et Fin choisissent la voisine et lui donnent le focus. */
+function onLocaleKeydown(e) {
+  const current = document.activeElement?.dataset?.locale;
+  const next = current ? nextLocaleChoice(current, e.key) : null;
+  if (!next) return;
+  e.preventDefault();
+  chooseLocale(next);
+  e.currentTarget.querySelector(`[data-locale="${next}"]`)?.focus();
+}
+
+/**
+ * Changement de langue : tout est redessiné sans recharger la page ni toucher
+ * à l'état (profil, modifications) ; le focus revient à l'élément de même
+ * identifiant s'il a été reconstruit.
+ */
+function onLocaleChanged() {
+  const previousId = document.activeElement?.id;
+  applyLocale();
+  renderAll();
+  // Textes d'état gardés sous forme de fonction ou d'objet : réécrits dans la nouvelle langue.
+  renderStatus();
+  renderError();
+  renderLiveTexts();
+  renderFlashSummary();
+  scheduleLogRender();
+  if (findStatusView) setFindStatus(findStatusView);
+  if (pickerStatusView && $('#picker-status').textContent) $('#picker-status').textContent = pickerStatusView();
+  const active = document.activeElement;
+  if (previousId && (!active || active === document.body || !active.isConnected)) document.getElementById(previousId)?.focus();
+}
+
 /**
  * Interrupteur « Mode debug » : mémorise le choix et redessine tout. Si
  * l'élément qui avait le focus a disparu (contenu réservé au mode debug), le
@@ -947,7 +1073,10 @@ function onDebugToggle(e) {
   const active = document.activeElement;
   if (!active || active === document.body || !active.isConnected || !active.getClientRects().length) $('#debug-toggle').focus();
   // Mode « Trouver » actif : le dernier résultat est réécrit dans le vocabulaire du mode choisi.
-  if (state.findMode && state.found && state.target?.layer(0)) setFindStatus(findMessage(state.found, { plain: !state.debug }));
+  if (state.findMode && state.found && state.target?.layer(0)) {
+    const found = state.found;
+    setFindStatus(() => findMessage(found, { plain: !state.debug }));
+  }
 }
 
 function renderConnection() {
@@ -1071,7 +1200,7 @@ const LED_HANDLERS = {
       state.simulation = null;
       renderAll();
     } catch (e) {
-      state.ledError = e.message;
+      state.ledError = errorLabel(e);
       renderLed();
     }
   },
@@ -1084,7 +1213,7 @@ function renderLed(diffs = differences()) {
   if (!ref || !state.target) return;
   if (!state.target.ledMap(state.ledMap) || !ref.ledMap(state.ledMap)) state.ledMap = state.target.ledMaps[0]?.index ?? null;
   if (state.ledMap === null) {
-    replace(container, h('p', { class: 'hint' }, 'Aucune carte LED lue.'));
+    replace(container, h('p', { class: 'hint' }, t('app.led.noMap')));
     return;
   }
   if (state.ledSelected !== null && !state.target.ledMap(state.ledMap).records.some((r) => r.index === state.ledSelected)) {
@@ -1113,13 +1242,13 @@ function renderLed(diffs = differences()) {
         return {
           // Mode normal : libellé court du plateau Keymap (vide pour une touche transparente ou sans action) ;
           // la phrase complète ne sert qu'à l'infobulle et au nom accessible.
-          main: !d ? 'absente' : named ?? (plain ? plain.main : shortActionLabel(d).main),
+          main: !d ? t('app.led.missing') : named ?? (plain ? plain.main : shortActionLabel(d).main),
           full: plain?.full ?? null,
           icon,
           description: state.debug ? describePosition(index) : describePlace(index),
         };
       },
-      layerName: (index) => `Couche ${index}`,
+      layerName: (index) => t('app.keymap.layer', { index }),
       rawView: state.debug ? ledView({ profile: state.target, changed: changedRecordsByArea(diffs, 'ledMap') }) : null,
       rawOpen: state.ledRawOpen,
       handlers: LED_HANDLERS,
@@ -1175,7 +1304,7 @@ const MODULE_HANDLERS = {
       state.simulation = null;
       renderAll();
     } catch (e) {
-      state.moduleError = e.message;
+      state.moduleError = errorLabel(e);
       renderModules();
     }
   },
@@ -1245,7 +1374,7 @@ const MODULE_HANDLERS = {
     try {
       const result = applyGestureEditor(reference(), state.target, edit);
       if (!result.changed) {
-        edit.notice = 'Aucun changement : l’action choisie est celle de l’emplacement, rien n’est écrit.';
+        edit.notice = msg('app.modules.gestureUnchanged');
         renderModules();
         return;
       }
@@ -1257,7 +1386,7 @@ const MODULE_HANDLERS = {
       renderAll();
       document.getElementById(`ges-${edit.config}-${edit.slot}-edit`)?.focus();
     } catch (e) {
-      edit.error = e.message;
+      edit.error = errorLabel(e);
       renderModules();
     }
   },
@@ -1279,7 +1408,7 @@ const MODULE_HANDLERS = {
       state.simulation = null;
       renderAll();
     } catch (e) {
-      state.moduleError = e.message;
+      state.moduleError = errorLabel(e);
       renderModules();
     }
   },
@@ -1345,12 +1474,12 @@ function renderLayerTabs() {
           'aria-selected': String(sel),
           tabindex: sel ? '0' : '-1',
           'aria-controls': 'keymap-grid',
-          title: !state.debug ? null : entry ? `Identifiant : ${formatListName(entry.name)}` : 'absente de la liste des couches',
+          title: !state.debug ? null : entry ? t('app.keymap.layerId', { name: formatListName(entry.name) }) : t('app.keymap.layerNotListed'),
           dataset: { layer: String(index) },
           onclick: () => selectLayer(index),
         },
-        `Couche ${index}`,
-        n ? ` (${n} modif.)` : '',
+        t('app.keymap.layer', { index }),
+        n ? ` ${t('app.keymap.layerChanges', { count: n })}` : '',
       );
     }),
   );
@@ -1374,7 +1503,8 @@ function setText(el, text) {
  * et retirée explicitement (un SVG n'a pas de texte, `setText` ne la verrait pas).
  */
 function setIcon(el, info) {
-  const key = info ? `${info.id}:${info.layer ?? ''}` : null;
+  // La langue fait partie de la clé : l'icône est redessinée (textes compris) au changement de langue.
+  const key = info ? `${getLocale()}:${info.id}:${info.layer ?? ''}` : null;
   if ((el.dataset.icon ?? null) === key) return;
   if (key === null) {
     delete el.dataset.icon;
@@ -1397,7 +1527,7 @@ function setAttr(el, name, value) {
  * Plateau : la géométrie ne change jamais, il est donc construit une seule fois
  * (74 boutons, contours SVG, emplacements de modules) puis mis à jour en place
  * par `renderKeymap`. Le défilement horizontal et le focus sont ainsi conservés.
- * `board` = { root, keys: Map<index, { btn, main, base }>, slots: Map<index, { el, value }> }.
+ * `board` = { root, keys: Map<index, { btn, main, base }>, slots: Map<index, { el, value }>, modules, rows }.
  */
 let board = null;
 
@@ -1430,22 +1560,25 @@ function buildBoard() {
     slots.set(m.index, { el, value });
     return el;
   };
+  // Rangées de modules : libellés mis à jour par `renderKeymap` (changement de langue).
+  const rows = MODULE_ROWS.map((r) => ({ r, el: h('span', { class: `module-row${r.inactive ? ' inactive' : ''}`, style: boxStyle(r), 'aria-hidden': 'true' }, r.name) }));
+  const modules = h(
+    'div',
+    { class: 'board-modules debug-only', role: 'group', 'aria-label': t('app.keymap.moduleSlotsLabel') },
+    rows.map(({ el }) => el),
+    MODULE_SLOTS.map(moduleSlot),
+  );
   const root = h(
     'div',
     { class: 'board-scroll' },
     h(
       'div',
       { class: 'board', style: { aspectRatio: `${BOARD.width} / ${BOARD.height}` } },
-      h(
-        'div',
-        { class: 'board-modules debug-only', role: 'group', 'aria-label': 'Emplacements de modules (lecture seule)' },
-        MODULE_ROWS.map((r) => h('span', { class: `module-row${r.inactive ? ' inactive' : ''}`, style: boxStyle(r), 'aria-hidden': 'true' }, r.name)),
-        MODULE_SLOTS.map(moduleSlot),
-      ),
-      h('div', { class: 'board-keys', role: 'group', 'aria-label': 'Touches' }, KEY_LAYOUT.map(keyButton)),
+      modules,
+      h('div', { class: 'board-keys', role: 'group', 'aria-label': t('app.keymap.keysLabel') }, KEY_LAYOUT.map(keyButton)),
     ),
   );
-  return { root, keys, slots };
+  return { root, keys, slots, modules, rows };
 }
 
 /**
@@ -1461,15 +1594,15 @@ function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
   if (!rec) {
     btn.disabled = true;
     btn.className = 'key cat-unknown';
-    setText(mainEl, 'absente');
+    setText(mainEl, t('app.keymap.missing'));
     mainEl.hidden = false;
     setIcon(iconEl, null);
     iconEl.hidden = true;
     holdEl.hidden = true;
     baseEl.hidden = true;
     setAttr(btn, 'aria-pressed', null);
-    setAttr(btn, 'aria-label', debug ? `absente, touche ${hexIndex(i)}, ${pos}` : `absente, ${pos}`);
-    setAttr(btn, 'title', debug ? `${hexIndex(i)} · ${pos}\nabsente de cette couche` : `${pos}\nabsente de cette couche`);
+    setAttr(btn, 'aria-label', debug ? t('app.keymap.missingLabelDebug', { index: hexIndex(i), pos }) : t('app.keymap.missingLabel', { pos }));
+    setAttr(btn, 'title', `${debug ? `${hexIndex(i)} · ${pos}` : pos}\n${t('app.keymap.missingTitle')}`);
     return;
   }
   const d = decodeAction(actionOf(rec));
@@ -1501,35 +1634,44 @@ function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
   baseEl.hidden = baseLabel === null;
   setText(baseEl, baseLabel === null ? '' : `⌂ ${baseLabel}`);
   setAttr(btn, 'aria-pressed', String(state.selectedKey === i));
-  const states = `${baseLabel !== null ? `, couche 0 : ${baseLabel}` : ''}${modified ? ', modifiée' : ''}${isFound ? ', trouvée' : ''}`;
+  const baseLine = baseLabel !== null ? t('app.keymap.stateBase', { label: baseLabel }) : null;
+  const states = [baseLine, modified ? t('app.keymap.stateModified') : null, isFound ? t('app.keymap.stateFound') : null]
+    .filter(Boolean)
+    .map((s) => `, ${s}`)
+    .join('');
   if (!debug) {
     // Nom accessible : d'abord le libellé visible (WCAG 2.5.3), puis la place et l'action complète.
     const label = named
       ? [named, pos].join(', ')
       : (plain.main && plain.main !== plain.full ? [plain.main, pos, plain.full] : [plain.main || plain.full, pos]).join(', ');
     setAttr(btn, 'aria-label', `${label}${states}`);
-    setAttr(btn, 'title', `${pos}\n${named ?? plain.full}${baseLabel !== null ? `\ncouche 0 : ${baseLabel}` : ''}`);
+    setAttr(btn, 'title', `${pos}\n${named ?? plain.full}${baseLine !== null ? `\n${baseLine}` : ''}`);
     return;
   }
   // Nom accessible : d'abord le libellé visible (WCAG 2.5.3), puis index,
   // position, catégorie et action complète, rappel de la couche 0, états.
-  setAttr(btn, 'aria-label', `${main}, touche ${hexIndex(i)}, ${pos}, ${CATEGORY_NAMES[cat]} : ${d.label}${states}`);
+  setAttr(btn, 'aria-label', `${t('app.keymap.keyLabelDebug', { main, index: hexIndex(i), pos, category: CATEGORY_NAMES[cat], action: d.label })}${states}`);
   setAttr(
     btn,
     'title',
     `${hexIndex(i)} · ${pos}\n${d.label}${sub ? ` (${sub})` : ''} · ${CATEGORY_NAMES[cat]}` +
-      `${baseLabel !== null ? `\ncouche 0 : ${baseLabel}` : ''}\n${toHex(rec.raw)}`,
+      `${baseLine !== null ? `\n${baseLine}` : ''}\n${toHex(rec.raw)}`,
   );
 }
 
 function updateModuleSlot({ el, value }, m, rec, modified) {
-  const text = rec ? moduleSlotValue(rec.value) : 'absent';
+  const text = rec ? moduleSlotValue(rec.value) : t('app.keymap.slotMissing');
   const short = !rec ? '—' : rec.value === 0 ? '∅' : rec.value === 0x78 ? '↥' : `C${rec.value}`;
-  const label = `Emplacement ${hexIndex(m.index)}, ${moduleSlotName(m.index)}, moitié ${SIDE_NAMES[m.side]}${m.hypothesis ? ' (place supposée)' : ''} : ${text}`;
+  const label = t(m.hypothesis ? 'app.keymap.slotLabelAssumed' : 'app.keymap.slotLabel', {
+    index: hexIndex(m.index),
+    name: moduleSlotName(m.index),
+    side: SIDE_NAMES[m.side],
+    value: text,
+  });
   el.className = `module-slot${m.hypothesis ? ' inactive' : ''}${rec && modified ? ' modified' : ''}`;
   setText(value, short);
   setAttr(el, 'aria-label', label);
-  setAttr(el, 'title', `${label} (lecture seule)`);
+  setAttr(el, 'title', t('app.keymap.slotTitle', { label }));
 }
 
 /**
@@ -1540,8 +1682,8 @@ function updateModuleSlot({ el, value }, m, rec, modified) {
 function setRovingKey(index) {
   if (!board) return;
   for (const [i, { btn }] of board.keys) {
-    const t = i === index ? '0' : '-1';
-    if (btn.getAttribute('tabindex') !== t) btn.setAttribute('tabindex', t);
+    const tabindex = i === index ? '0' : '-1';
+    if (btn.getAttribute('tabindex') !== tabindex) btn.setAttribute('tabindex', tabindex);
   }
 }
 
@@ -1577,7 +1719,9 @@ function renderKeymap() {
       baseLabel: baseRec ? baseKeyLabel(decodeAction(actionOf(baseRec))) : null,
     });
   }
-  setAttr(board.root.querySelector('.board-keys'), 'aria-label', state.debug ? 'Touches (0x00 à 0x49)' : 'Touches');
+  setAttr(board.root.querySelector('.board-keys'), 'aria-label', t(state.debug ? 'app.keymap.keysLabelDebug' : 'app.keymap.keysLabel'));
+  setAttr(board.modules, 'aria-label', t('app.keymap.moduleSlotsLabel'));
+  for (const { r, el } of board.rows) setText(el, String(r.name));
   for (const m of MODULE_SLOTS) {
     const rec = byIndex.get(m.index);
     updateModuleSlot(board.slots.get(m.index), m, rec?.kind === 'module-slot' ? rec : null, changed.has(m.index));
@@ -1631,12 +1775,12 @@ function renderDetails() {
   const el = $('#key-details');
   renderLibrary();
   if (!state.target || state.selectedKey === null) {
-    replace(el, h('p', { class: 'hint' }, 'Aucune touche sélectionnée. Choisissez une touche du plateau, puis une action dans la bibliothèque.'));
+    replace(el, h('p', { class: 'hint' }, t('app.details.none')));
     return;
   }
   const rec = layerRecord(state.target, state.layer, state.selectedKey);
   if (!rec) {
-    replace(el, h('p', { class: 'hint' }, state.debug ? `Touche ${hexIndex(state.selectedKey)} absente de cette couche.` : 'Touche absente de cette couche.'));
+    replace(el, h('p', { class: 'hint' }, state.debug ? t('app.details.missingDebug', { index: hexIndex(state.selectedKey) }) : t('app.details.missing')));
     return;
   }
   const refRec = layerRecord(reference(), state.layer, state.selectedKey);
@@ -1669,21 +1813,17 @@ function renderDetails() {
             ? h(
                 'details',
                 { class: 'detailed-editor debug-only', open: state.detailedEditorOpen, ontoggle: (e) => (state.detailedEditorOpen = e.target.open) },
-                h('summary', {}, 'Éditeur détaillé'),
+                h('summary', {}, t('app.details.detailedEditor')),
                 editorView(),
               )
             : null,
         ]
       : [
-          modified ? h('button', { type: 'button', id: 'ed-revert-key', onclick: revertKey, disabled: actionsLocked() }, 'Rétablir la valeur lue') : null,
+          modified ? h('button', { type: 'button', id: 'ed-revert-key', onclick: revertKey, disabled: actionsLocked() }, t('app.details.revert')) : null,
           h(
             'p',
             { class: 'hint' },
-            state.busy
-              ? 'Opération en cours…'
-              : state.debug
-                ? 'Édition indisponible : l’écriture n’est pas autorisée sur ce clavier (voir « Appareil »). Tout reste consultable.'
-                : 'Édition indisponible : ce clavier est en lecture seule (voir le badge en haut).',
+            state.busy ? t('app.details.busy') : state.debug ? t('app.details.readOnlyDebug') : t('app.details.readOnly'),
           ),
         ],
   );
@@ -1692,11 +1832,11 @@ function renderDetails() {
 
 /** Raison pour laquelle aucune tuile n'est utilisable (ou null). */
 function libraryDisabledReason() {
-  if (!state.target) return 'Aucun profil lu.';
-  if (state.selectedKey === null) return 'Choisissez d’abord une touche du plateau.';
-  if (!layerRecord(state.target, state.layer, state.selectedKey)) return 'Touche absente de cette couche.';
-  if (state.busy) return 'Opération en cours.';
-  if (!canEdit()) return 'Ce clavier est en lecture seule.';
+  if (!state.target) return t('app.library.noProfile');
+  if (state.selectedKey === null) return t('app.library.chooseKey');
+  if (!layerRecord(state.target, state.layer, state.selectedKey)) return t('app.library.missing');
+  if (state.busy) return t('app.library.busy');
+  if (!canEdit()) return t('app.library.readOnly');
   return null;
 }
 
@@ -1721,7 +1861,7 @@ function libraryProps() {
       state.libraryQuery = q;
       // Seul le corps est redessiné : le champ garde le focus et le curseur.
       $('#lib-panel')?.replaceWith(libraryBodyView(libraryProps()));
-      for (const t of document.querySelectorAll('#action-library [role="tab"]')) t.setAttribute('aria-selected', String(!q.trim() && t.id === `lib-tab-${state.libraryTab}`));
+      for (const tab of document.querySelectorAll('#action-library [role="tab"]')) tab.setAttribute('aria-selected', String(!q.trim() && tab.id === `lib-tab-${state.libraryTab}`));
     },
     onTile: onPickerTile,
     onToggleGroup: (key, open) => {
@@ -1746,10 +1886,10 @@ function renderLibrary() {
   const nextBody = $('#lib-panel');
   if (nextBody) nextBody.scrollTop = scroll;
   if (tileId) {
-    const t = el.querySelector(`[data-tile="${CSS.escape(tileId)}"]`);
-    if (t) {
-      for (const b of el.querySelectorAll('button.tile[data-tile]')) b.setAttribute('tabindex', b === t ? '0' : '-1');
-      t.focus();
+    const tile = el.querySelector(`[data-tile="${CSS.escape(tileId)}"]`);
+    if (tile) {
+      for (const b of el.querySelectorAll('button.tile[data-tile]')) b.setAttribute('tabindex', b === tile ? '0' : '-1');
+      tile.focus();
     }
   } else if (focusId) document.getElementById(focusId)?.focus();
 }
@@ -1764,13 +1904,11 @@ function editorView() {
     query: state.editorQuery,
     error: state.editorError,
     idPrefix: 'ed',
-    title: 'Modifier la touche',
-    ariaLabel: 'Éditeur de touche',
-    submitLabel: 'Appliquer à la version modifiée',
-    footnote: 'Rien n’est écrit sur le clavier à cette étape : voir « Modifications à écrire ».',
-    unsupportedText: state.debug
-      ? 'L’action actuelle n’est pas modifiable telle quelle dans l’éditeur v1 : choisissez une nouvelle action pour la remplacer.'
-      : 'L’action actuelle ne se modifie pas ici : choisissez une nouvelle action pour la remplacer.',
+    title: t('app.editor.title'),
+    ariaLabel: t('app.editor.ariaLabel'),
+    submitLabel: t('app.editor.submit'),
+    footnote: t('app.editor.footnote'),
+    unsupportedText: t(state.debug ? 'app.editor.unsupportedDebug' : 'app.editor.unsupported'),
     debug: state.debug,
     onUpdate: (patch) => {
       Object.assign(state.editor, patch);
@@ -1791,7 +1929,7 @@ function editorView() {
 /** Nom lisible d'une config de module (« Touch »), pour la liste des modifications. */
 function moduleNameOf(index) {
   const entry = reference()?.moduleConfigList.entries.find((e) => e.index === index);
-  return (entry && moduleTypeInfo(entry.b2)?.name) ?? `config ${index}`;
+  return (entry && moduleTypeInfo(entry.b2)?.name) ?? t('app.modules.config', { index });
 }
 
 function renderBackup() {
@@ -1827,7 +1965,7 @@ function renderFlash() {
   replace($('#flash-plan'), planView({ dirty, ...info, summary, debug: state.debug }));
   const simulate = simulateChecked();
   const btn = $('#btn-flash');
-  btn.textContent = simulate ? 'Simuler l’écriture' : 'Écrire sur le clavier…';
+  btn.textContent = t(simulate ? 'app.flash.simulateButton' : 'app.flash.writeButton');
   btn.className = simulate ? 'primary' : 'danger';
   const writable = state.session?.canWrite() ?? false;
   btn.disabled = actionsLocked() || !info.plan.length || info.errors.length > 0 || (!simulate && !writable);
@@ -1839,9 +1977,7 @@ function renderFlash() {
       h(
         'p',
         { class: 'notice' },
-        state.debug
-          ? 'Écriture impossible sur ce clavier : voir les raisons dans « Appareil ». La simulation reste disponible.'
-          : 'Écriture impossible : ce clavier est en lecture seule (voir le badge en haut).',
+        t(state.debug ? 'app.flash.cannotWriteDebug' : 'app.flash.cannotWrite'),
       ),
     );
   }
@@ -1988,18 +2124,24 @@ function showSupportNotice() {
   }
   // Cause détectée d'abord, puis les trois conditions.
   let cause;
-  if (location.protocol === 'file:') cause = 'La page est ouverte en file://.';
-  else if (!window.isSecureContext) cause = 'La page n’est pas servie dans un contexte sécurisé (https ou localhost).';
-  else cause = 'Ce navigateur ne fournit pas Web Serial.';
-  el.textContent =
-    `Connexion au clavier indisponible. ${cause} Il faut Chrome, Edge ou Chromium (Firefox et Safari ne prennent pas en charge Web Serial), ` +
-    'une page servie en https ou depuis localhost (par exemple python3 -m http.server 8000, puis http://localhost:8000), jamais en file://. ' +
-    'Le mode démo reste utilisable.';
+  if (location.protocol === 'file:') cause = msg('app.support.file');
+  else if (!window.isSecureContext) cause = msg('app.support.insecure');
+  else cause = msg('app.support.noSerial');
+  // Texte écrit ici : la traduction du HTML statique ne doit plus le remplacer.
+  delete el.dataset.i18n;
+  setLiveText('#serial-support', () => t('app.support.notice', { cause }));
   el.classList.add('bad');
   el.hidden = false;
 }
 
 function init() {
+  // Langue avant tout rendu : le HTML statique et les vues sont écrits dans cette langue.
+  setLocale(preferredLocale());
+  replace($('#locale-picker'), ...localePickerView(getLocale(), chooseLocale));
+  $('#locale-picker').addEventListener('keydown', onLocaleKeydown);
+  applyLocale();
+  onLocaleChange(onLocaleChanged);
+  renderStatus();
   showSupportNotice();
   $('#btn-connect').addEventListener('click', onConnect);
   $('#btn-demo').addEventListener('click', onDemo);
@@ -2027,25 +2169,25 @@ function init() {
   // Choix fait dans un autre onglet (ou stockage vidé : key null) : on le reprend ici.
   window.addEventListener('storage', (e) => {
     if (e.key === THEME_SETTING_KEY || e.key === null) applyTheme(loadThemeSetting(safeLocalStorage()));
+    if (e.key === LOCALE_SETTING_KEY || e.key === null) setLocale(preferredLocale());
   });
   $('#btn-copy-log').addEventListener('click', async () => {
-    const ok = await copyText(logLines.join('\n'));
+    const count = logEntries.length;
+    const ok = await copyText(logText());
     if (ok) {
-      $('#log-status').textContent = `${logLines.length} ligne(s) copiée(s).`;
+      setLiveText('#log-status', () => t('app.log.copied', { count }));
       return;
     }
     // Presse-papiers refusé : on sélectionne le journal pour une copie manuelle.
     $('#log-panel').open = true;
-    $('#log').textContent = logLines.join('\n');
+    $('#log').textContent = logText();
     const selected = selectContents($('#log'));
-    $('#log-status').textContent = selected
-      ? 'Copie refusée par le navigateur : le journal est sélectionné, copiez-le avec Ctrl+C.'
-      : 'Copie refusée par le navigateur.';
+    setLiveText('#log-status', () => t(selected ? 'app.log.copyRefusedSelected' : 'app.log.copyRefused'));
   });
   $('#btn-clear-log').addEventListener('click', () => {
-    logLines.length = 0;
+    logEntries.length = 0;
     $('#log').textContent = '';
-    $('#log-status').textContent = 'Journal vidé.';
+    setLiveText('#log-status', () => t('app.log.cleared'));
   });
   for (const v of VIEWS) {
     $(`#tab-${v}`).addEventListener('click', () => {

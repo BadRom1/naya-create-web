@@ -40,10 +40,14 @@
 export const LED_LAST = 0x87;
 export const LED_KEY_LAST = 0x57;
 
-const bar = (key, label, first, position) =>
+import { localizedError, msg, t } from '../i18n/index.js';
+
+const bar = (key, n, first, position) =>
   Object.freeze({
     key,
-    label,
+    get label() {
+      return t('model.ledColors.bar', { n });
+    },
     first,
     last: first + 23,
     position,
@@ -51,14 +55,14 @@ const bar = (key, label, first, position) =>
   });
 
 export const LED_BARS = Object.freeze([
-  bar('bar-1', 'Barre lumineuse 1', 0x58, 88),
-  bar('bar-2', 'Barre lumineuse 2', 0x70, 89),
+  bar('bar-1', 1, 0x58, 88),
+  bar('bar-2', 2, 0x70, 89),
 ]);
 
 /** `#RRGGBB` ou `RRGGBB` (casse libre) → `#rrggbb` ; lève `RangeError`. */
 export function normalizeHexColor(text) {
   const m = /^#?([0-9a-fA-F]{6})$/.exec(String(text ?? '').trim());
-  if (!m) throw new RangeError(`couleur « ${text} » invalide (attendu #RRGGBB)`);
+  if (!m) throw localizedError(RangeError, 'errors.ledColors.invalidColor', { text: String(text) });
   return `#${m[1].toLowerCase()}`;
 }
 
@@ -139,9 +143,9 @@ export function ledValueToHex(value) {
 
 export function ledValueProblems(value) {
   const out = [];
-  if (!value || value.length !== 3) return ['valeur de LED de 3 octets attendue'];
+  if (!value || value.length !== 3) return [msg('model.ledColors.threeBytes')];
   const { hue, saturation } = decodeLedValue(value);
-  if (hue > 359) out.push(`teinte ${hue}° hors 0..359`);
-  if (saturation > 100) out.push(`saturation ${saturation} hors 0..100`);
+  if (hue > 359) out.push(msg('model.ledColors.hue', { hue }));
+  if (saturation > 100) out.push(msg('model.ledColors.saturation', { saturation }));
   return out;
 }

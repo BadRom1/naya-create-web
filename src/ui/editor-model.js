@@ -32,27 +32,26 @@ import {
   encodeTrans,
 } from '../protocol/records.js';
 import { plainUsageName } from './format.js';
+import { localizedError, t } from '../i18n/index.js';
 
-export const EDITOR_KINDS = Object.freeze([
-  { kind: 'key', label: 'Touche simple' },
-  { kind: 'combo', label: 'Combinaison (touche + modificateurs)' },
-  { kind: 'mo', label: 'Couche momentanée (MO)' },
-  { kind: 'holdtap', label: 'Hold-tap (maintien = MO, tap = touche)' },
-  { kind: 'trans', label: 'Transparente' },
-  { kind: 'none', label: 'Aucune action' },
-]);
+// Type d'action avec libellé traduit à la lecture.
+const kindEntry = (kind, key = kind) => ({ kind, get label() { return t(`editor.kinds.${key}`); } });
+
+export const EDITOR_KINDS = Object.freeze([kindEntry('key'), kindEntry('combo'), kindEntry('mo'), kindEntry('holdtap'), kindEntry('trans'), kindEntry('none')]);
 
 /** Types proposés pour un geste de module : formes vues en capture dans les configs. */
-export const GESTURE_KINDS = Object.freeze([
-  { kind: 'key', label: 'Touche simple' },
-  { kind: 'combo', label: 'Combinaison (touche + modificateurs)' },
-  { kind: 'mouse', label: 'Bouton de souris' },
-  { kind: 'none', label: 'Aucune action (effacer)' },
-]);
+export const GESTURE_KINDS = Object.freeze([kindEntry('key'), kindEntry('combo'), kindEntry('mouse'), kindEntry('none', 'noneGesture')]);
 
-const MOUSE_BUTTON_LABELS = { 1: 'M1 (clic gauche)', 2: 'M2 (clic droit)', 4: 'M3 (clic milieu)', 8: 'M4' };
+const MOUSE_BUTTON_KEYS = { 1: 'm1', 2: 'm2', 4: 'm3', 8: 'm4' };
 /** Boutons de souris proposés dans un geste (masques de `MOUSE_BUTTON_MASKS`). */
-export const MOUSE_BUTTONS = Object.freeze(MOUSE_BUTTON_MASKS.map((mask) => ({ mask, label: MOUSE_BUTTON_LABELS[mask] ?? `masque ${mask}` })));
+export const MOUSE_BUTTONS = Object.freeze(
+  MOUSE_BUTTON_MASKS.map((mask) => ({
+    mask,
+    get label() {
+      return MOUSE_BUTTON_KEYS[mask] ? t(`editor.mouseButtons.${MOUSE_BUTTON_KEYS[mask]}`) : t('editor.mouseButtons.mask', { mask });
+    },
+  })),
+);
 
 /** Modificateurs proposés (les droits ne sont pas confirmés : exclus). */
 export const EDITOR_MODIFIERS = Object.freeze(['LCTRL', 'LSHIFT', 'LALT', 'LGUI']);
@@ -68,13 +67,30 @@ export function kindsForLayer(layer) {
  * Liste des usages proposés : page clavier (0x07) puis consumer (0x0C).
  * `plain` : nom simple du mode normal (« Maj d. », « Pavé 7 »).
  */
+function usageOption(page, u, name, prefix, groupKey) {
+  return {
+    page,
+    usage: Number(u),
+    name,
+    // Libellés lus dans la langue courante.
+    get plain() {
+      return plainUsageName(name);
+    },
+    value: `${prefix}:${Number(u).toString(16)}`,
+    groupKey,
+    get group() {
+      return t(`editor.usageGroups.${groupKey}`);
+    },
+  };
+}
+
 export function usageOptions() {
   const opts = [];
   for (const [u, name] of Object.entries(KEYBOARD_USAGES)) {
-    opts.push({ page: PAGE.KEYBOARD, usage: Number(u), name, plain: plainUsageName(name), value: `07:${Number(u).toString(16)}`, group: 'Clavier' });
+    opts.push(usageOption(PAGE.KEYBOARD, u, name, '07', 'keyboard'));
   }
   for (const [u, name] of Object.entries(CONSUMER_USAGES)) {
-    opts.push({ page: PAGE.CONSUMER, usage: Number(u), name, plain: plainUsageName(name), value: `0c:${Number(u).toString(16)}`, group: 'Consumer (média)' });
+    opts.push(usageOption(PAGE.CONSUMER, u, name, '0c', 'consumer'));
   }
   return opts;
 }
@@ -190,7 +206,7 @@ export function sameEditorState(a, b) {
 function modsMask(mods) {
   let m = 0;
   for (const name of mods ?? []) {
-    if (!EDITOR_MODIFIERS.includes(name)) throw new RangeError(`modificateur ${name} non proposé`);
+    if (!EDITOR_MODIFIERS.includes(name)) throw localizedError(RangeError, 'editor.errors.modifierNotOffered', { name });
     m |= MODIFIER_BITS[name];
   }
   return m;
@@ -201,21 +217,21 @@ function modsMask(mods) {
  * une erreur lisible (celle de l'encodeur du noyau le cas échéant).
  */
 export function buildAction(state, { layer = 0, layerIndices = [], gesture = false }) {
-  if (gesture && !GESTURE_KINDS.some((k) => k.kind === state.kind)) throw new RangeError(`type d'action « ${state.kind} » non proposé pour un geste`);
+  if (gesture && !GESTURE_KINDS.some((k) => k.kind === state.kind)) throw localizedError(RangeError, 'editor.errors.kindNotForGesture', { kind: state.kind });
   switch (state.kind) {
     case 'key':
       return encodeKey({ usage: state.usage, page: state.page, mods: 0 });
     case 'combo': {
-      if (state.page !== PAGE.KEYBOARD) throw new RangeError('combinaison : choisissez une touche de la page clavier');
+      if (state.page !== PAGE.KEYBOARD) throw localizedError(RangeError, 'editor.errors.comboKeyboardOnly');
       const mods = modsMask(state.mods);
-      if (!mods) throw new RangeError('combinaison : cochez au moins un modificateur');
+      if (!mods) throw localizedError(RangeError, 'editor.errors.comboNoModifier');
       return encodeKey({ usage: state.usage, page: state.page, mods });
     }
     case 'mo':
-      if (!layerIndices.includes(state.layer)) throw new RangeError(`couche ${state.layer} inexistante`);
+      if (!layerIndices.includes(state.layer)) throw localizedError(RangeError, 'editor.errors.layerMissing', { layer: state.layer });
       return encodeMo(state.layer);
     case 'holdtap':
-      if (!layerIndices.includes(state.layer)) throw new RangeError(`couche ${state.layer} inexistante`);
+      if (!layerIndices.includes(state.layer)) throw localizedError(RangeError, 'editor.errors.layerMissing', { layer: state.layer });
       return encodeHoldTap({
         layer: state.layer,
         tap: { usage: state.usage, page: state.page, mods: 0 },
@@ -223,15 +239,15 @@ export function buildAction(state, { layer = 0, layerIndices = [], gesture = fal
         flavour: HOLD_TAP_FLAVOUR,
       });
     case 'trans':
-      if (layer === 0) throw new RangeError('transparente interdite sur la couche 0 (couche de base)');
+      if (layer === 0) throw localizedError(RangeError, 'editor.errors.transOnBaseLayer');
       return encodeTrans();
     case 'none':
       return encodeNone();
     case 'mouse':
-      if (!gesture) throw new RangeError('bouton de souris : proposé seulement pour les gestes des modules');
-      if (!MOUSE_BUTTONS.some((b) => b.mask === state.button)) throw new RangeError(`bouton de souris ${state.button} non proposé (M1 à M4)`);
+      if (!gesture) throw localizedError(RangeError, 'editor.errors.mouseGestureOnly');
+      if (!MOUSE_BUTTONS.some((b) => b.mask === state.button)) throw localizedError(RangeError, 'editor.errors.mouseButtonNotOffered', { button: state.button });
       return encodeMouse(3, state.button);
     default:
-      throw new RangeError(`type d'action « ${state.kind} » non proposé`);
+      throw localizedError(RangeError, 'editor.errors.kindNotOffered', { kind: state.kind });
   }
 }

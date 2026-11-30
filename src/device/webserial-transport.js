@@ -29,6 +29,8 @@
  *   - `disconnected`, `closed` : état en lecture seule.
  */
 
+import { localizedError } from '../i18n/index.js';
+
 export const NAYA_VENDOR_ID = 0x37d1;
 export const NAYA_LEFT_PRODUCT_ID = 0x0064;
 export const LEFT_PORT_FILTER = Object.freeze({ usbVendorId: NAYA_VENDOR_ID, usbProductId: NAYA_LEFT_PRODUCT_ID });
@@ -46,13 +48,13 @@ export function isWebSerialAvailable(nav = globalThis.navigator) {
 }
 
 export function requestLeftPort(serial = globalThis.navigator?.serial) {
-  if (!serial) return Promise.reject(new Error('Web Serial indisponible dans ce navigateur'));
+  if (!serial) return Promise.reject(localizedError(Error, 'errors.transport.unavailable'));
   return serial.requestPort({ filters: [{ ...LEFT_PORT_FILTER }] });
 }
 
 export class WebSerialTransport {
   constructor(port, { onDisconnect = null, onError = null, closeTimeoutMs = CLOSE_STEP_TIMEOUT_MS } = {}) {
-    if (!port || typeof port.open !== 'function') throw new TypeError('WebSerialTransport : port série attendu');
+    if (!port || typeof port.open !== 'function') throw localizedError(TypeError, 'errors.transport.portExpected');
     this.port = port;
     this.onDisconnect = onDisconnect;
     this.onError = onError;
@@ -83,7 +85,7 @@ export class WebSerialTransport {
     await this.port.open({ ...SERIAL_OPTIONS });
     try {
       await this.port.setSignals({ dataTerminalReady: true });
-      if (!this.port.writable) throw new Error('port ouvert sans flux d’écriture');
+      if (!this.port.writable) throw localizedError(Error, 'errors.transport.notWritable');
       this._writer = this.port.writable.getWriter();
     } catch (e) {
       try {
@@ -102,9 +104,9 @@ export class WebSerialTransport {
   }
 
   async write(bytes) {
-    if (this.closed || this._closing) throw new Error('port série fermé');
-    if (this.disconnected) throw new Error('clavier déconnecté');
-    if (!this._writer) throw new Error('port série non ouvert');
+    if (this.closed || this._closing) throw localizedError(Error, 'errors.transport.closed');
+    if (this.disconnected) throw localizedError(Error, 'errors.transport.disconnected');
+    if (!this._writer) throw localizedError(Error, 'errors.transport.notOpen');
     this._pendingWrites++;
     try {
       await this._writer.write(bytes);
@@ -197,7 +199,7 @@ export class WebSerialTransport {
     if (this._writer) {
       if (stuck) {
         // Écriture bloquée : on abandonne le flux plutôt que d'attendre sa fin.
-        await this._bounded(Promise.resolve().then(() => this._writer.abort(new Error('fermeture'))));
+        await this._bounded(Promise.resolve().then(() => this._writer.abort(localizedError(Error, 'errors.transport.closing'))));
       }
       try {
         this._writer.releaseLock();

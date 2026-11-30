@@ -17,6 +17,8 @@
  *   `readI32le(bytes, off)`.
  */
 
+import { localizedError } from '../i18n/index.js';
+
 const HEX = '0123456789abcdef';
 
 /** Un octet → deux chiffres hexadécimaux minuscules. */
@@ -31,10 +33,10 @@ export function toHex(bytes, sep = ' ') {
 
 /** Texte hexadécimal → octets. Lève une erreur si le texte est invalide. */
 export function fromHex(text) {
-  if (typeof text !== 'string') throw new TypeError('fromHex : texte attendu');
+  if (typeof text !== 'string') throw localizedError(TypeError, 'errors.bytes.textExpected');
   const clean = text.replace(/[\s:-]/g, '');
   if (clean.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(clean)) {
-    throw new Error(`fromHex : hexadécimal invalide « ${text.slice(0, 40)} »`);
+    throw localizedError(Error, 'errors.bytes.invalidHex', { text: text.slice(0, 40) });
   }
   const out = new Uint8Array(clean.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
@@ -61,7 +63,7 @@ export function concatBytes(...parts) {
   let off = 0;
   for (const arr of norm) {
     for (const b of arr) {
-      if (!Number.isInteger(b) || b < 0 || b > 255) throw new RangeError(`octet invalide : ${b}`);
+      if (!Number.isInteger(b) || b < 0 || b > 255) throw localizedError(RangeError, 'errors.bytes.invalidByte', { value: String(b) });
       out[off++] = b;
     }
   }

@@ -50,6 +50,7 @@
  *   geste, octets lus sur le clavier.
  */
 
+import { localizedError, msg, t } from '../i18n/index.js';
 import { toHex } from '../protocol/bytes.js';
 import { actionOf, decodeAction, encodeNone, isNoneAction } from '../protocol/records.js';
 import { setModuleGesture, setModuleSetting } from '../model/profile.js';
@@ -84,7 +85,7 @@ export const COMBINED_NONE = 'none';
 /** Choix du sélecteur « Valeur combinée » : aucune action, puis le catalogue de NayaFlow. */
 export function combinedOptions() {
   return [
-    { key: COMBINED_NONE, label: 'Aucune action' },
+    { key: COMBINED_NONE, label: t('modules.combined.none') },
     ...Object.entries(COMBINED_VALUES).map(([key, v]) => ({ key, label: v.label })),
   ];
 }
@@ -110,7 +111,11 @@ export function moduleConfigEntries(profile) {
         index: e.index,
         typeByte: e.b2,
         info,
-        label: info ? `${info.name} — config ${e.index}` : `Config ${e.index} — ${e.b2 === MODULE_TYPE.EMPTY ? 'vide' : `type 0x${e.b2.toString(16)}`}`,
+        label: info
+          ? t('modules.entry.named', { name: info.name, index: e.index })
+          : e.b2 === MODULE_TYPE.EMPTY
+            ? t('modules.entry.empty', { index: e.index })
+            : t('modules.entry.unknownType', { index: e.index, type: e.b2.toString(16) }),
         listName: e.name,
       };
     })
@@ -125,11 +130,11 @@ export function defaultModuleConfig(profile) {
 function readValueWarning(def, byte) {
   if (!Number.isInteger(byte)) return null;
   if (def.index === TICK_ANGLE_INDEX) {
-    if (byte === 0) return 'angle 0 : nombre de crans non calculable';
-    if (!TICK_ANGLES.has(byte)) return `angle ${byte}° hors de ce que propose NayaFlow (5 à 170 crans)`;
+    if (byte === 0) return t('modules.warning.angleZero');
+    if (!TICK_ANGLES.has(byte)) return t('modules.warning.angleOutside', { angle: byte });
     return null;
   }
-  if (byte < def.min || byte > def.max) return `valeur ${byte} hors des bornes ${def.min}-${def.max} de l'interface NayaFlow`;
+  if (byte < def.min || byte > def.max) return t('modules.warning.outOfBounds', { value: byte, min: def.min, max: def.max });
   return null;
 }
 
@@ -145,7 +150,7 @@ export function settingRows({ reference, target, configIndex, chosenTicks = null
   return settingDefs(typeByte).map((def) => {
     const rec = recordOf(target, configIndex, def.index);
     const refRec = recordOf(reference, configIndex, def.index);
-    const shape = rec ? settingRecordShapeProblems(rec.raw) : ['enregistrement absent'];
+    const shape = rec ? settingRecordShapeProblems(rec.raw) : [msg('modules.problem.recordMissing')];
     const byte = shape.length ? null : rec.value;
     const readByte = refRec && !settingRecordShapeProblems(refRec.raw).length ? refRec.value : null;
     const isTicks = def.index === TICK_ANGLE_INDEX;
@@ -168,17 +173,18 @@ export function settingRows({ reference, target, configIndex, chosenTicks = null
       readAngle: isTicks ? readByte : null,
       warning: def.control === 'readonly' ? null : readValueWarning(def, byte),
       readWarning: def.control === 'readonly' ? null : readValueWarning(def, readByte),
-      problem: shape.length ? shape.join(' ; ') : null,
+      problem: shape.length ? shape.join(t('modules.problem.separator')) : null,
     };
   });
 }
 
 function actionInfo(rec) {
-  if (!rec) return { action: 'absent', plain: 'absent', hex: '', empty: false };
+  if (!rec) return { action: t('modules.action.absent'), plain: t('modules.action.absent'), hex: '', empty: false };
   const d = decodeAction(actionOf(rec));
   // `[i] 00 00` : emplacement vide, pas une liaison bluetooth.
   const empty = d.behaviour === 'empty';
-  return { action: empty ? 'emplacement vide' : d.label, plain: empty ? 'emplacement vide' : plainActionLabel(d).full, hex: toHex(rec.raw), empty };
+  const emptyText = t('modules.action.emptySlot');
+  return { action: empty ? emptyText : d.label, plain: empty ? emptyText : plainActionLabel(d).full, hex: toHex(rec.raw), empty };
 }
 
 /**
@@ -290,9 +296,9 @@ export function applyGestureEdit(reference, target, configIndex, slot, state, { 
 /** Refuse un emplacement non affiché, ou qui ne s'écrit qu'en valeur combinée (Tune 0x14). */
 function checkSeparatelyEditable(reference, configIndex, slot) {
   const found = gestureOfSlot(typeOf(reference, configIndex), slot);
-  if (!found) throw new RangeError(`emplacement 0x${slot.toString(16)} non modifiable`);
+  if (!found) throw localizedError(RangeError, 'modules.errors.slotNotEditable', { slot: slot.toString(16) });
   if (found.half.combinedOnly) {
-    throw new RangeError(`${found.gesture.label}, ${found.half.label} (0x${slot.toString(16)}) : modifiable seulement par la valeur combinée`);
+    throw localizedError(RangeError, 'modules.errors.combinedOnly', { gesture: found.gesture.label, half: found.half.label, slot: slot.toString(16) });
   }
 }
 
@@ -309,10 +315,10 @@ export function applyCombinedValue(reference, target, configIndex, gestureKey, v
     .flatMap((g) => g.gestures)
     .find((g) => g.key === gestureKey);
   if (!gesture || !gesture.combinable || gesture.readonly) {
-    throw new RangeError(`valeur combinée non proposée pour « ${gestureKey} »`);
+    throw localizedError(RangeError, 'modules.errors.combinedNotOffered', { gesture: String(gestureKey) });
   }
   if (valueKey !== COMBINED_NONE && !Object.hasOwn(COMBINED_VALUES, valueKey ?? '')) {
-    throw new RangeError(`${gesture.label} : valeur combinée « ${valueKey} » inconnue`);
+    throw localizedError(RangeError, 'modules.errors.combinedUnknown', { gesture: gesture.label, value: String(valueKey) });
   }
   const { first, second } = valueKey === COMBINED_NONE ? { first: encodeNone(), second: encodeNone() } : combinedActions(valueKey, false);
   const same = (slot, bytes) => toHex(actionOf(recordOf(target, configIndex, slot))) === toHex(bytes);
@@ -358,10 +364,10 @@ export function applySetting(reference, target, configIndex, index, value) {
 /** Remet l'enregistrement lu sur le clavier, réglage ou geste (sans contrôle : c'est la lecture). */
 export function resetRecord(reference, target, configIndex, index) {
   const refRec = recordOf(reference, configIndex, index);
-  if (!refRec) throw new RangeError(`config ${configIndex} : enregistrement 0x${index.toString(16)} absent de la lecture`);
+  if (!refRec) throw localizedError(RangeError, 'modules.errors.recordNotRead', { config: configIndex, index: index.toString(16) });
   const next = target.clone();
   const c = next.moduleConfig(configIndex);
-  if (!c) throw new RangeError(`config ${configIndex} inexistante`);
+  if (!c) throw localizedError(RangeError, 'modules.errors.configMissing', { config: configIndex });
   c.records = c.records.map((r) => (r.index === index ? refRec : r));
   return next;
 }

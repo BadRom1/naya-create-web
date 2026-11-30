@@ -13,6 +13,10 @@ import {
   usageForCode,
   usagesForCode,
 } from '../src/ui/keycodes.js';
+import { setLocale } from '../src/i18n/index.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const demo = fromBackup(readFileSync(new URL('../demo/demo-profile.json', import.meta.url), 'utf8'));
 const layer0 = demo.layer(0).records;

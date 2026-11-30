@@ -43,9 +43,18 @@
  * - `roundedOutlinePath(outline, radius) → string` : attribut `d` SVG.
  */
 
+import { t } from '../i18n/index.js';
+
 export const BOARD = Object.freeze({ width: 988, height: 294 });
 
-export const SIDE_NAMES = Object.freeze({ left: 'gauche', right: 'droite' });
+export const SIDE_NAMES = Object.freeze({
+  get left() {
+    return t('layout.side.left');
+  },
+  get right() {
+    return t('layout.side.right');
+  },
+});
 
 /*
  * Contours de la moitié gauche : [largeur, hauteur, ordonnée du libellé, sommets].
@@ -230,15 +239,16 @@ export function keyPosition(index) {
   return BY_INDEX.get(index) ?? null;
 }
 
-const THUMB_PLACES = ['intérieur', 'milieu', 'extérieur'];
-const THUMB_SIDES = { left: 'gauche', right: 'droit' };
+const THUMB_PLACES = ['inner', 'middle', 'outer'];
 
 /** « moitié droite, rangée 2 », « pouce gauche, extérieur » ; « hors grille » sinon. */
 export function describePosition(index) {
   const k = keyPosition(index);
-  if (!k) return 'hors grille';
-  if (k.cluster === 'thumb') return `pouce ${THUMB_SIDES[k.side]}, ${THUMB_PLACES[k.column - 1]}`;
-  return `moitié ${SIDE_NAMES[k.side]}, rangée ${k.row}`;
+  if (!k) return t('layout.offGrid');
+  if (k.cluster === 'thumb') {
+    return t('layout.thumb', { side: t(`layout.thumbSide.${k.side}`), place: t(`layout.thumbPlace.${THUMB_PLACES[k.column - 1]}`) });
+  }
+  return t('layout.half', { side: SIDE_NAMES[k.side], row: k.row });
 }
 
 /**
@@ -249,7 +259,7 @@ export function describePosition(index) {
 export function describePlace(index) {
   const k = keyPosition(index);
   if (!k || k.cluster === 'thumb') return describePosition(index);
-  return `moitié ${SIDE_NAMES[k.side]}, rangée ${k.row}, colonne ${k.column} depuis le bord`;
+  return t('layout.place', { side: SIDE_NAMES[k.side], row: k.row, column: k.column });
 }
 
 const center = (k) => [k.x + k.w / 2, k.y + k.h / 2];

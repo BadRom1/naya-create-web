@@ -35,6 +35,7 @@
  * (touche choisie, ou la première), les flèches passent à la touche voisine.
  */
 
+import { t } from '../i18n/index.js';
 import { h, svg } from './dom.js';
 import { actionIconContent } from './action-icons.js';
 import { hexIndex } from './format.js';
@@ -96,16 +97,16 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
   // Mode normal : seules les LED des touches se choisissent (sur le plateau).
   if (!debug && sel && sel.index > 0x49) sel = null;
   const describe = (index) => {
-    if (index > 0x49) return `LED ${hexIndex(index)} (hors touches, correspondance non vérifiée)`;
+    if (index > 0x49) return t('led.describe.notKey', { led: hexIndex(index) });
     const k = keyLabel(index);
-    if (debug) return `touche ${hexIndex(index)} « ${k.main} » (${k.description})`;
+    if (debug) return t('led.describe.keyDebug', { led: hexIndex(index), main: k.main, description: k.description });
     // Mode normal : une touche transparente ou sans action n'a pas de libellé (comme sur le plateau Keymap).
-    return k.main ? `touche « ${k.main} » (${k.description})` : `touche (${k.description})`;
+    return k.main ? t('led.describe.key', { main: k.main, description: k.description }) : t('led.describe.keyNoLabel', { description: k.description });
   };
 
   const mapButtons = h(
     'div',
-    { class: 'toolbar led-maps', role: 'group', 'aria-label': 'Carte LED (une par couche)' },
+    { class: 'toolbar led-maps', role: 'group', 'aria-label': t('led.maps.aria') },
     target.ledMaps.map(({ index }) =>
       h(
         'button',
@@ -119,13 +120,13 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
   const effectSection = h(
     'section',
     { class: 'led-effect', 'aria-labelledby': 'led-effect-title' },
-    h('h3', { id: 'led-effect-title' }, `Effet de la couche (${layerName(mapIndex)})`),
+    h('h3', { id: 'led-effect-title' }, t('led.effect.title', { layer: layerName(mapIndex) })),
     effect
       ? [
           h(
             'p',
             { class: `led-edit-row${effect.modified ? ' modified' : ''}` },
-            h('label', { for: 'led-effect' }, `Effet de la couche, ${layerName(mapIndex)} : `),
+            h('label', { for: 'led-effect' }, t('led.effect.label', { layer: layerName(mapIndex) })),
             h(
               'select',
               {
@@ -138,29 +139,31 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
               effect.known ? null : h('option', { value: String(effect.value), selected: true, disabled: true }, effect.label),
               effect.options.map((o) => h('option', { value: String(o.value), selected: o.value === effect.value }, o.name)),
             ),
-            effect.modified ? h('span', { class: 'hint' }, ` · lu : ${effect.readLabel ?? '(absent)'}`) : null,
-            effect.modified ? h('span', { class: 'badge warn' }, 'modifié') : null,
+            effect.modified
+              ? h('span', { class: 'hint' }, effect.readLabel === null ? t('led.effect.readMissing') : t('led.effect.read', { value: effect.readLabel }))
+              : null,
+            effect.modified ? h('span', { class: 'badge warn' }, t('led.badge.modified')) : null,
             ' ',
             h(
               'button',
               { type: 'button', id: 'led-effect-reset', disabled: !editable || !effect.modified, onclick: () => handlers.onEffectReset() },
-              'Rétablir la valeur lue',
+              t('led.restore'),
             ),
           ),
           h(
             'div',
             { class: 'hint', id: 'led-effect-help' },
-            h('ul', {}, effect.options.map((o) => h('li', {}, h('strong', {}, o.name), ` : ${o.help}.`))),
+            h('ul', {}, effect.options.map((o) => h('li', {}, h('strong', {}, o.name), t('led.effect.helpItem', { help: o.help })))),
             debug
               ? h(
                   'p',
                   {},
-                  'La vitesse et la luminosité ne sont pas des réglages de couche : elles se règlent depuis le clavier, par les actions LED (touches ou gestes « LED »).',
+                  t('led.effect.speedNote'),
                 )
               : null,
           ),
         ]
-      : h('p', { class: 'hint' }, `${layerName(mapIndex)} absente de la liste des couches : effet inconnu.`),
+      : h('p', { class: 'hint' }, t('led.effect.missing', { layer: layerName(mapIndex) })),
   );
 
   const onBoard = KEY_LAYOUT.filter((k) => rows.has(k.index));
@@ -185,7 +188,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         class: 'board led-board',
         style: { aspectRatio: `${BOARD.width} / ${BOARD.height}` },
         role: 'group',
-        'aria-label': `LED des touches, ${layerName(mapIndex)} (flèches : touche voisine)`,
+        'aria-label': t('led.board.aria', { layer: layerName(mapIndex) }),
         onkeydown: onBoardKeydown,
       },
       onBoard.map((k) => {
@@ -201,10 +204,19 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
             dataset: { led: String(k.index) },
             tabindex: k.index === tabStop ? '0' : '-1',
             'aria-pressed': String(selected === k.index),
-            'aria-label': debug
-              ? `LED ${hexIndex(k.index)}, touche « ${label.main} », ${label.description}, couleur ${r.hex}${r.modified ? ', modifiée' : ''}`
-              : `${label.main ? `Touche « ${label.main} »` : `Touche, ${label.full}`}, ${label.description}, couleur ${r.hex}${r.modified ? ', modifiée' : ''}`,
-            title: debug ? `${hexIndex(k.index)} · ${r.hex} · octets ${r.bytes}` : `${label.main ? `« ${label.main} »` : label.full} · ${label.description} · ${r.hex}`,
+            'aria-label': t(debug ? 'led.key.ariaDebug' : label.main ? 'led.key.aria' : 'led.key.ariaNoLabel', {
+              led: hexIndex(k.index),
+              main: label.main,
+              full: label.full,
+              description: label.description,
+              color: r.hex,
+              modified: r.modified ? t('led.key.modifiedSuffix') : '',
+            }),
+            title: debug
+              ? t('led.key.titleDebug', { led: hexIndex(k.index), color: r.hex, bytes: r.bytes })
+              : label.main
+                ? t('led.key.title', { main: label.main, description: label.description, color: r.hex })
+                : t('led.key.titleNoLabel', { full: label.full, description: label.description, color: r.hex }),
             onclick: () => handlers.onSelectLed(k.index, { fromBoard: true }),
           },
           svg(
@@ -223,13 +235,13 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
     : h(
     'p',
     {},
-    h('label', { for: 'led-pick' }, 'LED par numéro : '),
+    h('label', { for: 'led-pick' }, t('led.picker.label')),
     h(
       'select',
       { id: 'led-pick', onchange: (e) => handlers.onSelectLed(e.target.value === '' ? null : Number(e.target.value), { fromBoard: false }) },
-      h('option', { value: '', selected: !sel }, '— choisir une LED —'),
+      h('option', { value: '', selected: !sel }, t('led.picker.none')),
       [...rows.values()].map((r) =>
-        h('option', { value: String(r.index), selected: sel?.index === r.index }, `${describe(r.index)}${r.modified ? ' — modifiée' : ''}`),
+        h('option', { value: String(r.index), selected: sel?.index === r.index }, r.modified ? t('led.picker.optionModified', { led: describe(r.index) }) : describe(r.index)),
       ),
     ),
   );
@@ -237,34 +249,38 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
   const selPanel = sel
     ? h(
         'div',
-        { class: `led-edit${sel.modified ? ' modified' : ''}`, role: 'group', 'aria-label': debug ? `Couleur de la LED ${hexIndex(sel.index)}` : `Couleur de la ${describe(sel.index)}` },
+        {
+          class: `led-edit${sel.modified ? ' modified' : ''}`,
+          role: 'group',
+          'aria-label': debug ? t('led.sel.ariaDebug', { led: hexIndex(sel.index) }) : t('led.sel.aria', { target: describe(sel.index) }),
+        },
         h(
           'p',
           { class: 'led-edit-row' },
           colorInput({
             id: 'led-color-sel',
             value: sel.hex,
-            label: debug ? `Couleur de la LED ${hexIndex(sel.index)}, ${describe(sel.index)} : ` : `Couleur de la ${describe(sel.index)} : `,
+            label: debug ? t('led.sel.labelDebug', { led: hexIndex(sel.index), target: describe(sel.index) }) : t('led.sel.label', { target: describe(sel.index) }),
             disabled: !editable,
             onChange: (hex) => handlers.onColor([sel.index], hex),
           }),
-          h('span', { class: 'mono' }, debug ? ` ${sel.hex} · octets ${sel.bytes}` : ` ${sel.hex}`),
-          sel.modified ? h('span', { class: 'hint' }, ` · lue : ${sel.readHex}`) : null,
+          h('span', { class: 'mono' }, debug ? t('led.sel.bytesDebug', { color: sel.hex, bytes: sel.bytes }) : ` ${sel.hex}`),
+          sel.modified ? h('span', { class: 'hint' }, t('led.sel.read', { color: sel.readHex })) : null,
           ' ',
           h(
             'button',
             { type: 'button', id: 'led-reset-sel', disabled: !editable || !sel.modified, onclick: () => handlers.onReset([sel.index]) },
-            'Rétablir la valeur lue',
+            t('led.restore'),
           ),
         ),
       )
-    : h('p', { class: 'hint' }, debug ? 'Cliquez une touche (ou choisissez une LED dans la liste) pour changer sa couleur.' : 'Cliquez une touche pour changer sa couleur.');
+    : h('p', { class: 'hint' }, t(debug ? 'led.sel.hintDebug' : 'led.sel.hintPlain'));
 
   const bars = h(
     'section',
-    { 'aria-label': 'Barres lumineuses' },
-    h('h3', {}, 'Barres lumineuses'),
-    h('p', { class: 'hint' }, debug ? 'Une couleur pour les 24 LED de la barre, comme dans NayaFlow.' : 'Une couleur pour toute la barre.'),
+    { 'aria-label': t('led.bars.title') },
+    h('h3', {}, t('led.bars.title')),
+    h('p', { class: 'hint' }, t(debug ? 'led.bars.hintDebug' : 'led.bars.hintPlain')),
     model.bars.map((b) =>
       h(
         'p',
@@ -272,18 +288,18 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         colorInput({
           id: `led-bar-${b.key}`,
           value: b.hex ?? LED_OFF,
-          label: debug ? `${b.label} (LED ${hexIndex(b.first)}-${hexIndex(b.last)}) : ` : `${b.label} : `,
+          label: debug ? t('led.bars.labelDebug', { bar: b.label, first: hexIndex(b.first), last: hexIndex(b.last) }) : t('led.bars.label', { bar: b.label }),
           disabled: !editable || !b.indices.length,
           onChange: (hex) => handlers.onColor(b.indices, hex),
         }),
         h('span', { class: 'mono' }, ` ${b.hex ?? '—'}`),
-        b.mixed ? h('span', { class: 'badge warn' }, 'mixte') : null,
-        b.modified ? h('span', { class: 'badge warn' }, 'modifiée') : null,
+        b.mixed ? h('span', { class: 'badge warn' }, t('led.badge.mixed')) : null,
+        b.modified ? h('span', { class: 'badge warn' }, t('led.badge.modifiedFeminine')) : null,
         ' ',
         h(
           'button',
           { type: 'button', id: `led-bar-${b.key}-reset`, disabled: !editable || !b.modified, onclick: () => handlers.onReset(b.indices) },
-          'Rétablir la valeur lue',
+          t('led.restore'),
         ),
       ),
     ),
@@ -293,18 +309,16 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
   const wholeKeyboard = h(
     'section',
     { class: 'led-all', 'aria-labelledby': 'led-all-title' },
-    h('h3', { id: 'led-all-title' }, 'Tout le clavier'),
+    h('h3', { id: 'led-all-title' }, t('led.all.title')),
     h(
       'p',
       { class: 'hint', id: 'led-all-hint' },
-      debug
-        ? `Une couleur pour toutes les LED (${allIndices.length} sur ${layerName(mapIndex)} : touches, LED hors touches et barres lumineuses). Les LED déjà de cette couleur ne sont pas réécrites. Attention : noir, gris et blanc s’écrivent tous 00 00 00, c’est-à-dire blanc.`
-        : 'Une couleur pour tout le clavier, sur cette couche ou sur toutes. Attention : noir, gris et blanc donnent tous du blanc.',
+      debug ? t('led.all.hintDebug', { count: allIndices.length, layer: layerName(mapIndex) }) : t('led.all.hintPlain'),
     ),
     h(
       'p',
       { class: `led-edit-row${model.modified ? ' modified' : ''}` },
-      h('label', { for: 'led-all-color' }, 'Couleur pour tout le clavier : '),
+      h('label', { for: 'led-all-color' }, t('led.all.label')),
       h('input', {
         type: 'color',
         id: 'led-all-color',
@@ -319,7 +333,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         onchange: (e) => handlers.onAllColorInput(e.target.value),
       }),
       h('span', { class: 'mono', id: 'led-all-hex' }, ` ${allColor}`),
-      model.modified ? h('span', { class: 'badge warn' }, 'couche modifiée') : null,
+      model.modified ? h('span', { class: 'badge warn' }, t('led.badge.layerModified')) : null,
       ' ',
       h(
         'button',
@@ -327,10 +341,10 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
           type: 'button',
           id: 'led-all-apply',
           disabled: !editable || !allIndices.length,
-          title: `Toutes les LED de ${layerName(mapIndex)}`,
+          title: t('led.all.applyLayerTitle', { layer: layerName(mapIndex) }),
           onclick: () => handlers.onColorWholeMap(document.getElementById('led-all-color')?.value ?? allColor),
         },
-        'Appliquer à la couche',
+        t('led.all.applyLayer'),
       ),
       h(
         'button',
@@ -338,10 +352,10 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
           type: 'button',
           id: 'led-all-apply-maps',
           disabled: !editable,
-          title: 'Toutes les LED de chaque couche',
+          title: t('led.all.applyAllTitle'),
           onclick: () => handlers.onColorAllMaps(document.getElementById('led-all-color')?.value ?? allColor),
         },
-        'Appliquer à toutes les couches',
+        t('led.all.applyAll'),
       ),
       h(
         'button',
@@ -349,10 +363,10 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
           type: 'button',
           id: 'led-all-reset',
           disabled: !editable || !model.modified,
-          title: `Remet toutes les LED de ${layerName(mapIndex)} à la valeur lue sur le clavier`,
+          title: t('led.all.resetTitle', { layer: layerName(mapIndex) }),
           onclick: () => handlers.onReset(allIndices),
         },
-        'Tout rétablir (couche)',
+        t('led.all.reset'),
       ),
     ),
   );
@@ -364,14 +378,14 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
       ? h(
       'p',
       { class: 'hint' },
-      'Chaque LED porte 3 octets : la teinte en degrés (0-359, u16 little-endian) puis la saturation (0-100), tronquées. ',
-      h('strong', {}, 'La luminosité n’est pas transmise : le clavier l’ignore'),
-      ' (noir, blanc et gris donnent tous 00 00 00, soit du blanc). Les couleurs sont donc affichées à pleine luminosité. Seules les LED modifiées sont écrites. N° de LED = position de la touche ; 0x58-0x6F et 0x70-0x87 sont les deux barres lumineuses.',
+      t('led.screen.hintBefore'),
+      h('strong', {}, t('led.screen.hintStrong')),
+      t('led.screen.hintAfter'),
     )
       : null,
     mapButtons,
     error ? h('p', { class: 'error', role: 'alert' }, error) : null,
-    editable ? null : h('p', { class: 'hint' }, 'Édition indisponible (lecture seule, opération en cours ou clavier déconnecté).'),
+    editable ? null : h('p', { class: 'hint' }, t('led.screen.readOnly')),
     effectSection,
     board,
     picker,
@@ -382,7 +396,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
       ? h(
           'details',
           { class: 'module-raw', open: rawOpen, ontoggle: (e) => handlers.onRawToggle(e.target.open) },
-          h('summary', {}, 'Octets bruts des cartes LED'),
+          h('summary', {}, t('led.screen.rawSummary')),
           rawView,
         )
       : null,

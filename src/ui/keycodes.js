@@ -27,6 +27,7 @@ import { KEYBOARD_USAGES, PAGE } from '../protocol/hid.js';
 import { BEHAVIOUR, actionOf, decodeAction } from '../protocol/records.js';
 import { hexIndex, plainUsageName, shortUsageName } from './format.js';
 import { describePlace, describePosition } from './layout.js';
+import { t } from '../i18n/index.js';
 
 function buildTable() {
   const t = {};
@@ -159,17 +160,17 @@ const whereHex = (i) => `${hexIndex(i)} (${describePosition(i)})`;
 
 export function findMessage({ code, usage, positions }, { plain = false } = {}) {
   if (usage === null || usage === undefined) {
-    return plain ? `« ${code || '?'} » : touche non reconnue.` : `« ${code || '?'} » : touche non reconnue (pas d’usage HID connu pour ce code).`;
+    return t(plain ? 'find.unknownPlain' : 'find.unknown', { code: code || '?' });
   }
   // Mode normal : place complète (colonne comprise) et nom du plateau (« Maj », « ⌫ »).
   const where = plain ? describePlace : whereHex;
   const raw = KEYBOARD_USAGES[usage] ?? `0x${usage.toString(16)}`;
   const name = plain ? plainUsageName(raw) : shortUsageName(raw);
   if (!positions.length) {
-    return `${name} : aucune position trouvée sur la couche 0 (touche de couche, de pouce ou sur une autre couche).`;
+    return t('find.none', { name });
   }
-  if (positions.length === 1) return `${name} → position ${where(positions[0])}`;
-  return `${name} → ${positions.length} positions : ${positions.map(where).join(', ')}`;
+  if (positions.length === 1) return t('find.one', { name, where: where(positions[0]) });
+  return t('find.many', { name, count: positions.length, list: positions.map(where).join(', ') });
 }
 
 /** Cibles dont la saisie n'est jamais captée par le mode « Trouver une touche ». */

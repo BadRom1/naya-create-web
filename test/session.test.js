@@ -12,6 +12,11 @@ import { FOLLOW_UP_DESCRIPTION, MEDIA_ID_ECHO, Session } from '../src/device/ses
 import { FakeKeyboard } from '../src/device/fake-keyboard.js';
 import { readEpisodes } from './helpers/fixtures.js';
 import { FAST_TIMING, LEFT_USB } from './helpers/replay-transport.js';
+import { setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
 const isSet = (f) => f.type === 0xfe && f.cmd === 0x100a;
@@ -52,8 +57,8 @@ for (const [name, fault, reason] of READBACK_FAULTS) {
     assert.equal(report.written.length, 2, 'les deux écritures ont été accusées');
     assert.equal(report.verification.identical, false);
     assert.equal(report.verification.differences, null);
-    assert.match(report.verification.error, reason);
-    assert.match(report.verification.problems[0], /état du clavier inconnu/);
+    assert.match(String(report.verification.error), reason);
+    assert.match(String(report.verification.problems[0]), /état du clavier inconnu/);
     assert.equal(report.activityTimeouts, null);
     assert.ok(!fake.received.slice(before).some(isSet), 'pas de SET ACTIVITY TIMEOUTS');
 
@@ -62,7 +67,7 @@ for (const [name, fault, reason] of READBACK_FAULTS) {
     assert.equal(session.canWrite(), false);
     assert.ok(session.writeBlockers().some((b) => /aucune lecture complète/.test(b)));
     assert.ok(session.writeBlockers().some((b) => /état du clavier inconnu/.test(b)));
-    await assert.rejects(session.flash(plan, { target }), /écriture interdite/);
+    await assert.rejects(session.flash(plan, { target }), fr(/écriture interdite/));
     await session.close();
   });
 }
@@ -106,7 +111,7 @@ test('I2 : pendant un flash, une trame stricte reçue avant l’envoi arrête to
   const report = await session.flash(plan, { target });
   assert.equal(report.ok, false);
   assert.equal(report.failure.command, 0);
-  assert.match(report.failure.reason, /avant l'envoi/);
+  assert.match(String(report.failure.reason), /avant l'envoi/);
   assert.equal(fake.received.slice(before).filter(isRemapWrite).length, 0, 'aucune écriture envoyée');
   assert.equal(session.writeLocked, true);
   await session.close();
@@ -140,7 +145,7 @@ test('I3 : simulation sans délais lus → trame annoncée mais indisponible', a
   const plan = diffToWritePlan(original, setKey(original, 2, 16, encodeKey({ usage: 0x0e, mods: 0x03 })));
   const sim = await session.flash(plan, { simulate: true });
   assert.equal(sim.followUp.frame, null);
-  assert.match(sim.followUp.description, /non lus/);
+  assert.match(String(sim.followUp.description), /non lus/);
 });
 
 // --- I5 ---------------------------------------------------------------------
@@ -155,7 +160,7 @@ test('I5 : transport.write sans fin → session non fiable, écriture verrouill�
     },
   };
   const session = new Session(transport, { usbInfo: LEFT_USB, timing: { ...FAST_TIMING, writeTimeoutMs: 40 } });
-  await assert.rejects(session.detect(), /écriture série sans fin/);
+  await assert.rejects(session.detect(), fr(/écriture série sans fin/));
   assert.equal(session.unreliable, true);
   assert.equal(session.writeLocked, true);
   assert.ok(session.writeBlockers().some((b) => /non fiable/.test(b)));
@@ -166,7 +171,7 @@ test('I5 : transport.write sans fin → session non fiable, écriture verrouill�
 test('I5 : close() aboutit même si transport.close ne se termine jamais', async () => {
   const transport = { write: () => new Promise(() => {}), setOnData() {}, close: () => new Promise(() => {}) };
   const session = new Session(transport, { timing: { ...FAST_TIMING, writeTimeoutMs: 30 } });
-  await assert.rejects(session.detect(), /sans fin/);
+  await assert.rejects(session.detect(), fr(/sans fin/));
   await session.close();
 });
 
@@ -179,8 +184,8 @@ test('I5 : écriture bloquée pendant un flash → échec, pas de relecture, pro
   const before = fake.received.length;
   const report = await session.flash(plan, { target });
   assert.equal(report.ok, false);
-  assert.match(report.failure.reason, /sans fin/);
-  assert.match(report.readback.error, /non fiable/);
+  assert.match(String(report.failure.reason), /sans fin/);
+  assert.match(String(report.readback.error), /non fiable/);
   assert.equal(fake.received.length, before, 'plus rien n’est envoyé');
   assert.equal(session.profile, null);
   assert.equal(session.canWrite(), false);

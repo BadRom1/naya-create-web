@@ -22,6 +22,10 @@ import {
   shortcutFor,
   tileIcon,
 } from '../src/ui/action-icons.js';
+import { setLocale } from '../src/i18n/index.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 installFakeDom();
 

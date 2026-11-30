@@ -26,6 +26,11 @@ import { Session, planToFrames } from '../src/device/session.js';
 import { FakeKeyboard } from '../src/device/fake-keyboard.js';
 import { loadFixture, moduleEpisodes, readEpisodes, withModuleRead } from './helpers/fixtures.js';
 import { FAST_TIMING, LEFT_USB } from './helpers/replay-transport.js';
+import { errorMessage, setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const base = readEpisodes('lecture')[0].profile;
 const eps = moduleEpisodes('couleurs');
@@ -165,9 +170,9 @@ test('valeurs inscriptibles : teinte 0..359, saturation 0..100, gris = 00 00 00'
   assert.match(ledValueProblems(Uint8Array.of(0x68, 0x01, 0x64)).join(), /teinte 360° hors 0\.\.359/);
   assert.match(ledValueProblems(Uint8Array.of(0, 0, 101)).join(), /saturation 101 hors 0\.\.100/);
   assert.match(ledValueProblems(Uint8Array.of(0, 0)).join(), /3 octets/);
-  assert.throws(() => setLedValues(BEFORE, 2, [0x45], [0xff, 0xff, 0xff]), /couleur de LED refusée/);
-  assert.throws(() => setLedValues(BEFORE, 7, [0x45], [0, 0, 0x64]), /carte LED 7 inexistante/);
-  assert.throws(() => setLedValues(BEFORE, 2, [0x88], [0, 0, 0x64]), /absent/);
+  assert.throws(() => setLedValues(BEFORE, 2, [0x45], [0xff, 0xff, 0xff]), fr(/couleur de LED refusée/));
+  assert.throws(() => setLedValues(BEFORE, 7, [0x45], [0, 0, 0x64]), fr(/carte LED 7 inexistante/));
+  assert.throws(() => setLedValues(BEFORE, 2, [0x88], [0, 0, 0x64]), fr(/absent/));
 });
 
 // --- Modèle de l'onglet LED : jamais de réécriture d'une LED non modifiée ---------------
@@ -271,8 +276,8 @@ test('plus de 60 LED modifiées sur une carte : plusieurs commandes 0x100E pour 
   // Avec d'autres cartes : les commandes restent groupées par carte croissante.
   const both = applyLedColor(AFTER, tAll, 0, [0x05], '#ff0000');
   assert.deepEqual(diffToWritePlan(AFTER, both).map((c) => c.index), [0, 2, 2, 2]);
-  assert.throws(() => applyLedColor(AFTER, AFTER, 1, [0x88], '#0000ff'), /LED 0x88 absente/);
-  assert.throws(() => applyLedColor(AFTER, AFTER, 9, [0], '#0000ff'), /carte LED 9 inexistante/);
+  assert.throws(() => applyLedColor(AFTER, AFTER, 1, [0x88], '#0000ff'), fr(/LED 0x88 absente/));
+  assert.throws(() => applyLedColor(AFTER, AFTER, 9, [0], '#0000ff'), fr(/carte LED 9 inexistante/));
   assert.throws(() => applyLedColor(AFTER, AFTER, 1, [0], 'rouge'), RangeError);
 });
 
@@ -295,7 +300,7 @@ function ledCommands(plan, device) {
 test('tout le clavier : liste des LED d’une carte (0x00-0x87, touches, hors touches et barres)', () => {
   const all = Array.from({ length: LED_COUNT }, (_, i) => i);
   for (const { index } of AFTER.ledMaps) assert.deepEqual(allLedIndices(AFTER, index), all);
-  assert.throws(() => allLedIndices(AFTER, 9), /carte LED 9 inexistante/);
+  assert.throws(() => allLedIndices(AFTER, 9), fr(/carte LED 9 inexistante/));
 });
 
 test('tout le clavier, « Appliquer à la couche » (carte 2 réelle) : 3 commandes de LED croissantes, LED déjà de la couleur exclues', () => {
@@ -383,7 +388,7 @@ test('liste blanche : contenu de WRITE LED MAP DATA (0x100E)', () => {
   // Trame réelle de NayaFlow et bornes incluses.
   assertAllowed(decodeFrame(fromHex(CAPTURED_LED_WRITE)), ctx);
   assertAllowed(led([0, 0x00, 0x67, 0x01, 0x64, 0x87, 0x00, 0x00, 0x00]), ctx);
-  const deny = (data, pattern) => assert.throws(() => assertAllowed(led(data), ctx), (e) => e instanceof WhitelistError && pattern.test(e.message));
+  const deny = (data, pattern) => assert.throws(() => assertAllowed(led(data), ctx), (e) => e instanceof WhitelistError && pattern.test(errorMessage(e, 'fr')));
   deny([2, 0x45, 0xff, 0xff, 0xff], /LED 0x45 : teinte 65535° hors 0\.\.359 ; saturation 255 hors 0\.\.100/);
   deny([2, 0x88, 0x00, 0x00, 0x64], /LED 0x88 hors 0x00-0x87/);
   deny([2, 0x46, 0x00, 0x00, 0x64, 0x45, 0x00, 0x00, 0x64], /LED 0x45 : n° de LED non strictement croissants/);
@@ -392,7 +397,7 @@ test('liste blanche : contenu de WRITE LED MAP DATA (0x100E)', () => {
   deny([2], /DATA de 1 octets/);
   deny([2, 0x45, 0x68, 0x01, 0x64], /LED 0x45 : teinte 360° hors 0\.\.359/);
   deny([2, 0x45, 0x00, 0x00, 0x65], /LED 0x45 : saturation 101 hors 0\.\.100/);
-  assert.throws(() => assertAllowed(decodeFrame(fromHex(CAPTURED_LED_WRITE)), {}), /écriture non activée/);
+  assert.throws(() => assertAllowed(decodeFrame(fromHex(CAPTURED_LED_WRITE)), {}), fr(/écriture non activée/));
 });
 
 // --- Bout en bout : faux clavier ----------------------------------------------------

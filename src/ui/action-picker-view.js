@@ -33,6 +33,7 @@ import { usageName } from '../protocol/hid.js';
 import { EDITOR_MODIFIERS } from './editor-model.js';
 import { SPECIAL_ICONS, actionIcon, actionIconContent, pickerSlotIcon, tileIcon } from './action-icons.js';
 import { MODIFIER_LABELS, SLOT_NAMES, comboLabel, holdAvailable, modifierStatus, searchTiles, slotView, specialStatus, tileStatus } from './action-picker-model.js';
+import { t } from '../i18n/index.js';
 
 // ---------------------------------------------------------------------------
 // Panneau de la touche choisie
@@ -54,7 +55,7 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
   const name = SLOT_NAMES[slot];
   const icon = view.empty || unsupported ? null : pickerSlotIcon(picker, slot, { debug });
   // Raccourci reconnu (Ctrl+C…) : son nom dans l'infobulle et le nom accessible, « Copier (Ctrl+C) ».
-  const described = icon?.shortcut ? `${icon.shortcut.label} (${comboLabel(icon.shortcut.mods, usageNameOfTap(picker))})` : unsupported ? currentLabel : view.title;
+  const described = icon?.shortcut ? t('picker.view.shortcutDescribed', { label: icon.shortcut.label, combo: comboLabel(icon.shortcut.mods, usageNameOfTap(picker)) }) : unsupported ? currentLabel : view.title;
   const length = [...(shown ?? '')].length;
   const size = icon ? ' has-icon' : length > 9 ? ' tile-long2' : length > 4 ? ' tile-long' : '';
   return h(
@@ -70,8 +71,8 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
           id: `kp-slot-${slot}`,
           class: 'slot-select',
           'aria-pressed': String(active),
-          'aria-label': `${name} : ${!unsupported && view.empty ? 'vide' : described}${active ? ' (emplacement actif)' : ''}`,
-          title: `${name} : ${described}${active ? '\nLa prochaine tuile choisie va ici.' : '\nCliquer pour remplir cet emplacement.'}`,
+          'aria-label': t(active ? 'picker.view.slotAriaActive' : 'picker.view.slotAria', { name, desc: !unsupported && view.empty ? t('picker.view.slotEmpty') : described }),
+          title: t(active ? 'picker.view.slotTitleActive' : 'picker.view.slotTitle', { name, desc: described }),
           onclick: () => onSelectSlot(slot),
         },
         h('span', { class: 'slot-name' }, name),
@@ -85,8 +86,8 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
               type: 'button',
               id: `kp-clear-${slot}`,
               class: 'slot-clear',
-              'aria-label': slot === 'tap' ? 'Vider l’appui (aucune action)' : 'Vider l’appui long',
-              title: slot === 'tap' ? 'Vider l’appui : la touche n’aura plus d’action' : 'Vider l’appui long : la touche redevient simple',
+              'aria-label': slot === 'tap' ? t('picker.view.clearTapAria') : t('picker.view.clearHoldAria'),
+              title: slot === 'tap' ? t('picker.view.clearTapTitle') : t('picker.view.clearHoldTitle'),
               disabled: locked,
               onclick: () => onClearSlot(slot),
             },
@@ -100,7 +101,7 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
 function modifierPills({ picker, locked, onToggleModifier }) {
   return h(
     'div',
-    { class: 'mod-pills', role: 'group', 'aria-label': 'Modificateurs de l’appui' },
+    { class: 'mod-pills', role: 'group', 'aria-label': t('picker.view.modifiersAria') },
     h('span', { class: 'mod-plus', 'aria-hidden': 'true' }, '+'),
     EDITOR_MODIFIERS.map((m) => {
       const s = modifierStatus(picker, m);
@@ -113,8 +114,8 @@ function modifierPills({ picker, locked, onToggleModifier }) {
           class: 'pill',
           'aria-pressed': String(s.pressed),
           'aria-disabled': usable ? null : 'true',
-          'aria-label': `${MODIFIER_LABELS[m]}${usable ? '' : `, indisponible : ${s.reason ?? 'opération en cours'}`}`,
-          title: usable ? `${s.pressed ? 'Retirer' : 'Ajouter'} ${MODIFIER_LABELS[m]}` : s.reason ?? 'Opération en cours',
+          'aria-label': usable ? MODIFIER_LABELS[m] : t('picker.view.pillUnavailable', { label: MODIFIER_LABELS[m], reason: s.reason ?? t('picker.view.busy') }),
+          title: usable ? t(s.pressed ? 'picker.view.pillRemove' : 'picker.view.pillAdd', { label: MODIFIER_LABELS[m] }) : s.reason ?? t('picker.view.busyTitle'),
           onclick: () => {
             if (usable) onToggleModifier(m);
           },
@@ -145,16 +146,16 @@ export function keyPickerView({
   return h(
     'div',
     { class: 'key-picker' },
-    picker.supported ? null : h('p', { class: 'notice' }, 'Cette action ne se modifie pas ici : choisissez une tuile dans la bibliothèque pour la remplacer.'),
+    picker.supported ? null : h('p', { class: 'notice' }, t('picker.view.unsupported')),
     h(
       'div',
-      { class: 'slots', role: 'group', 'aria-label': 'Emplacements de la touche' },
+      { class: 'slots', role: 'group', 'aria-label': t('picker.view.slotsAria') },
       slotBlock({ ...common, slot: 'tap', children: modifierPills({ picker, locked, onToggleModifier }) }),
       holdAvailable(picker)
         ? slotBlock({
             ...common,
             slot: 'hold',
-            children: h('p', { class: 'slot-hint' }, picker.hold === null ? 'Choisissez une couche (onglet « Couches »).' : 'Appui court : la touche ; appui long : la couche.'),
+            children: h('p', { class: 'slot-hint' }, picker.hold === null ? t('picker.view.holdHintEmpty') : t('picker.view.holdHint')),
           })
         : null,
     ),
@@ -169,12 +170,12 @@ export function keyPickerView({
           id: 'kp-trans',
           class: 'with-icon',
           disabled: locked || !trans.ok,
-          title: trans.ok ? 'Reprend la touche de la couche en dessous' : trans.reason,
+          title: trans.ok ? t('picker.view.transTitle') : trans.reason,
           onclick: () => onSpecial('trans'),
         },
-        iconLabel(SPECIAL_ICONS.trans, 'Transparente'),
+        iconLabel(SPECIAL_ICONS.trans, t('picker.view.trans')),
       ),
-      h('button', { type: 'button', id: 'kp-none', class: 'with-icon', disabled: locked, title: 'La touche ne fait rien', onclick: () => onSpecial('none') }, iconLabel(SPECIAL_ICONS.none, 'Aucune action')),
+      h('button', { type: 'button', id: 'kp-none', class: 'with-icon', disabled: locked, title: t('picker.view.noneTitle'), onclick: () => onSpecial('none') }, iconLabel(SPECIAL_ICONS.none, t('picker.view.none'))),
       h(
         'button',
         {
@@ -182,10 +183,10 @@ export function keyPickerView({
           id: 'ed-revert-key',
           class: 'with-icon',
           disabled: locked || !modified,
-          title: modified ? 'Remet l’action lue sur le clavier' : 'La touche a déjà la valeur lue sur le clavier',
+          title: modified ? t('picker.view.revertTitle') : t('picker.view.revertTitleSame'),
           onclick: onRevert,
         },
-        iconLabel(SPECIAL_ICONS.revert, 'Rétablir la valeur lue'),
+        iconLabel(SPECIAL_ICONS.revert, t('picker.view.revert')),
       ),
     ),
     !trans.ok ? h('p', { class: 'hint' }, trans.reason) : null,
@@ -206,36 +207,36 @@ function sameTap(picker, activeSlot, t) {
   return false;
 }
 
-function tileButton(t, { picker, activeSlot, ctx, disabledReason, debug, onTile, groupLabel = null }) {
-  const s = disabledReason ? { ok: false, reason: disabledReason } : tileStatus(picker, t, activeSlot, ctx);
-  const current = !disabledReason && sameTap(picker, activeSlot, t);
+function tileButton(tile, { picker, activeSlot, ctx, disabledReason, debug, onTile, groupLabel = null }) {
+  const s = disabledReason ? { ok: false, reason: disabledReason } : tileStatus(picker, tile, activeSlot, ctx);
+  const current = !disabledReason && sameTap(picker, activeSlot, tile);
   // Tuile carrée : l'icône remplace le texte (le libellé reste en infobulle et en nom accessible) ;
   // raccourci (tuile large) : icône à gauche, puis le libellé et la combinaison.
-  const icon = tileIcon(t, { debug });
-  const length = [...t.label].length;
-  const size = t.type === 'shortcut' ? '' : icon ? ' has-icon' : length > 11 ? ' tile-long3' : length > 6 ? ' tile-long2' : length > 3 ? ' tile-long' : '';
-  const title = [`${t.title}${groupLabel ? ` · ${groupLabel}` : ''}`, debug ? t.code : null, s.ok ? null : s.reason].filter(Boolean).join('\n');
+  const icon = tileIcon(tile, { debug });
+  const length = [...tile.label].length;
+  const size = tile.type === 'shortcut' ? '' : icon ? ' has-icon' : length > 11 ? ' tile-long3' : length > 6 ? ' tile-long2' : length > 3 ? ' tile-long' : '';
+  const title = [`${tile.title}${groupLabel ? ` · ${groupLabel}` : ''}`, debug ? tile.code : null, s.ok ? null : s.reason].filter(Boolean).join('\n');
   return h(
     'button',
     {
       type: 'button',
-      class: `tile${t.type === 'shortcut' ? ' wide' : ''}${size}${current ? ' current' : ''}`,
-      dataset: { tile: t.id },
+      class: `tile${tile.type === 'shortcut' ? ' wide' : ''}${size}${current ? ' current' : ''}`,
+      dataset: { tile: tile.id },
       tabindex: '-1',
       'aria-disabled': s.ok ? null : 'true',
       'aria-current': current ? 'true' : null,
-      'aria-label': `${t.title}${debug ? `, ${t.code}` : ''}${current ? ', actuelle' : ''}${s.ok ? '' : `, indisponible : ${s.reason}`}`,
+      'aria-label': [tile.title, debug ? tile.code : null, current ? t('picker.view.tileCurrent') : null, s.ok ? null : t('picker.view.unavailable', { reason: s.reason })].filter(Boolean).join(', '),
       title,
       onclick: () => {
-        if (s.ok) onTile(t);
+        if (s.ok) onTile(tile);
       },
     },
-    t.type === 'shortcut'
+    tile.type === 'shortcut'
       ? [
           icon ? actionIconContent(icon) : null,
-          h('span', { class: 'tile-text' }, h('span', { class: 'tile-main' }, t.label), t.sub ? h('span', { class: 'tile-sub' }, t.sub) : null),
+          h('span', { class: 'tile-text' }, h('span', { class: 'tile-main' }, tile.label), tile.sub ? h('span', { class: 'tile-sub' }, tile.sub) : null),
         ]
-      : [h('span', { class: 'tile-main' }, icon ? actionIconContent(icon) : t.label), t.sub ? h('span', { class: 'tile-sub' }, t.sub) : null],
+      : [h('span', { class: 'tile-main' }, icon ? actionIconContent(icon) : tile.label), tile.sub ? h('span', { class: 'tile-sub' }, tile.sub) : null],
   );
 }
 
@@ -300,11 +301,11 @@ export function libraryBodyView(props) {
   const groupOf = (t) => groupLabels.get(`${t.tab}:${t.group}`);
   const body = h(
     'div',
-    { id: 'lib-panel', class: 'library-body', role: query.trim() ? 'region' : 'tabpanel', 'aria-labelledby': query.trim() ? null : `lib-tab-${tab}`, 'aria-label': query.trim() ? 'Résultats de la recherche' : null },
+    { id: 'lib-panel', class: 'library-body', role: query.trim() ? 'region' : 'tabpanel', 'aria-labelledby': query.trim() ? null : `lib-tab-${tab}`, 'aria-label': query.trim() ? t('picker.view.searchResults') : null },
     query.trim()
       ? [
-          h('p', { class: 'hint library-count', role: 'status' }, results.length ? `${results.length} résultat${results.length > 1 ? 's' : ''}` : 'Aucun résultat.'),
-          results.length ? grid(results, { ...props, showGroup: true, groupOf }, { 'aria-label': 'Résultats' }) : null,
+          h('p', { class: 'hint library-count', role: 'status' }, results.length ? t('picker.view.resultCount', { count: results.length }) : t('picker.view.noResult')),
+          results.length ? grid(results, { ...props, showGroup: true, groupOf }, { 'aria-label': t('picker.view.results') }) : null,
         ]
       : (catalog.tabs.find((t) => t.key === tab) ?? catalog.tabs[0]).groups.map((g) => {
           const key = `${tab}:${g.key}`;
@@ -312,7 +313,7 @@ export function libraryBodyView(props) {
             'details',
             { class: 'tile-group', open: !closed.has(key), ontoggle: (e) => onToggleGroup(key, e.target.open) },
             h('summary', {}, g.label, h('span', { class: 'group-count' }, ` (${g.tiles.length})`)),
-            g.tiles.length ? grid(g.tiles, props, { 'aria-label': g.label }) : h('p', { class: 'hint' }, 'Aucune couche.'),
+            g.tiles.length ? grid(g.tiles, props, { 'aria-label': g.label }) : h('p', { class: 'hint' }, t('picker.view.noLayer')),
           );
         }),
   );
@@ -346,44 +347,44 @@ export function actionLibraryView(props) {
     h(
       'div',
       { class: 'library-head' },
-      h('h3', { id: 'lib-title' }, 'Actions'),
+      h('h3', { id: 'lib-title' }, t('picker.view.libraryTitle')),
       h('input', {
         type: 'search',
         id: 'lib-search',
         value: query,
-        placeholder: 'Rechercher',
+        placeholder: t('picker.view.searchPlaceholder'),
         autocomplete: 'off',
-        'aria-label': debug ? 'Rechercher une action (nom, nom HID, code 0x…)' : 'Rechercher une action',
+        'aria-label': debug ? t('picker.view.searchAriaDebug') : t('picker.view.searchAria'),
         oninput: (e) => onQuery(e.target.value),
       }),
     ),
     h(
       'p',
       { class: 'hint library-target' },
-      activeSlot === 'hold' ? 'Une tuile choisie remplit l’appui long.' : 'Une tuile choisie remplit l’appui.',
+      activeSlot === 'hold' ? t('picker.view.targetHold') : t('picker.view.targetTap'),
     ),
     h(
       'div',
-      { class: 'tabs library-tabs', role: 'tablist', 'aria-label': 'Catégories d’actions', onkeydown: onTabKeydown },
-      tabs.map((t) =>
+      { class: 'tabs library-tabs', role: 'tablist', 'aria-label': t('picker.view.tabsAria'), onkeydown: onTabKeydown },
+      tabs.map((tb) =>
         h(
           'button',
           {
             type: 'button',
             role: 'tab',
-            id: `lib-tab-${t.key}`,
-            'aria-selected': String(!query.trim() && t.key === tab),
+            id: `lib-tab-${tb.key}`,
+            'aria-selected': String(!query.trim() && tb.key === tab),
             'aria-controls': 'lib-panel',
-            tabindex: t.key === tab ? '0' : '-1',
-            onclick: () => onTab(t.key, { focus: false }),
+            tabindex: tb.key === tab ? '0' : '-1',
+            onclick: () => onTab(tb.key, { focus: false }),
           },
-          t.label,
+          tb.label,
         ),
       ),
     ),
     libraryBodyView(props),
     tab === 'shortcuts' && !query.trim()
-      ? h('p', { class: 'hint' }, 'Raccourcis décrits en Ctrl, au format Windows et Linux. Les lettres sont celles de la disposition QWERTY : sur un système en AZERTY, la lettre produite est celle de la même place (Ctrl+Z en QWERTY donne Ctrl+W en AZERTY).')
+      ? h('p', { class: 'hint' }, t('picker.view.shortcutsHint'))
       : null,
   );
 }

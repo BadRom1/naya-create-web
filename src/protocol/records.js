@@ -62,6 +62,8 @@
 
 import { concatBytes, hex2, readU16le, readU32le, readI32le, toHex, u16le, u32le } from './bytes.js';
 import { KEYBOARD_USAGES, CONSUMER_USAGES, PAGE, usageName, modifierNames } from './hid.js';
+import { localizedError, msg, render } from '../i18n/index.js';
+import { codedError, errText } from './messages.js';
 
 export const KEY_FIRST = 0x00;
 export const KEY_LAST = 0x49;
@@ -153,20 +155,20 @@ export function joinPackets(packets, expectedIndex) {
   const statuses = packets.map((p) => p.status);
   const indexes = packets.map((p) => (p.data.length ? p.data[0] : null));
   const parts = [];
-  if (packets.length === 0) problems.push('aucun paquet');
+  if (packets.length === 0) problems.push(msg('protocol.packets.none'));
   const index = expectedIndex ?? indexes[0];
   packets.forEach((p, i) => {
     if (p.data.length === 0) {
-      problems.push(`paquet ${i} sans octet d'index`);
+      problems.push(msg('protocol.packets.noIndex', { packet: i }));
       return;
     }
-    if (p.data[0] !== index) problems.push(`paquet ${i} : index 0x${hex2(p.data[0])} au lieu de 0x${hex2(index)}`);
+    if (p.data[0] !== index) problems.push(msg('protocol.packets.wrongIndex', { packet: i, got: hex2(p.data[0]), expected: hex2(index) }));
     parts.push(p.data.subarray(1));
     const last = i === packets.length - 1;
     const expectedId = packets.length - 1 - i;
-    if (p.id !== expectedId) problems.push(`paquet ${i} : ID 0x${hex2(p.id)} au lieu de 0x${hex2(expectedId)}`);
-    if (last && p.status !== 0x00) problems.push(`dernier paquet : STATUS 0x${hex2(p.status)} au lieu de 00`);
-    if (!last && p.status !== 0x01) problems.push(`paquet ${i} : STATUS 0x${hex2(p.status)} au lieu de 01`);
+    if (p.id !== expectedId) problems.push(msg('protocol.packets.wrongId', { packet: i, got: hex2(p.id), expected: hex2(expectedId) }));
+    if (last && p.status !== 0x00) problems.push(msg('protocol.packets.lastStatus', { got: hex2(p.status) }));
+    if (!last && p.status !== 0x01) problems.push(msg('protocol.packets.status', { packet: i, got: hex2(p.status) }));
   });
   return { index, stream: concatBytes(...parts), ids, statuses, indexes, problems };
 }
@@ -180,9 +182,9 @@ export function parseList(stream) {
   const entries = [];
   let i = 0;
   while (i < stream.length) {
-    if (i + 4 > stream.length) throw new MalformedStreamError(`liste : reste non découpé (${toHex(stream.subarray(i))})`);
+    if (i + 4 > stream.length) throw codedError(MalformedStreamError, 'errors.records.listRest', { hex: toHex(stream.subarray(i)) });
     const n = stream[i + 3];
-    if (i + 4 + n > stream.length) throw new MalformedStreamError(`liste : entrée ${stream[i]} tronquée`);
+    if (i + 4 + n > stream.length) throw codedError(MalformedStreamError, 'errors.records.listEntryTruncated', { index: stream[i] });
     entries.push({
       index: stream[i],
       b1: stream[i + 1],
@@ -197,11 +199,11 @@ export function parseList(stream) {
 
 function tlvAt(stream, i, what) {
   if (i + 3 > stream.length) {
-    throw new MalformedStreamError(`${what} : reste non découpé à l'offset ${i} (${toHex(stream.subarray(i))})`);
+    throw codedError(MalformedStreamError, 'errors.records.tlvRest', { what: msg(what), offset: i, hex: toHex(stream.subarray(i)) });
   }
   const len = stream[i + 2];
   if (i + 3 + len > stream.length) {
-    throw new MalformedStreamError(`${what} : enregistrement 0x${hex2(stream[i])} tronqué (LEN ${len})`);
+    throw codedError(MalformedStreamError, 'errors.records.tlvTruncated', { what: msg(what), index: hex2(stream[i]), len });
   }
   return {
     index: stream[i],
@@ -219,12 +221,12 @@ export function parseLayerStream(stream) {
   while (i < stream.length) {
     const k = stream[i];
     if (k >= MODULE_SLOT_FIRST && k <= MODULE_SLOT_LAST) {
-      if (i + 3 > stream.length) throw new MalformedStreamError(`couche : emplacement de module 0x${hex2(k)} tronqué`);
+      if (i + 3 > stream.length) throw codedError(MalformedStreamError, 'errors.records.moduleSlotTruncated', { index: hex2(k) });
       records.push({ index: k, kind: 'module-slot', value: stream[i + 1], raw: stream.slice(i, i + 3) });
       i += 3;
       continue;
     }
-    const r = tlvAt(stream, i, 'couche');
+    const r = tlvAt(stream, i, 'protocol.records.layer');
     r.kind = k <= KEY_LAST ? 'key' : k >= SECOND_SET_FIRST && k <= SECOND_SET_LAST ? 'second' : 'other';
     records.push(r);
     i += r.raw.length;
@@ -237,7 +239,7 @@ export function parseModuleConfigStream(stream) {
   const records = [];
   let i = 0;
   while (i < stream.length) {
-    const r = tlvAt(stream, i, 'config de module');
+    const r = tlvAt(stream, i, 'protocol.records.moduleConfig');
     if (r.type === 0x01 && r.len === 1) {
       r.kind = 'setting';
       r.value = r.data[0];
@@ -253,7 +255,7 @@ export function parseModuleConfigStream(stream) {
 /** Carte LED (§9.6) : enregistrements fixes `[LED][3 octets]`. */
 export function parseLedStream(stream) {
   if (stream.length % LED_RECORD_SIZE !== 0) {
-    throw new MalformedStreamError(`carte LED : longueur ${stream.length} non multiple de 4`);
+    throw codedError(MalformedStreamError, 'errors.records.ledLength', { length: stream.length });
   }
   const records = [];
   for (let i = 0; i < stream.length; i += LED_RECORD_SIZE) {
@@ -269,7 +271,7 @@ export function serializeRecords(records) {
 /** Action `[TYPE][LEN][données]` d'un enregistrement TLV. */
 export function actionOf(record) {
   if (record.kind === 'module-slot' || record.kind === 'led') {
-    throw new TypeError(`actionOf : un enregistrement ${record.kind} n'est pas une action`);
+    throw localizedError(TypeError, 'errors.records.notAnAction', { kind: record.kind });
   }
   return record.raw.slice(1);
 }
@@ -295,15 +297,15 @@ const RGB_EFFECTS = ['SOLID', 'BREATHE', 'SWIRL', 'SPEC'];
 const RGB_COLORS = { 0x00000064: 'WHITE', 0x00006464: 'RED', 0x00786464: 'GREEN', 0x00f06464: 'BLUE' };
 
 const MOUSE_SUBTYPES = {
-  0: 'déplacement X',
-  1: 'déplacement Y',
-  2: 'position statique',
-  3: 'boutons',
-  4: 'molette verticale',
-  5: 'défilement statique',
-  6: 'molette horizontale',
-  7: 'défilement statique',
-  8: 'zoom',
+  0: 'protocol.mouse.moveX',
+  1: 'protocol.mouse.moveY',
+  2: 'protocol.mouse.staticPosition',
+  3: 'protocol.mouse.buttons',
+  4: 'protocol.mouse.wheelVertical',
+  5: 'protocol.mouse.staticScroll',
+  6: 'protocol.mouse.wheelHorizontal',
+  7: 'protocol.mouse.staticScroll',
+  8: 'protocol.mouse.zoom',
 };
 
 function keyLabel(usage, page, mods) {
@@ -323,36 +325,40 @@ function subAction(type, p) {
  */
 export function decodeAction(action) {
   const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
-  const unknown = (why) => ({
-    type: bytes[0],
-    behaviour: 'unknown',
-    known: false,
-    params: { hex: toHex(bytes) },
-    label: `inconnu (${toHex(bytes)}${why ? ` ; ${why}` : ''})`,
-  });
-  if (bytes.length < 2) return unknown('trop court');
+  // `label` : texte dans la langue courante ; `labelMsg` (non énumérable) : message différé.
+  const result = (fields, labelMsg) => {
+    const out = { ...fields, label: render(labelMsg) };
+    Object.defineProperty(out, 'labelMsg', { value: labelMsg });
+    return out;
+  };
+  const unknown = (why) =>
+    result(
+      { type: bytes[0], behaviour: 'unknown', known: false, params: { hex: toHex(bytes) } },
+      why ? msg('protocol.action.unknownWhy', { hex: toHex(bytes), why }) : msg('protocol.action.unknown', { hex: toHex(bytes) }),
+    );
+  if (bytes.length < 2) return unknown(msg('protocol.action.why.tooShort'));
   const type = bytes[0];
   const len = bytes[1];
   const data = bytes.subarray(2);
-  if (data.length !== len) return unknown('LEN incohérent');
+  if (data.length !== len) return unknown(msg('protocol.action.why.lenMismatch'));
   if (type === BEHAVIOUR.BLUETOOTH && len === 0) {
-    return { type, behaviour: 'empty', known: true, params: {}, label: '(vide)' };
+    return result({ type, behaviour: 'empty', known: true, params: {} }, msg('protocol.action.empty'));
   }
   const behaviour = BEHAVIOUR_NAMES[type];
-  if (behaviour === undefined) return unknown('TYPE inconnu');
+  if (behaviour === undefined) return unknown(msg('protocol.action.why.unknownType'));
   if (EMITTED_LEN[type] === undefined) {
-    return { type, behaviour, known: false, params: { hex: toHex(data) }, label: `${behaviour} (jamais émis par NayaCore)` };
+    return result({ type, behaviour, known: false, params: { hex: toHex(data) } }, msg('protocol.action.neverEmitted', { behaviour }));
   }
-  if (EMITTED_LEN[type] !== len) return unknown(`LEN ${len} au lieu de ${EMITTED_LEN[type]}`);
+  if (EMITTED_LEN[type] !== len) return unknown(msg('protocol.action.why.badLen', { len, expected: EMITTED_LEN[type] }));
   const p1 = len >= 4 ? readU32le(data, 0) : 0;
   const p2 = len >= 8 ? readU32le(data, 4) : 0;
-  const ok = (params, label) => ({ type, behaviour, known: true, params, label });
+  const ok = (params, label) => result({ type, behaviour, known: true, params }, label);
   switch (type) {
     case BEHAVIOUR.BLUETOOTH: {
       let name = null;
       if (p1 === 3 && p2 >= 1 && p2 <= 4) name = `BT_DEVICE_${p2}`;
       else if (p1 === 0 && p2 === 0) name = 'BT_CLEAR';
-      return ok({ command: p1, argument: p2, name }, name ? `Bluetooth : ${name}` : `Bluetooth p1=${p1} p2=${p2}`);
+      return ok({ command: p1, argument: p2, name }, name ? msg('protocol.action.bluetooth', { name }) : `Bluetooth p1=${p1} p2=${p2}`);
     }
     case BEHAVIOUR.KEY_PRESS: {
       const usage = readU16le(data, 0);
@@ -385,30 +391,35 @@ export function decodeAction(action) {
           hold,
           tap,
         },
-        `Maintien : ${hold ? hold.label : `TYPE 0x${hex2(holdType)}`} / Tap : ${tap ? tap.label : `TYPE 0x${hex2(tapType)}`} (${termMs} ms, ${flavourName})`,
+        msg('protocol.action.holdTap', {
+          hold: hold ? hold.labelMsg : `TYPE 0x${hex2(holdType)}`,
+          tap: tap ? tap.labelMsg : `TYPE 0x${hex2(tapType)}`,
+          ms: termMs,
+          flavour: flavourName,
+        }),
       );
     }
     case BEHAVIOUR.MO:
       return ok({ layer: p1 }, `MO(${p1})`);
     case BEHAVIOUR.NAYA: {
       const name = p1 === 0x191 ? 'MODULE_FORCE_CHARGING' : null;
-      return ok({ code: p1, name }, name ? `Naya : ${name}` : `Naya 0x${p1.toString(16)}`);
+      return ok({ code: p1, name }, name ? msg('protocol.action.naya', { name }) : `Naya 0x${p1.toString(16)}`);
     }
     case BEHAVIOUR.NONE:
-      return ok({}, 'Aucune action');
+      return ok({}, msg('protocol.action.none'));
     case BEHAVIOUR.OUTPUTS: {
       const name = { 1: 'USB_DEVICE', 2: 'BT_OUT' }[p1] ?? null;
-      return ok({ output: p1, name }, name ? `Sortie : ${name}` : `Sortie ${p1}`);
+      return ok({ output: p1, name }, name ? msg('protocol.action.output', { name }) : msg('protocol.action.outputRaw', { value: p1 }));
     }
     case BEHAVIOUR.RGB_UG: {
       const op = RGB_OPS[p1] ?? null;
-      let label = op ? `LED : ${op}` : `LED p1=${p1}`;
+      const base = op ? msg('protocol.action.led', { op }) : `LED p1=${p1}`;
       let detail = null;
-      if (p1 === 0x0d) detail = RGB_EFFECTS[p2] ?? `effet ${p2}`;
-      else if (p1 === 0x0f) detail = RGB_COLORS[p2] ?? `octets ${toHex(data.subarray(4, 8))}`;
+      if (p1 === 0x0d) detail = RGB_EFFECTS[p2] ?? msg('protocol.action.effectN', { n: p2 });
+      else if (p1 === 0x0f) detail = RGB_COLORS[p2] ?? msg('protocol.action.bytes', { hex: toHex(data.subarray(4, 8)) });
       else if (p2 !== 0) detail = `p2=${p2}`;
-      if (detail) label += ` ${detail}`;
-      return ok({ operation: p1, name: op, argument: p2, detail }, label);
+      const label = detail ? msg('protocol.action.withDetail', { label: base, detail }) : base;
+      return ok({ operation: p1, name: op, argument: p2, detail: detail === null ? null : render(detail) }, label);
     }
     case BEHAVIOUR.STICKY_LAYER:
       return ok({ layer: p1 }, `OSL(${p1})`);
@@ -417,19 +428,21 @@ export function decodeAction(action) {
     case BEHAVIOUR.TOGGLE_LAYER:
       return ok({ layer: p1 }, `TG(${p1})`);
     case BEHAVIOUR.TRANS:
-      return ok({}, 'Transparente');
+      return ok({}, msg('protocol.action.trans'));
     case BEHAVIOUR.MOUSE: {
       const value = readI32le(data, 4);
-      const subtype = MOUSE_SUBTYPES[p1] ?? null;
-      let label = `Souris : ${subtype ?? `sous-type ${p1}`}`;
+      const subtypeKey = MOUSE_SUBTYPES[p1] ?? null;
+      const subtype = subtypeKey ? msg(subtypeKey) : msg('protocol.mouse.subtype', { n: p1 });
       const buttons = [];
+      let shown;
       if (p1 === 3) {
         for (let b = 0; b < 5; b++) if (value & (1 << b)) buttons.push(`M${b + 1}`);
-        label += ` ${buttons.join('+') || '(aucun)'}`;
+        shown = buttons.join('+') || msg('protocol.action.noButton');
       } else {
-        label += ` ${value > 0 ? '+' : ''}${value}`;
+        shown = `${value > 0 ? '+' : ''}${value}`;
       }
-      return ok({ subtype: p1, subtypeName: subtype, value, buttons: p1 === 3 ? buttons : undefined }, label);
+      const label = msg('protocol.action.mouse', { subtype, value: shown });
+      return ok({ subtype: p1, subtypeName: subtypeKey ? render(subtype) : null, value, buttons: p1 === 3 ? buttons : undefined }, label);
     }
     default:
       return unknown();
@@ -449,18 +462,18 @@ export const ALLOWED_MODS_MASK = 0x0f;
 
 function checkKey({ usage, page, mods }) {
   if (page !== PAGE.KEYBOARD && page !== PAGE.CONSUMER) {
-    throw new RangeError(`page HID 0x${hex2(page)} non prise en charge (0x07 ou 0x0C)`);
+    throw localizedError(RangeError, 'errors.records.hidPage', { page: hex2(page) });
   }
-  if (!Number.isInteger(mods) || mods < 0 || mods > 0xff) throw new RangeError(`masque de modificateurs invalide : ${mods}`);
+  if (!Number.isInteger(mods) || mods < 0 || mods > 0xff) throw localizedError(RangeError, 'errors.records.modsInvalid', { mods: String(mods) });
   if (mods & ~ALLOWED_MODS_MASK) {
-    throw new RangeError(`modificateurs droits (0x${hex2(mods & 0xf0)}) refusés : leur encodage n'est pas confirmé`);
+    throw localizedError(RangeError, 'errors.records.rightMods', { mask: hex2(mods & 0xf0) });
   }
   if (page === PAGE.KEYBOARD && !(usage in KEYBOARD_USAGES)) {
-    throw new RangeError(`usage clavier 0x${usage?.toString(16)} inconnu`);
+    throw localizedError(RangeError, 'errors.records.keyboardUsage', { usage: String(usage?.toString(16)) });
   }
   if (page === PAGE.CONSUMER) {
-    if (!(usage in CONSUMER_USAGES)) throw new RangeError(`usage consumer 0x${usage?.toString(16)} hors sélection`);
-    if (mods !== 0) throw new RangeError('modificateurs sur un usage consumer : jamais observé');
+    if (!(usage in CONSUMER_USAGES)) throw localizedError(RangeError, 'errors.records.consumerUsage', { usage: String(usage?.toString(16)) });
+    if (mods !== 0) throw localizedError(RangeError, 'errors.records.consumerMods');
   }
 }
 
@@ -471,7 +484,7 @@ export function encodeKey({ usage, page = PAGE.KEYBOARD, mods = 0 }) {
 }
 
 function checkLayer(layer) {
-  if (!Number.isInteger(layer) || layer < 0 || layer > 0x1d) throw new RangeError(`index de couche invalide : ${layer}`);
+  if (!Number.isInteger(layer) || layer < 0 || layer > 0x1d) throw localizedError(RangeError, 'errors.records.layerIndex', { layer: String(layer) });
 }
 
 /** MO(couche) (TYPE 0x05) : `05 04 [couche u32 LE]`. */
@@ -491,15 +504,15 @@ export function encodeTrans() {
  * horizontale (p2 = pas signé).
  */
 export function encodeMouse(subtype, value) {
-  if (!Number.isInteger(subtype) || subtype < 0 || subtype > 8) throw new RangeError(`souris : sous-type ${subtype} invalide`);
-  if (!Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff) throw new RangeError(`souris : valeur ${value} invalide`);
+  if (!Number.isInteger(subtype) || subtype < 0 || subtype > 8) throw localizedError(RangeError, 'errors.records.mouseSubtype', { subtype: String(subtype) });
+  if (!Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff) throw localizedError(RangeError, 'errors.records.mouseValue', { value: String(value) });
   return concatBytes(BEHAVIOUR.MOUSE, 8, u32le(subtype), u32le(value >>> 0));
 }
 
 /** LED (TYPE 0x09, LEN 8) : `09 08 [opération u32 LE] [argument u32 LE]`. */
 export function encodeRgb(operation, argument = 0) {
-  if (!Number.isInteger(operation) || operation < 0 || operation > 0xff) throw new RangeError(`LED : opération ${operation} invalide`);
-  if (!Number.isInteger(argument) || argument < 0 || argument > 0xffffffff) throw new RangeError(`LED : argument ${argument} invalide`);
+  if (!Number.isInteger(operation) || operation < 0 || operation > 0xff) throw localizedError(RangeError, 'errors.records.ledOperation', { operation: String(operation) });
+  if (!Number.isInteger(argument) || argument < 0 || argument > 0xffffffff) throw localizedError(RangeError, 'errors.records.ledArgument', { argument: String(argument) });
   return concatBytes(BEHAVIOUR.RGB_UG, 8, u32le(operation), u32le(argument));
 }
 
@@ -521,11 +534,11 @@ export function encodeNone() {
  */
 export function encodeHoldTap({ layer, tap, termMs = HOLD_TAP_TERM_MS, flavour = HOLD_TAP_FLAVOUR }) {
   checkLayer(layer);
-  if (!tap) throw new TypeError('encodeHoldTap : tap manquant');
+  if (!tap) throw localizedError(TypeError, 'errors.records.tapMissing');
   const tapKey = { usage: tap.usage, page: tap.page ?? PAGE.KEYBOARD, mods: tap.mods ?? 0 };
   checkKey(tapKey);
-  if (!Number.isInteger(flavour) || flavour < 0 || flavour > 3) throw new RangeError(`flavour invalide : ${flavour}`);
-  if (!Number.isInteger(termMs) || termMs < 1 || termMs > 0xffff) throw new RangeError(`tapping term invalide : ${termMs}`);
+  if (!Number.isInteger(flavour) || flavour < 0 || flavour > 3) throw localizedError(RangeError, 'errors.records.flavour', { flavour: String(flavour) });
+  if (!Number.isInteger(termMs) || termMs < 1 || termMs > 0xffff) throw localizedError(RangeError, 'errors.records.tappingTerm', { term: String(termMs) });
   return concatBytes(
     BEHAVIOUR.HOLD_TAP,
     21,
@@ -566,7 +579,7 @@ export const MOUSE_BUTTON_MASKS = Object.freeze([1, 2, 4, 8]);
 export function writableGestureActionProblems(action, { movement = false } = {}) {
   const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
   const d = decodeAction(bytes);
-  if (!d.known || d.behaviour === 'empty') return [`action non inscriptible dans un geste : ${d.label}`];
+  if (!d.known || d.behaviour === 'empty') return [msg('protocol.problems.gestureNotWritable', { label: d.labelMsg })];
   switch (d.type) {
     case BEHAVIOUR.NONE:
       return [];
@@ -574,22 +587,22 @@ export function writableGestureActionProblems(action, { movement = false } = {})
       return keyPressProblems(d.params.usage, d.params.page, d.params.mods);
     case BEHAVIOUR.MOUSE: {
       const { subtype, value } = d.params;
-      if (subtype === 3) return MOUSE_BUTTON_MASKS.includes(value) ? [] : [`souris : masque de boutons ${value} non admis (M1 à M4)`];
-      if (!Object.values(MOUSE_MOVEMENT).includes(subtype)) return [`souris : sous-type ${subtype} non admis dans un geste`];
-      if (value !== 1 && value !== -1) return [`souris : pas de ${value} non admis (±1)`];
-      if (!movement) return ['déplacement ou défilement : seulement en valeur combinée sur un axe (deux moitiés)'];
+      if (subtype === 3) return MOUSE_BUTTON_MASKS.includes(value) ? [] : [msg('protocol.problems.gestureButtonMask', { value })];
+      if (!Object.values(MOUSE_MOVEMENT).includes(subtype)) return [msg('protocol.problems.gestureMouseSubtype', { subtype })];
+      if (value !== 1 && value !== -1) return [msg('protocol.problems.gestureMouseStep', { value })];
+      if (!movement) return [msg('protocol.problems.movementCombinedOnly')];
       return [];
     }
     case BEHAVIOUR.RGB_UG: {
       const { operation, argument } = d.params;
       if (!GESTURE_LED_OPERATIONS.includes(operation) || argument !== 0) {
-        return [`action non inscriptible dans un geste : ${d.label} (seules les LED d'une valeur combinée)`];
+        return [msg('protocol.problems.gestureLedNotWritable', { label: d.labelMsg })];
       }
-      if (!movement) return ['LED : seulement en valeur combinée sur un axe (deux moitiés)'];
+      if (!movement) return [msg('protocol.problems.ledCombinedOnly')];
       return [];
     }
     default:
-      return [`action non inscriptible dans un geste : ${d.label} (seuls aucune action, touche et souris)`];
+      return [msg('protocol.problems.gestureKindNotWritable', { label: d.labelMsg })];
   }
 }
 
@@ -598,7 +611,7 @@ function keyPressProblems(usage, page, mods) {
     checkKey({ usage, page, mods });
     return [];
   } catch (e) {
-    return [e.message];
+    return [errText(e)];
   }
 }
 
@@ -617,9 +630,9 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
   const problems = [];
   const layers = new Set(layerIndices);
   const needLayer = (l) => {
-    if (!layers.has(l)) problems.push(`couche ${l} inexistante`);
+    if (!layers.has(l)) problems.push(msg('protocol.problems.layerMissing', { layer: l }));
   };
-  if (!d.known || d.behaviour === 'empty') return [`action non inscriptible : ${d.label}`];
+  if (!d.known || d.behaviour === 'empty') return [msg('protocol.problems.keyNotWritable', { label: d.labelMsg })];
   const data = bytes.subarray(2);
   switch (d.type) {
     case BEHAVIOUR.KEY_PRESS:
@@ -628,15 +641,15 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
     case BEHAVIOUR.HOLD_TAP: {
       const p = d.params;
       if (p.holdType !== BEHAVIOUR.MO || p.tapType !== BEHAVIOUR.KEY_PRESS) {
-        problems.push('hold-tap : seule la forme maintien = MO, tap = touche est prise en charge');
+        problems.push(msg('protocol.problems.holdTapShape'));
         break;
       }
       // Seule forme capturée (C) : `05 01 00 c8 00 …` = flavour 0, 200 ms, tap sans modificateur.
-      if (p.flavour !== HOLD_TAP_FLAVOUR) problems.push(`hold-tap : flavour ${p.flavour} jamais observée (seule ${HOLD_TAP_FLAVOUR} l'est)`);
-      if (p.termMs !== HOLD_TAP_TERM_MS) problems.push(`hold-tap : tapping term ${p.termMs} ms jamais observé (seul ${HOLD_TAP_TERM_MS} ms l'est)`);
-      if (readU32le(p.holdParams, 4) !== 0 || readU32le(p.tapParams, 4) !== 0) problems.push('hold-tap : p2 non nul');
+      if (p.flavour !== HOLD_TAP_FLAVOUR) problems.push(msg('protocol.problems.holdTapFlavour', { flavour: p.flavour, allowed: HOLD_TAP_FLAVOUR }));
+      if (p.termMs !== HOLD_TAP_TERM_MS) problems.push(msg('protocol.problems.holdTapTerm', { term: p.termMs, allowed: HOLD_TAP_TERM_MS }));
+      if (readU32le(p.holdParams, 4) !== 0 || readU32le(p.tapParams, 4) !== 0) problems.push(msg('protocol.problems.holdTapP2'));
       needLayer(readU32le(p.holdParams, 0));
-      if (p.tapParams[3] !== 0) problems.push('hold-tap : modificateurs sur le tap jamais observés');
+      if (p.tapParams[3] !== 0) problems.push(msg('protocol.problems.holdTapMods'));
       problems.push(...keyPressProblems(readU16le(p.tapParams, 0), p.tapParams[2], p.tapParams[3]));
       break;
     }
@@ -647,37 +660,37 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
       needLayer(d.params.layer);
       break;
     case BEHAVIOUR.TRANS:
-      if (layer === 0) problems.push('transparente interdite sur la couche 0 (couche de base)');
+      if (layer === 0) problems.push(msg('protocol.problems.transLayer0'));
       break;
     case BEHAVIOUR.NONE:
       break;
     case BEHAVIOUR.BLUETOOTH:
-      if (!d.params.name) problems.push(`bluetooth : sous-code jamais observé (${toHex(data)})`);
+      if (!d.params.name) problems.push(msg('protocol.problems.bluetooth', { hex: toHex(data) }));
       break;
     case BEHAVIOUR.OUTPUTS:
-      if (!d.params.name) problems.push(`outputs : valeur jamais observée (${d.params.output})`);
+      if (!d.params.name) problems.push(msg('protocol.problems.outputs', { value: d.params.output }));
       break;
     case BEHAVIOUR.NAYA:
-      if (!d.params.name) problems.push(`naya : code jamais observé (0x${d.params.code.toString(16)})`);
+      if (!d.params.name) problems.push(msg('protocol.problems.naya', { code: d.params.code.toString(16) }));
       break;
     case BEHAVIOUR.RGB_UG: {
       const { operation: op, argument: arg } = d.params;
       const simple = [0x00, 0x07, 0x08, 0x09, 0x0a, 0x0b].includes(op) && arg === 0;
       const effect = op === 0x0d && arg <= 3;
       const color = op === 0x0f && arg in RGB_COLORS;
-      if (!simple && !effect && !color) problems.push(`LED : sous-code jamais observé (${toHex(data)})`);
+      if (!simple && !effect && !color) problems.push(msg('protocol.problems.led', { hex: toHex(data) }));
       break;
     }
     case BEHAVIOUR.MOUSE: {
       // Sur une touche, seul un bouton (sous-type 3, un bit) a été écrit en capture (C+J, M2).
       // Les sous-types 0, 1, 4 et 6 n'ont été vus que dans des configs de modules.
       const { subtype, value } = d.params;
-      if (subtype !== 3) problems.push(`souris : sous-type ${subtype} jamais écrit sur une touche (seuls les boutons le sont)`);
-      else if (![1, 2, 4, 8, 0x10].includes(value)) problems.push(`souris : masque de boutons ${value} jamais observé`);
+      if (subtype !== 3) problems.push(msg('protocol.problems.mouseKeySubtype', { subtype }));
+      else if (![1, 2, 4, 8, 0x10].includes(value)) problems.push(msg('protocol.problems.mouseKeyMask', { value }));
       break;
     }
     default:
-      problems.push(`action non inscriptible : ${d.label}`);
+      problems.push(msg('protocol.problems.keyNotWritable', { label: d.labelMsg }));
   }
   return problems;
 }

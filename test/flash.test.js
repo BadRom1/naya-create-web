@@ -9,6 +9,11 @@ import { Session } from '../src/device/session.js';
 import { FakeKeyboard } from '../src/device/fake-keyboard.js';
 import { loadFixture, readEpisodes } from './helpers/fixtures.js';
 import { FAST_TIMING, LEFT_USB, ReplayTransport } from './helpers/replay-transport.js';
+import { setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const original = readEpisodes('lecture')[0].profile;
 const WRITE_CMDS = [0x1004, 0x100c, 0x100e];
@@ -53,7 +58,7 @@ test('6. bout en bout : détection → lecture → édition → plan → flash �
   assert.equal(writes[3], 'aa 00 50 00 fe 0f 10 0a 00 90 5f 01 00 e0 93 04 00 30 75 00 00 e6 04');
   // I3 : la simulation annonce aussi la trame SET ACTIVITY TIMEOUTS de fin de flash.
   assert.equal(sim.followUp.frame, writes[3]);
-  assert.match(sim.followUp.description, /après relecture identique/);
+  assert.match(String(sim.followUp.description), /après relecture identique/);
   assert.equal(writes.length, 4);
   // Ordre : écritures, relecture complète, SET puis GET ACTIVITY TIMEOUTS.
   const kinds = sent.map((f) => `${f.type.toString(16)}:${f.cmd.toString(16)}`);
@@ -101,7 +106,7 @@ for (const [name, fault, reason] of FAULTS) {
 
     assert.equal(report.ok, false);
     assert.equal(report.failure.command, 0);
-    assert.match(report.failure.reason, reason);
+    assert.match(String(report.failure.reason), reason);
     const sent = fake.received.slice(before);
     assert.equal(sent.filter(isWrite).length, 1, 'une seule écriture envoyée');
     assert.ok(sent.slice(1).some((f) => f.type === 0x30 && f.cmd === 0x1001), 'relecture effectuée');
@@ -110,7 +115,7 @@ for (const [name, fault, reason] of FAULTS) {
     assert.ok(report.readback.differences.length >= 2);
     assert.equal(session.writeLocked, true);
     assert.equal(session.canWrite(), false);
-    await assert.rejects(session.flash(plan, { target }), /écriture interdite/);
+    await assert.rejects(session.flash(plan, { target }), fr(/écriture interdite/));
   });
 }
 
@@ -137,14 +142,14 @@ test('flash réel refusé : sans cible, plan périmé, lecture seule', async () 
   const { session } = await connected(41);
   const target = twoCommandTarget(session.profile);
   const plan = diffToWritePlan(session.profile, target);
-  await assert.rejects(session.flash(plan), /cible/);
+  await assert.rejects(session.flash(plan), fr(/cible/));
   const other = setKey(session.profile, 2, 16, encodeKey({ usage: 0x0f }));
-  await assert.rejects(session.flash(plan, { target: other }), /ne correspond pas/);
+  await assert.rejects(session.flash(plan, { target: other }), fr(/ne correspond pas/));
 
   const ro = new Session(new FakeKeyboard({ profile: original }), { timing: FAST_TIMING });
   await ro.detect();
   await ro.readProfile();
-  await assert.rejects(ro.flash(plan, { target }), /PID USB/);
+  await assert.rejects(ro.flash(plan, { target }), fr(/PID USB/));
   // La simulation reste possible en lecture seule.
   assert.equal((await ro.flash(plan, { simulate: true })).frames.length, 2);
 });
@@ -159,7 +164,7 @@ test('close() attend la fin de l’opération en cours ; busy pendant ce temps',
   assert.equal(s.busy, false);
   assert.ok((await reading).layers.length === 3);
   assert.equal(fake.closed, true);
-  await assert.rejects(s.readProfile(), /fermée/);
+  await assert.rejects(s.readProfile(), fr(/fermée/));
 });
 
 for (const name of ['ecriture', 'retour']) {

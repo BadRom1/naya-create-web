@@ -29,8 +29,12 @@ import {
   plainActionLabel,
 } from './format.js';
 import { describePlace } from './layout.js';
+import { errorMessage, t } from '../i18n/index.js';
 
-const hyp = (text = 'hypothèse') => h('span', { class: 'hyp' }, `(${text})`);
+// Raison d'un échec : erreur traduite, message différé ou texte.
+const reasonText = (e) => (e instanceof Error ? errorMessage(e) : e);
+
+const hyp = (text = t('views.hypothesis')) => h('span', { class: 'hyp' }, `(${text})`);
 
 function list(items, cls) {
   return h('ul', { class: cls }, items.map((t) => h('li', {}, t)));
@@ -62,47 +66,52 @@ export function deviceInfoView({ session, mode, disconnected }) {
   const timeouts = activityTimeoutsMs(session.activityTimeouts);
   const s = session.stats;
   const readState = !session.profile
-    ? h('span', { class: 'badge bad' }, 'aucune lecture')
+    ? h('span', { class: 'badge bad' }, t('views.badge.notRead'))
     : problems.length
-      ? h('span', {}, h('span', { class: 'badge bad' }, 'lecture impropre à l’écriture'), list(problems))
-      : h('span', { class: 'badge ok' }, 'lecture propre');
+      ? h('span', {}, h('span', { class: 'badge bad' }, t('views.badge.unfit')), list(problems))
+      : h('span', { class: 'badge ok' }, t('views.badge.clean'));
   const writeState = blockers.length
-    ? h('span', {}, h('span', { class: 'badge warn' }, 'lecture seule'), list(blockers))
-    : h('span', { class: 'badge ok' }, 'écriture autorisée');
+    ? h('span', {}, h('span', { class: 'badge warn' }, t('views.badge.readOnly')), list(blockers))
+    : h('span', { class: 'badge ok' }, t('views.badge.writable'));
   return h(
     'div',
     {},
-    disconnected ? h('p', { class: 'error' }, 'Clavier déconnecté : toutes les actions sont verrouillées.') : null,
+    disconnected ? h('p', { class: 'error' }, t('views.device.disconnected')) : null,
     h(
       'dl',
       { class: 'facts' },
-      h('dt', {}, 'Mode'),
-      h('dd', {}, mode === 'demo' ? 'démonstration (faux clavier en mémoire)' : 'clavier réel (Web Serial)'),
+      h('dt', {}, t('views.device.mode')),
+      h('dd', {}, t(mode === 'demo' ? 'views.device.modeDemo' : 'views.device.modeReal')),
       h('dt', {}, 'USB (VID:PID)'),
       h('dd', { class: 'mono' }, usb),
       h('dt', {}, 'Firmware'),
-      h('dd', {}, session.fw ?? 'inconnu'),
-      h('dt', {}, 'Lecture'),
+      h('dd', {}, session.fw ?? t('views.device.unknown')),
+      h('dt', {}, t('views.device.read')),
       h('dd', {}, readState),
-      h('dt', {}, 'Écriture'),
+      h('dt', {}, t('views.device.write')),
       h('dd', {}, writeState),
-      h('dt', {}, 'Délais d’activité'),
+      h('dt', {}, t('views.device.timeouts')),
       h(
         'dd',
         {},
-        timeouts ? `${timeouts.map(formatMs).join(' / ')} ` : 'non lus ',
-        timeouts ? hyp('trois durées en ms, sens supposé') : null,
+        timeouts ? `${timeouts.map(formatMs).join(' / ')} ` : `${t('views.device.timeoutsNotRead')} `,
+        timeouts ? hyp(t('views.device.timeoutsHypothesis')) : null,
       ),
-      h('dt', {}, 'Transmission'),
+      h('dt', {}, t('views.device.transmission')),
       h(
         'dd',
         {},
-        `${s.framesReceived} trame(s) reçue(s), ${s.bytesDiscarded} octet(s) jeté(s), ${s.invalidFrames} invalide(s), ` +
-          `${s.unexpectedFrames} inattendue(s), ${s.keyscanEvents} KEYSCAN ignoré(s)`,
+        t('views.device.stats', {
+          received: s.framesReceived,
+          discarded: s.bytesDiscarded,
+          invalid: s.invalidFrames,
+          unexpected: s.unexpectedFrames,
+          keyscan: s.keyscanEvents,
+        }),
       ),
     ),
     mode === 'demo'
-      ? h('p', { class: 'hint' }, 'Le faux clavier applique les écritures en mémoire ; rien n’est conservé après rechargement de la page.')
+      ? h('p', { class: 'hint' }, t('views.device.demoHint'))
       : null,
   );
 }
@@ -114,17 +123,17 @@ export function deviceInfoView({ session, mode, disconnected }) {
  */
 export function deviceSummaryView({ session, mode, disconnected }) {
   const readBadge = !session.profile
-    ? h('span', { class: 'badge bad' }, 'aucune lecture')
+    ? h('span', { class: 'badge bad' }, t('views.badge.notRead'))
     : session.readProblems.length
-      ? h('span', { class: 'badge bad' }, 'lecture impropre à l’écriture')
-      : h('span', { class: 'badge ok' }, 'lecture propre');
+      ? h('span', { class: 'badge bad' }, t('views.badge.unfit'))
+      : h('span', { class: 'badge ok' }, t('views.badge.clean'));
   const writeBadge = session.writeBlockers().length
-    ? h('span', { class: 'badge warn' }, 'lecture seule')
-    : h('span', { class: 'badge ok' }, 'écriture autorisée');
+    ? h('span', { class: 'badge warn' }, t('views.badge.readOnly'))
+    : h('span', { class: 'badge ok' }, t('views.badge.writable'));
   return [
-    disconnected ? h('span', { class: 'badge bad' }, 'déconnecté') : null,
-    h('span', { class: 'device-fact' }, mode === 'demo' ? 'démo' : 'clavier réel'),
-    h('span', { class: 'device-fact' }, `firmware ${session.fw ?? 'inconnu'}`),
+    disconnected ? h('span', { class: 'badge bad' }, t('views.badge.disconnected')) : null,
+    h('span', { class: 'device-fact' }, t(mode === 'demo' ? 'views.summary.demo' : 'views.summary.real')),
+    h('span', { class: 'device-fact' }, t('views.summary.firmware', { fw: session.fw ?? t('views.device.unknown') })),
     readBadge,
     writeBadge,
   ];
@@ -138,8 +147,8 @@ export function deviceSummaryView({ session, mode, disconnected }) {
  */
 export function deviceBriefView({ session, mode, disconnected }) {
   const health = deviceHealth({ session, disconnected });
-  const name = mode === 'demo' ? 'Démo' : disconnected ? 'Create Left déconnecté' : 'Create Left connecté';
-  const why = health.reasons.length ? health.reasons.join(' ; ') : 'lecture propre, écriture autorisée';
+  const name = t(mode === 'demo' ? 'views.brief.demo' : disconnected ? 'views.brief.disconnected' : 'views.brief.connected');
+  const why = health.reasons.length ? health.reasons.join(t('views.brief.separator')) : t('views.brief.allGood');
   return [
     h('span', { class: 'device-label' }, name),
     h('span', { class: `badge ${health.tone}`, title: why }, health.label),
@@ -159,10 +168,10 @@ export function keymapExtraView({ layerRecords, changed }) {
   return h(
     'div',
     {},
-    h('h3', {}, 'Emplacements de modules (0x4A-0x51) — lecture seule'),
+    h('h3', {}, t('views.extra.slotsTitle')),
     slots.length
       ? table(
-          ['Index', 'Emplacement', 'Valeur', 'Octets'],
+          [t('views.extra.index'), t('views.extra.slot'), t('views.extra.value'), t('views.extra.bytes')],
           slots.map((r) =>
             row(r, [
               h('td', { class: 'mono' }, hexIndex(r.index)),
@@ -171,14 +180,14 @@ export function keymapExtraView({ layerRecords, changed }) {
               h('td', { class: 'mono' }, toHex(r.raw)),
             ]),
           ),
-          'Ordre des emplacements d’après PROTOCOL.md §9.2.',
+          t('views.extra.slotsCaption'),
         )
-      : h('p', { class: 'hint' }, 'Aucun emplacement de module sur cette couche.'),
+      : h('p', { class: 'hint' }, t('views.extra.noSlots')),
     second.length
       ? [
-          h('h3', {}, `Second jeu (0x52-0x9B, double-tap / tap-hold) — lecture seule`),
+          h('h3', {}, t('views.extra.secondTitle')),
           table(
-            ['Index', 'Touche', 'Action', 'Octets'],
+            [t('views.extra.index'), t('views.extra.key'), t('views.extra.action'), t('views.extra.bytes')],
             second.map((r) =>
               row(r, [
                 h('td', { class: 'mono' }, hexIndex(r.index)),
@@ -192,9 +201,9 @@ export function keymapExtraView({ layerRecords, changed }) {
       : null,
     other.length
       ? [
-          h('h3', {}, 'Autres enregistrements (au-delà de 0x9B)'),
+          h('h3', {}, t('views.extra.otherTitle')),
           table(
-            ['Index', 'Action', 'Octets'],
+            [t('views.extra.index'), t('views.extra.action'), t('views.extra.bytes')],
             other.map((r) =>
               row(r, [h('td', { class: 'mono' }, hexIndex(r.index)), h('td', {}, decodeAction(actionOf(r)).label), h('td', { class: 'mono' }, toHex(r.raw))]),
             ),
@@ -212,13 +221,13 @@ export function keyFactsView({ layer, record, refRecord, debug = true }) {
     return h(
       'div',
       {},
-      h('h3', {}, `Couche ${layer} · ${describePlace(record.index)}`),
+      h('h3', {}, t('views.facts.titlePlain', { layer, place: describePlace(record.index) })),
       h(
         'dl',
         { class: 'facts' },
-        h('dt', {}, 'Action'),
+        h('dt', {}, t('views.facts.action')),
         h('dd', {}, plainActionLabel(d).full),
-        modifiedRef ? [h('dt', {}, 'Lu sur le clavier'), h('dd', {}, plainActionLabel(decodeAction(actionOf(refRecord))).full)] : null,
+        modifiedRef ? [h('dt', {}, t('views.facts.readFromKeyboard')), h('dd', {}, plainActionLabel(decodeAction(actionOf(refRecord))).full)] : null,
       ),
     );
   }
@@ -227,17 +236,17 @@ export function keyFactsView({ layer, record, refRecord, debug = true }) {
   return h(
     'div',
     {},
-    h('h3', {}, `Couche ${layer} · touche ${hexIndex(record.index)} (position_id ${record.index})`),
+    h('h3', {}, t('views.facts.title', { layer, key: hexIndex(record.index), id: record.index })),
     h(
       'dl',
       { class: 'facts' },
-      h('dt', {}, 'Action'),
+      h('dt', {}, t('views.facts.action')),
       h('dd', {}, d.label),
-      h('dt', {}, 'Catégorie'),
+      h('dt', {}, t('views.facts.category')),
       h('dd', {}, CATEGORY_NAMES[cat] ?? cat),
-      h('dt', {}, 'Octets'),
+      h('dt', {}, t('views.facts.bytes')),
       h('dd', { class: 'mono' }, toHex(record.raw)),
-      modified ? [h('dt', {}, 'Lu sur le clavier'), h('dd', { class: 'mono' }, `${toHex(refRecord.raw)} · ${decodeAction(actionOf(refRecord)).label}`)] : null,
+      modified ? [h('dt', {}, t('views.facts.readFromKeyboard')), h('dd', { class: 'mono' }, `${toHex(refRecord.raw)} · ${decodeAction(actionOf(refRecord)).label}`)] : null,
     ),
   );
 }
@@ -254,7 +263,7 @@ export function modulesView({ profile, changed }) {
     h(
       'p',
       { class: 'hint' },
-      'Tous les enregistrements des configs, tels que lus (ou modifiés). Le type (TOUCH, TRACK, TUNE) vient du 3e octet de l’entrée de liste. Genre : réglage pour les emplacements 0x00-0x04 (Touch, Track) ou 0x00-0x07 (Tune), geste au-delà.',
+      t('views.modules.hint'),
     ),
     profile.moduleConfigs.map(({ index, records }) => {
       const entry = entries.find((e) => e.index === index);
@@ -262,25 +271,37 @@ export function modulesView({ profile, changed }) {
       const set = changed.get(index) ?? new Set();
       return h(
         'section',
-        { 'aria-label': `Config ${index}` },
-        h('h4', {}, `Config ${index} — ${entry ? moduleTypeName(typeByte) : 'absente de la liste'}`),
+        { 'aria-label': t('views.modules.section', { index }) },
+        h('h4', {}, t('views.modules.title', { index, type: entry ? moduleTypeName(typeByte) : t('views.modules.notListed') })),
         entry
           ? h(
               'p',
               { class: 'hint mono' },
-              `Entrée de liste : ${toHex(entry.raw.subarray(0, 4))} · nom ${formatListName(entry.name)}`,
+              t('views.modules.entry', { bytes: toHex(entry.raw.subarray(0, 4)), name: formatListName(entry.name) }),
             )
           : null,
         table(
-          ['Index', 'Nom (NayaCore)', 'Genre', 'Valeur / action', 'Octets'],
+          [t('views.modules.index'), t('views.modules.name'), t('views.modules.kind'), t('views.modules.value'), t('views.modules.bytes')],
           records.map((r) =>
             h(
               'tr',
               { class: set.has(r.index) ? 'modified' : null },
               h('td', { class: 'mono' }, hexIndex(r.index)),
               h('td', {}, moduleRecordName(typeByte, r.index) ?? '—'),
-              h('td', {}, isSettingSlot(typeByte, r.index) ? 'réglage' : isGestureSlot(typeByte, r.index) ? 'geste' : r.kind === 'setting' ? 'réglage' : 'liaison'),
-              h('td', {}, r.kind === 'setting' ? String(r.value) : decodeAction(actionOf(r)).behaviour === 'empty' ? 'vide' : decodeAction(actionOf(r)).label),
+              h(
+                'td',
+                {},
+                t(
+                  isSettingSlot(typeByte, r.index)
+                    ? 'views.modules.setting'
+                    : isGestureSlot(typeByte, r.index)
+                      ? 'views.modules.gesture'
+                      : r.kind === 'setting'
+                        ? 'views.modules.setting'
+                        : 'views.modules.binding',
+                ),
+              ),
+              h('td', {}, r.kind === 'setting' ? String(r.value) : decodeAction(actionOf(r)).behaviour === 'empty' ? t('views.modules.empty') : decodeAction(actionOf(r)).label),
               h('td', { class: 'mono' }, toHex(r.raw)),
             ),
           ),
@@ -301,16 +322,16 @@ export function ledView({ profile, changed }) {
     h(
       'p',
       { class: 'hint' },
-      'Octets lus, regroupés par valeur : teinte en degrés (u16 little-endian), puis saturation (0-100). La luminosité n’est pas transmise : la pastille montre la couleur à pleine luminosité.',
+      t('views.led.hint'),
     ),
     profile.ledMaps.map(({ index, records }) => {
       const set = changed.get(index) ?? new Set();
       return h(
         'section',
-        { 'aria-label': `LED couche ${index}` },
-        h('h3', {}, `Couche ${index} — ${records.length} LED`),
+        { 'aria-label': t('views.led.section', { index }) },
+        h('h3', {}, t('views.led.title', { index, count: records.length })),
         table(
-          ['Octets', 'Couleur (teinte)', 'Saturation', 'Nombre', 'LED'],
+          [t('views.led.bytes'), t('views.led.color'), t('views.led.saturation'), t('views.led.count'), t('views.led.leds')],
           ledGroups(records).map((g) =>
             h(
               'tr',
@@ -322,7 +343,7 @@ export function ledView({ profile, changed }) {
                 h('span', { class: 'swatch', style: { background: g.hex }, 'aria-hidden': 'true' }),
                 `${g.hex} (${g.hue}°)`,
               ),
-              h('td', {}, `${g.saturation} %`),
+              h('td', {}, t('views.led.percent', { value: g.saturation })),
               h('td', {}, String(g.count)),
               h('td', { class: 'mono' }, g.ranges),
             ),
@@ -338,10 +359,11 @@ export function ledView({ profile, changed }) {
 // ---------------------------------------------------------------------------
 
 export function differenceText(d) {
-  const where = [d.area, d.index !== null ? `${d.index}` : null, d.record !== null ? `enregistrement ${hexIndex(d.record)}` : null]
+  const where = [d.area, d.index !== null ? `${d.index}` : null, d.record !== null ? t('views.difference.record', { record: hexIndex(d.record) }) : null]
     .filter(Boolean)
     .join(' ');
-  return `${where} : attendu ${d.expected ?? '(absent)'} · relu ${d.actual ?? '(absent)'}`;
+  const missing = t('views.difference.missing');
+  return t('views.difference.text', { where, expected: d.expected ?? missing, actual: d.actual ?? missing });
 }
 
 /**
@@ -349,12 +371,12 @@ export function differenceText(d) {
  * place des commandes et de leurs trames.
  */
 export function planView({ dirty, plan, frames, errors, summary = [], debug = true }) {
-  if (!dirty) return h('p', { class: 'hint' }, 'Aucune modification par rapport à la lecture du clavier.');
+  if (!dirty) return h('p', { class: 'hint' }, t('views.plan.clean'));
   return h(
     'div',
     {},
     errors.length
-      ? h('div', { class: 'error', role: 'alert' }, h('strong', {}, 'Plan d’écriture refusé :'), list(errors))
+      ? h('div', { class: 'error', role: 'alert' }, h('strong', {}, t('views.plan.rejected')), list(errors))
       : !debug
         ? list(summary, 'plan')
         : h(
@@ -372,21 +394,21 @@ export function simulationView(sim, debug = true) {
     return h(
       'div',
       { class: 'report ok' },
-      h('h3', {}, 'Simulation : rien n’a été envoyé'),
-      h('p', { class: 'hint' }, 'L’écriture est prête. Décochez « Simulation » pour écrire sur le clavier.'),
+      h('h3', {}, t('views.simulation.titlePlain')),
+      h('p', { class: 'hint' }, t('views.simulation.hintPlain')),
     );
   }
   return h(
     'div',
     { class: 'report ok' },
-    h('h3', {}, `Simulation : ${total} trame(s) d’écriture, rien n’a été envoyé`),
+    h('h3', {}, t('views.simulation.title', { count: total })),
     h(
       'ol',
       { class: 'plan' },
       sim.frames.map((f) => h('li', {}, h('code', { class: 'frame' }, f))),
       follow ? h('li', {}, follow.description, follow.frame ? h('code', { class: 'frame' }, follow.frame) : null) : null,
     ),
-    h('p', { class: 'hint' }, 'Entre les écritures et la dernière trame, le profil est entièrement relu (lectures seules).'),
+    h('p', { class: 'hint' }, t('views.simulation.hint')),
   );
 }
 
@@ -399,21 +421,21 @@ export function flashReportView(report, debug = true) {
         'p',
         {},
         !report.written.length
-          ? 'Rien à écrire.'
+          ? t('views.flash.nothing')
           : debug
-            ? `${report.written.length} écriture(s) accusée(s), relecture identique, délais d’activité réécrits à l’identique. La relecture devient la nouvelle référence.`
-            : 'Modifications écrites sur le clavier et vérifiées par relecture.',
+            ? t('views.flash.doneDebug', { count: report.written.length })
+            : t('views.flash.done'),
       ),
     );
   }
   if (report.written.length && debug) {
     parts.push(
-      h('h4', {}, 'Écritures'),
+      h('h4', {}, t('views.flash.writes')),
       h(
         'ol',
         { class: 'plan' },
         report.written.map((w) =>
-          h('li', {}, w.description, h('code', { class: 'frame' }, `H>K ${w.frame}`), h('code', { class: 'frame' }, `K>H ${w.ack ?? '(pas d’accusé)'}`)),
+          h('li', {}, w.description, h('code', { class: 'frame' }, `H>K ${w.frame}`), h('code', { class: 'frame' }, `K>H ${w.ack ?? t('views.flash.noAck')}`)),
         ),
       ),
     );
@@ -424,49 +446,49 @@ export function flashReportView(report, debug = true) {
         'p',
         { class: 'error' },
         debug
-          ? `Échec à la commande ${report.failure.command + 1} (${report.failure.description}) : ${report.failure.reason}. Arrêt immédiat ; écriture verrouillée jusqu’à reconnexion.`
-          : `Échec de l’écriture (étape ${report.failure.command + 1}) : ${report.failure.reason}. Arrêt immédiat ; écriture verrouillée jusqu’à reconnexion.`,
+          ? t('views.flash.failureDebug', { n: report.failure.command + 1, description: report.failure.description, reason: reasonText(report.failure.reason) })
+          : t('views.flash.failure', { n: report.failure.command + 1, reason: reasonText(report.failure.reason) }),
       ),
     );
   }
   if (report.readback) {
-    parts.push(h('h4', {}, 'Relecture après échec'));
-    if (report.readback.error) parts.push(h('p', { class: 'error' }, `Relecture impossible : ${report.readback.error}`));
+    parts.push(h('h4', {}, t('views.flash.readbackTitle')));
+    if (report.readback.error) parts.push(h('p', { class: 'error' }, t('views.flash.readbackError', { error: reasonText(report.readback.error) })));
     else if (!report.readback.differences.length) {
       parts.push(
         h(
           'p',
           {},
           debug
-            ? 'La relecture correspond au profil visé (l’écriture a été appliquée malgré l’accusé inattendu).'
-            : 'La relecture correspond au profil visé : l’écriture a été appliquée malgré la réponse inattendue du clavier.',
+            ? t('views.flash.readbackMatchDebug')
+            : t('views.flash.readbackMatch'),
         ),
       );
     }
-    else parts.push(h('p', {}, 'Écarts entre le profil visé et la relecture :'), debug ? list(report.readback.differences.map(differenceText), 'mono') : h('p', { class: 'hint' }, `${report.readback.differences.length} écart(s), détail en mode debug.`));
+    else parts.push(h('p', {}, t('views.flash.readbackDiff')), debug ? list(report.readback.differences.map(differenceText), 'mono') : h('p', { class: 'hint' }, t('views.flash.diffCount', { count: report.readback.differences.length })));
   }
   if (report.verification) {
     const v = report.verification;
-    parts.push(h('h4', {}, 'Vérification'));
+    parts.push(h('h4', {}, t('views.flash.verification')));
     if (v.error) {
       parts.push(
         h(
           'p',
           { class: 'error' },
           debug
-            ? `Relecture après écriture impossible : ${v.error}. Les écritures ont été accusées, mais l’état du clavier est inconnu. Écriture verrouillée : déconnectez, éteignez puis rallumez le Left, et reconnectez-le pour relire son profil.`
-            : `Relecture après écriture impossible : ${v.error}. Le clavier a confirmé les écritures, mais son état est inconnu. Écriture verrouillée : déconnectez, éteignez puis rallumez le Left, et reconnectez-le pour relire son profil.`,
+            ? t('views.flash.verifyErrorDebug', { error: reasonText(v.error) })
+            : t('views.flash.verifyError', { error: reasonText(v.error) }),
         ),
       );
-    } else if (v.identical && !v.problems.length) parts.push(h('p', {}, 'Relecture identique au profil visé.'));
+    } else if (v.identical && !v.problems.length) parts.push(h('p', {}, t('views.flash.identical')));
     else {
       if (v.differences?.length) {
         parts.push(
-          h('p', { class: 'error' }, 'La relecture ne correspond pas au profil visé :'),
-          debug ? list(v.differences.map(differenceText), 'mono') : h('p', { class: 'hint' }, `${v.differences.length} écart(s), détail en mode debug.`),
+          h('p', { class: 'error' }, t('views.flash.mismatch')),
+          debug ? list(v.differences.map(differenceText), 'mono') : h('p', { class: 'hint' }, t('views.flash.diffCount', { count: v.differences.length })),
         );
       }
-      if (v.problems.length) parts.push(h('p', { class: 'error' }, 'Relecture impropre :'), list(v.problems));
+      if (v.problems.length) parts.push(h('p', { class: 'error' }, t('views.flash.problems')), list(v.problems));
     }
   }
   if (report.activityTimeouts && (debug || !report.activityTimeouts.unchanged)) {
@@ -476,17 +498,17 @@ export function flashReportView(report, debug = true) {
         'p',
         { class: a.unchanged ? 'hint' : 'error' },
         a.error
-          ? `${debug ? 'SET/GET ACTIVITY TIMEOUTS' : 'Délais de mise en veille'} : ${a.error}`
+          ? t('views.flash.timeoutsError', { label: debug ? 'SET/GET ACTIVITY TIMEOUTS' : t('views.flash.sleepTimeouts'), error: reasonText(a.error) })
           : debug
-            ? `Délais d’activité relus : ${a.readBack} (${a.unchanged ? 'inchangés' : 'DIFFÉRENTS'})`
-            : 'Délais de mise en veille relus : différents de ceux lus au départ.',
+            ? t('views.flash.timeoutsReadBack', { value: a.readBack, state: t(a.unchanged ? 'views.flash.unchanged' : 'views.flash.different') })
+            : t('views.flash.sleepDifferent'),
       ),
     );
   }
   return h(
     'div',
     { class: `report ${ok ? 'ok' : 'bad'}` },
-    h('h3', {}, ok ? 'Écriture réussie' : 'Écriture interrompue'),
+    h('h3', {}, t(ok ? 'views.flash.success' : 'views.flash.interrupted')),
     parts,
   );
 }

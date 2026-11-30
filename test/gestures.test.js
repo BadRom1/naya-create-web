@@ -33,6 +33,11 @@ import {
 } from '../src/ui/module-editor-model.js';
 import { moduleEpisodes, readEpisodes, withModuleRead } from './helpers/fixtures.js';
 import { FAST_TIMING, LEFT_USB } from './helpers/replay-transport.js';
+import { errorMessage, setLocale } from '../src/i18n/index.js';
+import { fr } from './helpers/i18n.js';
+
+// Textes attendus en français (langue d'origine de l'interface).
+setLocale('fr');
 
 const base = readEpisodes('lecture')[0].profile;
 const load = (name) => {
@@ -69,7 +74,7 @@ const configBytes = (p) => p.streams().moduleConfigs.map((c) => toHex(c.stream))
 function refuses(device, target, pattern) {
   assert.throws(
     () => diffToWritePlan(device, target),
-    (e) => e instanceof PlanError && pattern.test(e.message),
+    (e) => e instanceof PlanError && pattern.test(errorMessage(e, 'fr')),
   );
 }
 
@@ -225,10 +230,10 @@ test('les valeurs combinées lues sont reconnues (règle octet bas = 1re action,
   assert.equal(toHex(diffToWritePlan(inv, applyCombinedValue(inv, inv, 1, 'horizontal:touch:2_fingers', 'scroll_horizontal'))[0].data), '01 0f 0f 08 06 00 00 00 ff ff ff ff 10 0f 08 06 00 00 00 01 00 00 00');
   // Tout le catalogue sur tout axe combinable ; aucun ailleurs (axes jamais combinés, lockedToSplit de NayaFlow).
   assert.equal(toHex(diffToWritePlan(r, applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers', 'pointer_vertical'))[0].data), '01 0d 0f 08 01 00 00 00 ff ff ff ff 0e 0f 08 01 00 00 00 01 00 00 00');
-  assert.throws(() => applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers'), /valeur combinée « undefined » inconnue/);
-  assert.throws(() => applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers', 'toString'), /inconnue/);
+  assert.throws(() => applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers'), fr(/valeur combinée « undefined » inconnue/));
+  assert.throws(() => applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers', 'toString'), fr(/inconnue/));
   for (const k of ['rotate:tune:dial', 'horizontal:tune:2_fingers', 'horizontal:tune:3_fingers', 'vertical:tune:3_fingers', 'vertical:touch:3_fingers', 'horizontal:touch:4_fingers', 'vertical:touch:1_finger']) {
-    assert.throws(() => applyCombinedValue(r, r, k.includes('touch') ? 1 : 3, k, 'volume'), /valeur combinée non proposée/, k);
+    assert.throws(() => applyCombinedValue(r, r, k.includes('touch') ? 1 : 3, k, 'volume'), fr(/valeur combinée non proposée/), k);
   }
   // Paire souris écrite à la main dans le sens de NayaFlow : c'est une valeur du catalogue, admise.
   const manual = withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, -1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, 1)));
@@ -255,7 +260,7 @@ test('refus : gestes verrouillés, non confirmés ou en lecture seule (NayaFlow)
     [1, 0x0b, 'TAP_2'],
     [3, 0x19, 'DOWN_3'],
   ]) {
-    assert.throws(() => setModuleGesture(r, cfg, slot, F13), new RegExp(`0x${slot.toString(16).padStart(2, '0')} \\(${name}\\) : en lecture seule`));
+    assert.throws(() => setModuleGesture(r, cfg, slot, F13), fr(new RegExp(`0x${slot.toString(16).padStart(2, '0')} \\(${name}\\) : en lecture seule`)));
   }
   // Le maintien d'un bouton du Track n'a pas d'emplacement : affiché en lecture seule, sans moitié.
   const hold = gestureGroups(MODULE_TYPE.TRACK)[1].gestures.find((g) => g.key === 'hold:track:button_1');
@@ -270,17 +275,17 @@ test('refus : gestes verrouillés, non confirmés ou en lecture seule (NayaFlow)
   const led = openGestureEditor(r, 3, 0x18);
   assert.deepEqual([led.ed.kind, led.ed.supported], [null, false]);
   assert.deepEqual(applyGestureEditor(r, r, led), { target: r, changed: false });
-  assert.throws(() => setModuleGesture(r, 3, 0x18, Uint8Array.of(0x01, 4, 0, 0, 0, 0)), /page HID 0x00/); // jamais écrite
+  assert.throws(() => setModuleGesture(r, 3, 0x18, Uint8Array.of(0x01, 4, 0, 0, 0, 0)), fr(/page HID 0x00/)); // jamais écrite
 });
 
 test('refus : emplacements masqués dans NayaFlow', () => {
   const r = G.reads[0];
   for (const [cfg, slot] of [[1, 0x06], [1, 0x0c], [1, 0x14], [1, 0x1f], [2, 0x0f], [2, 0x10], [2, 0x13], [3, 0x09], [3, 0x1c], [3, 0x21], [3, 0x24]]) {
     assert.equal(gestureOfSlot(moduleConfigTypes(r).get(cfg), slot), null);
-    assert.throws(() => setModuleGesture(r, cfg, slot, encodeNone()), /emplacement masqué dans NayaFlow|pas un emplacement de geste/);
+    assert.throws(() => setModuleGesture(r, cfg, slot, encodeNone()), fr(/emplacement masqué dans NayaFlow|pas un emplacement de geste/));
   }
-  assert.throws(() => setModuleGesture(r, 1, 0x04, encodeNone()), /pas un emplacement de geste/); // MODE
-  assert.throws(() => setModuleGesture(r, 1, 0x01, encodeNone()), /pas un emplacement de geste/); // réglage
+  assert.throws(() => setModuleGesture(r, 1, 0x04, encodeNone()), fr(/pas un emplacement de geste/)); // MODE
+  assert.throws(() => setModuleGesture(r, 1, 0x01, encodeNone()), fr(/pas un emplacement de geste/)); // réglage
 });
 
 test('refus : formes d’action non admises dans un geste', () => {
@@ -302,15 +307,15 @@ test('refus : formes d’action non admises dans un geste', () => {
     [encodeMouse(3, 0x10), /masque de boutons 16/],
   ];
   for (const [action, pattern] of bad) {
-    assert.throws(() => setModuleGesture(r, 1, 0x13, action), pattern, toHex(action));
+    assert.throws(() => setModuleGesture(r, 1, 0x13, action), fr(pattern), toHex(action));
   }
   // Déplacement ou défilement : jamais dans un appui, ni sur un axe toujours scindé (Touch 3 doigts)…
-  assert.throws(() => setModuleGesture(r, 1, 0x13, encodeMouse(4, 1)), /seulement en valeur combinée/);
-  assert.throws(() => setModuleGesture(r, 1, 0x15, encodeMouse(4, 1)), /seulement en valeur combinée/);
-  assert.throws(() => setModuleGesture(r, 3, 0x10, encodeMouse(4, 2)), /pas de 2 non admis/);
+  assert.throws(() => setModuleGesture(r, 1, 0x13, encodeMouse(4, 1)), fr(/seulement en valeur combinée/));
+  assert.throws(() => setModuleGesture(r, 1, 0x15, encodeMouse(4, 1)), fr(/seulement en valeur combinée/));
+  assert.throws(() => setModuleGesture(r, 3, 0x10, encodeMouse(4, 2)), fr(/pas de 2 non admis/));
   // … ni sur un axe sans valeur combinée vue en capture (molette Tune, Tune 2 doigts horizontal).
-  assert.throws(() => setModuleGesture(r, 3, 0x22, encodeMouse(4, 1)), /seulement en valeur combinée/);
-  assert.throws(() => setModuleGesture(r, 3, 0x12, encodeMouse(6, -1)), /seulement en valeur combinée/);
+  assert.throws(() => setModuleGesture(r, 3, 0x22, encodeMouse(4, 1)), fr(/seulement en valeur combinée/));
+  assert.throws(() => setModuleGesture(r, 3, 0x12, encodeMouse(6, -1)), fr(/seulement en valeur combinée/));
   // … et sur un axe combinable, seulement en paire complète (contrôlé par le plan).
   const half = setModuleGesture(r, 3, 0x10, encodeMouse(4, -1));
   refuses(r, half, /Vertical \(0x11\/0x10\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée/);
@@ -328,12 +333,12 @@ test('refus : le type vient de la liste des configs (type incohérent, inconnu, 
   const at = raw.findIndex((_, i) => entry.raw.every((b, k) => raw[i + k] === b));
   raw[at + 2] = MODULE_TYPE.TOUCH;
   const mislabelled = Profile.fromStreams({ ...r.streams(), moduleConfigList: raw });
-  assert.throws(() => setModuleGesture(mislabelled, 3, 0x08, encodeKey({ usage: 0x68 })), /0x08 \(DOWN_1\) : en lecture seule/);
+  assert.throws(() => setModuleGesture(mislabelled, 3, 0x08, encodeKey({ usage: 0x68 })), fr(/0x08 \(DOWN_1\) : en lecture seule/));
   refuses(mislabelled, withRecord(mislabelled, 3, 0x08, concatBytes(0x08, encodeKey({ usage: 0x68 }))), /^plan d'écriture refusé : config 3, enregistrement 0x08 \(DOWN_1\) : en lecture seule \(verrouillé dans NayaFlow/);
   raw[at + 2] = 0x05;
   const odd = Profile.fromStreams({ ...r.streams(), moduleConfigList: raw });
-  assert.throws(() => setModuleGesture(odd, 3, 0x08, encodeNone()), /type 0x05 sans geste connu/);
-  assert.throws(() => setModuleGesture(r, 0, 0x08, encodeNone()), /config 0 n'est jamais écrite/);
+  assert.throws(() => setModuleGesture(odd, 3, 0x08, encodeNone()), fr(/type 0x05 sans geste connu/));
+  assert.throws(() => setModuleGesture(r, 0, 0x08, encodeNone()), fr(/config 0 n'est jamais écrite/));
   assert.deepEqual(gestureModel({ reference: odd, target: odd, configIndex: 3 }), { groups: [], hidden: [] });
 });
 
@@ -343,7 +348,7 @@ test('liste blanche : contenu des gestes dans WRITE MODULE CONFIG DATA', () => {
   const ctx = { writeEnabled: true, moduleConfigTypes: new Map([[0, 0x80], [1, 0x00], [2, 0x01], [3, 0x02]]) };
   const frame = (data) => ({ src: 0, dst: 0x50, id: 0, type: 0x30, cmd: 0x100c, status: 0, data: Uint8Array.from(data) });
   const ok = (data) => assertAllowed(frame(data), ctx);
-  const deny = (data, pattern) => assert.throws(() => assertAllowed(frame(data), ctx), (e) => e instanceof WhitelistError && pattern.test(e.message));
+  const deny = (data, pattern) => assert.throws(() => assertAllowed(frame(data), ctx), (e) => e instanceof WhitelistError && pattern.test(errorMessage(e, 'fr')));
   ok([2, 0x0b, ...encodeMouse(3, 8)]);
   ok([3, 0x10, ...encodeMouse(4, -1), 0x11, ...encodeMouse(4, 1)]);
   ok([2, 0x05, ...encodeMouse(1, -1), 0x06, ...encodeMouse(1, 1)]);
@@ -398,9 +403,9 @@ test('éditeur d’action pour les gestes : touche, combinaison, bouton de souri
   assert.equal(editorStateFromAction(m3, { gesture: true }).kind, 'mouse');
   assert.equal(editorStateFromAction(m3, { layer: 0, layerIndices: [0, 1, 2] }).supported, false); // touche : pas de souris dans l'éditeur
   assert.equal(toHex(buildAction({ kind: 'mouse', button: 4 }, { gesture: true })), toHex(m3));
-  assert.throws(() => buildAction({ kind: 'mouse', button: 4 }, { layer: 0, layerIndices: [0] }), /seulement pour les gestes/);
-  assert.throws(() => buildAction({ kind: 'mouse', button: 16 }, { gesture: true }), /M1 à M4/);
-  assert.throws(() => buildAction({ kind: 'mo', layer: 1 }, { gesture: true }), /non proposé pour un geste/);
+  assert.throws(() => buildAction({ kind: 'mouse', button: 4 }, { layer: 0, layerIndices: [0] }), fr(/seulement pour les gestes/));
+  assert.throws(() => buildAction({ kind: 'mouse', button: 16 }, { gesture: true }), fr(/M1 à M4/));
+  assert.throws(() => buildAction({ kind: 'mo', layer: 1 }, { gesture: true }), fr(/non proposé pour un geste/));
   // Une moitié d'axe en défilement n'est pas représentable dans l'éditeur : signalée, pas réécrite.
   assert.equal(gestureEditorState(G.reads[0], 1, 0x0d).supported, false);
   assert.equal(toHex(concatBytes(0x0d, encodeMouse(4, -1))), toHex(G.reads[0].moduleConfig(1).records[0x0d].raw));
@@ -449,7 +454,7 @@ test('chemin de l’interface : ouvrir l’éditeur (état initial), appliquer s
   const edit = openGestureEditor(r, 1, 0x0d);
   assert.equal(edit.ed.kind, null);
   assert.equal(edit.ed.supported, false);
-  assert.throws(() => buildAction(edit.ed, { gesture: true }), /non proposé/);
+  assert.throws(() => buildAction(edit.ed, { gesture: true }), fr(/non proposé/));
   assert.deepEqual(applyGestureEditor(r, r, edit), { target: r, changed: false });
   // Touche représentable : appliquer tel quel ne change rien non plus.
   const tap = openGestureEditor(r, 3, 0x08);

@@ -93,6 +93,7 @@
  */
 
 import { decodeAction, encodeKey, encodeMouse, encodeRgb, isNoneAction, writableGestureActionProblems } from '../protocol/records.js';
+import { localizedError, msg, t } from '../i18n/index.js';
 
 export const MODULE_TYPE = Object.freeze({ TOUCH: 0x00, TRACK: 0x01, TUNE: 0x02, EMPTY: 0x80 });
 /** Nombre d'enregistrements d'une config (index 0x00-0x27) ; NayaCore rejette un index ≥ 0x28. */
@@ -100,10 +101,20 @@ export const CONFIG_RECORD_COUNT = 0x28;
 export const MODE_INDEX = 0x04;
 export const TICK_ANGLE_INDEX = 0x05;
 
+const typeInfo = (type, key, name, settingSlots, titleKey) => ({
+  type,
+  key,
+  name,
+  get title() {
+    return t(titleKey);
+  },
+  settingSlots,
+});
+
 const TYPES = {
-  [MODULE_TYPE.TOUCH]: { type: MODULE_TYPE.TOUCH, key: 'touch', name: 'Touch', title: 'Réglages du Touchpad', settingSlots: 5 },
-  [MODULE_TYPE.TRACK]: { type: MODULE_TYPE.TRACK, key: 'track', name: 'Track', title: 'Réglages du Track', settingSlots: 5 },
-  [MODULE_TYPE.TUNE]: { type: MODULE_TYPE.TUNE, key: 'tune', name: 'Tune', title: 'Réglages du Tune', settingSlots: 8 },
+  [MODULE_TYPE.TOUCH]: typeInfo(MODULE_TYPE.TOUCH, 'touch', 'Touch', 5, 'model.modules.title.touch'),
+  [MODULE_TYPE.TRACK]: typeInfo(MODULE_TYPE.TRACK, 'track', 'Track', 5, 'model.modules.title.track'),
+  [MODULE_TYPE.TUNE]: typeInfo(MODULE_TYPE.TUNE, 'tune', 'Tune', 8, 'model.modules.title.tune'),
 };
 
 export function moduleTypeInfo(typeByte) {
@@ -165,11 +176,11 @@ const SETTINGS = [
     index: 0x01,
     key: 'scroll_speed',
     name: 'SCROLL_SPEED',
-    label: 'Vitesse de défilement',
+    label: 'model.settings.scrollSpeed.label',
     description: {
-      [MODULE_TYPE.TOUCH]: 'Règle la vitesse de défilement des gestes du pavé tactile.',
-      [MODULE_TYPE.TRACK]: 'Règle la vitesse de défilement du trackball.',
-      [MODULE_TYPE.TUNE]: 'Règle la vitesse de défilement des commandes du Tune.',
+      [MODULE_TYPE.TOUCH]: 'model.settings.scrollSpeed.description.touch',
+      [MODULE_TYPE.TRACK]: 'model.settings.scrollSpeed.description.track',
+      [MODULE_TYPE.TUNE]: 'model.settings.scrollSpeed.description.tune',
     },
     control: 'slider',
     min: 1,
@@ -182,8 +193,8 @@ const SETTINGS = [
     index: 0x00,
     key: 'pointer_speed',
     name: 'POINTER_SPEED',
-    label: 'Vitesse du pointeur',
-    description: 'Règle la vitesse de déplacement du pointeur.',
+    label: 'model.settings.pointerSpeed.label',
+    description: 'model.settings.pointerSpeed.description',
     control: 'slider',
     min: 1,
     max: 100,
@@ -195,8 +206,8 @@ const SETTINGS = [
     index: 0x02,
     key: 'pointer_acceleration',
     name: 'POINTER_ACCELERATION',
-    label: 'Accélération du pointeur',
-    description: 'Règle la courbe d’accélération du pointeur.',
+    label: 'model.settings.pointerAcceleration.label',
+    description: 'model.settings.pointerAcceleration.description',
     control: 'slider',
     min: 1,
     max: 100,
@@ -208,8 +219,8 @@ const SETTINGS = [
     index: 0x03,
     key: 'pointer_acceleration_toggle',
     name: 'POINTER_ACCELERATION_TOGGLE',
-    label: 'Accélération du pointeur activée',
-    description: 'Active ou désactive l’accélération du pointeur.',
+    label: 'model.settings.pointerAccelerationToggle.label',
+    description: 'model.settings.pointerAccelerationToggle.description',
     control: 'toggle',
     min: 0,
     max: 1,
@@ -221,13 +232,13 @@ const SETTINGS = [
     index: TICK_ANGLE_INDEX,
     key: 'tick_angle',
     name: 'TICK_ANGLE',
-    label: 'Crans par tour',
-    description: 'Nombre de crans de retour haptique par tour complet de la molette (valeur arrondie : le clavier garde un angle).',
+    label: 'model.settings.tickAngle.label',
+    description: 'model.settings.tickAngle.description',
     control: 'slider',
     min: TICKS_MIN,
     max: TICKS_MAX,
     defaultValue: 72,
-    unit: 'crans',
+    unit: 'model.settings.tickAngle.unit',
     icon: 'rotate_right',
     types: [MODULE_TYPE.TUNE],
   },
@@ -235,8 +246,8 @@ const SETTINGS = [
     index: 0x06,
     key: 'tick_current',
     name: 'TICK_CURRENT',
-    label: 'Force des crans',
-    description: 'Règle l’intensité du retour haptique des crans de la molette.',
+    label: 'model.settings.tickCurrent.label',
+    description: 'model.settings.tickCurrent.description',
     control: 'slider',
     min: 0,
     max: 100,
@@ -248,8 +259,8 @@ const SETTINGS = [
     index: 0x07,
     key: 'tick_toggle',
     name: 'TICK_TOGGLE',
-    label: 'Crans activés',
-    description: 'Active ou désactive les crans haptiques de la molette.',
+    label: 'model.settings.tickToggle.label',
+    description: 'model.settings.tickToggle.description',
     control: 'toggle',
     min: 0,
     max: 1,
@@ -261,8 +272,8 @@ const SETTINGS = [
     index: MODE_INDEX,
     key: 'mode',
     name: 'MODE',
-    label: 'MODE',
-    description: 'Non réglable dans NayaFlow : affiché en lecture seule, jamais écrit.',
+    label: 'model.settings.mode.label',
+    description: 'model.settings.mode.description',
     control: 'readonly',
     icon: null,
     types: ALL,
@@ -271,17 +282,24 @@ const SETTINGS = [
 
 function resolve(def, typeByte) {
   const pick = (v) => (v && typeof v === 'object' ? v[typeByte] : v);
+  const description = pick(def.description);
   return Object.freeze({
     index: def.index,
     key: def.key,
     name: def.name,
-    label: def.label,
-    description: pick(def.description),
+    get label() {
+      return t(def.label);
+    },
+    get description() {
+      return t(description);
+    },
     control: def.control,
     min: def.min ?? null,
     max: def.max ?? null,
     defaultValue: pick(def.defaultValue) ?? null,
-    unit: def.unit ?? '',
+    get unit() {
+      return def.unit ? t(def.unit) : '';
+    },
     icon: def.icon,
   });
 }
@@ -297,19 +315,28 @@ export function settingDef(typeByte, index) {
   return d && TYPES[typeByte] ? resolve(d, typeByte) : null;
 }
 
+/** Libellé d'un réglage en message différé (paramètre d'une erreur ou d'un problème). */
+function settingLabelMsg(typeByte, index) {
+  return msg(SETTINGS.find((x) => x.index === index && x.types.includes(typeByte)).label);
+}
+
 // ---------------------------------------------------------------------------
 // Encodage et validation
 // ---------------------------------------------------------------------------
 
 const hex2 = (n) => n.toString(16).padStart(2, '0');
 const hx = (n) => (Number.isInteger(n) && n >= 0 ? `0x${hex2(n)}` : String(n));
+/** « config c, enregistrement 0xii » (début des problèmes d'écriture). */
+const whereMsg = (configIndex, index) => msg('model.problems.where', { config: String(configIndex), record: hx(index) });
 
 /** Valeur de l'interface → octet stocké. Lève `RangeError` (valeur hors bornes, non entière…). */
 export function encodeSetting(typeByte, index, value) {
   const def = settingDef(typeByte, index);
-  if (!def || def.control === 'readonly') throw new RangeError(`réglage ${hx(index)} non modifiable pour ce module`);
-  if (!Number.isInteger(value)) throw new RangeError(`${def.label} : valeur ${value} non entière`);
-  if (value < def.min || value > def.max) throw new RangeError(`${def.label} : ${value} hors des bornes ${def.min}-${def.max}`);
+  if (!def || def.control === 'readonly') throw localizedError(RangeError, 'errors.moduleSettings.notEditable', { index: hx(index) });
+  if (!Number.isInteger(value)) throw localizedError(RangeError, 'errors.moduleSettings.notInteger', { label: settingLabelMsg(typeByte, index), value: String(value) });
+  if (value < def.min || value > def.max) {
+    throw localizedError(RangeError, 'errors.moduleSettings.outOfRange', { label: settingLabelMsg(typeByte, index), value, min: def.min, max: def.max });
+  }
   return index === TICK_ANGLE_INDEX ? ticksToAngle(value) : value;
 }
 
@@ -327,29 +354,30 @@ export function decodeSetting(typeByte, index, byte) {
  * `value` absent (`undefined`) : seul l'emplacement (config, type, index) est contrôlé.
  */
 export function settingWriteProblems({ configIndex, typeByte, index, value }) {
-  const where = `config ${configIndex}, enregistrement ${hx(index)}`;
+  const where = whereMsg(configIndex, index);
   if (!Number.isInteger(configIndex) || configIndex <= 0 || configIndex > 0xff) {
-    return [`${where} : la config ${configIndex} n'est jamais écrite (config 0 : vide)`];
+    return [msg('model.problems.configNeverWritten', { where, config: String(configIndex) })];
   }
   const info = TYPES[typeByte];
   if (!info) {
-    const t = typeByte === undefined || typeByte === null ? 'absent de la liste des configs' : `type ${hx(typeByte)} sans réglage connu`;
-    return [`${where} : ${t}`];
+    if (typeByte === undefined || typeByte === null) return [msg('model.problems.notInConfigList', { where })];
+    return [msg('model.problems.typeWithoutSetting', { where, type: hx(typeByte) })];
   }
-  if (!isIndex(index)) return [`${where} : index hors 0x00-0x27`];
-  if (index === MODE_INDEX) return [`${where} : MODE (0x04) n'est jamais écrit (non réglable dans NayaFlow)`];
-  if (index >= info.settingSlots) return [`${where} : emplacement de geste d'un module ${info.name}, pas un réglage`];
+  if (!isIndex(index)) return [msg('model.problems.indexOutOfRange', { where })];
+  if (index === MODE_INDEX) return [msg('model.problems.modeNeverWritten', { where })];
+  if (index >= info.settingSlots) return [msg('model.problems.gestureSlotNotSetting', { where, module: info.name })];
   const def = settingDef(typeByte, index);
-  if (!def || def.control === 'readonly') return [`${where} : réglage inconnu pour un module ${info.name}`];
+  if (!def || def.control === 'readonly') return [msg('model.problems.unknownSetting', { where, module: info.name })];
   if (value === undefined) return []; // contrôle de l'emplacement seul
-  if (!Number.isInteger(value) || value < 0 || value > 0xff) return [`${where} (${def.label}) : octet ${value} invalide`];
-  if (value >= 0x80) return [`${where} (${def.label}) : octet ${hx(value)} ≥ 0x80 refusé`];
+  const label = settingLabelMsg(typeByte, index);
+  if (!Number.isInteger(value) || value < 0 || value > 0xff) return [msg('model.problems.byteInvalid', { where, label, value: String(value) })];
+  if (value >= 0x80) return [msg('model.problems.byteTooHigh', { where, label, value: hx(value) })];
   if (index === TICK_ANGLE_INDEX) {
-    if (!TICK_ANGLES.has(value)) return [`${where} (${def.label}) : angle ${value}° inatteignable depuis ${TICKS_MIN}-${TICKS_MAX} crans`];
+    if (!TICK_ANGLES.has(value)) return [msg('model.problems.angleUnreachable', { where, label, value, min: TICKS_MIN, max: TICKS_MAX })];
     return [];
   }
   if (value < def.min || value > def.max) {
-    return [`${where} (${def.label}) : ${value} hors des bornes ${def.min}-${def.max} de l'interface NayaFlow`];
+    return [msg('model.problems.outOfUiRange', { where, label, value, min: def.min, max: def.max })];
   }
   return [];
 }
@@ -357,8 +385,8 @@ export function settingWriteProblems({ configIndex, typeByte, index, value }) {
 /** Un réglage existant ou écrit doit être exactement `[i] 01 01 [v]`. */
 export function settingRecordShapeProblems(raw) {
   if (!raw || raw.length !== 4 || raw[1] !== 0x01 || raw[2] !== 0x01) {
-    const bytes = raw ? Array.from(raw, hex2).join(' ') : '(absent)';
-    return [`enregistrement ${bytes} : un réglage doit être [index] 01 01 [valeur]`];
+    const bytes = raw ? Array.from(raw, hex2).join(' ') : msg('model.problems.absent');
+    return [msg('model.problems.settingShape', { bytes })];
   }
   return [];
 }
@@ -401,7 +429,18 @@ export function moduleRecordName(typeByte, index) {
 // Gestes : regroupement de NayaFlow et emplacements modifiables
 // ---------------------------------------------------------------------------
 
-const LOCKED = 'verrouillé dans NayaFlow, géré par le firmware (le clavier contient 07 00)';
+const LOCKED = 'model.gestures.readonly.locked';
+
+/** Clés de traduction des textes de chaque geste, groupe ou moitié (problèmes d'écriture). */
+const TEXT_KEYS = new WeakMap();
+const textOf = (k) => (k === null ? null : typeof k === 'string' ? t(k) : t(k.key, k.params));
+const msgOf = (k) => (k === null ? null : typeof k === 'string' ? msg(k) : msg(k.key, k.params));
+/** Remplace les champs `keys` de `obj` (déjà présents, ordre conservé) par des accesseurs traduits. */
+function withTexts(obj, keys) {
+  for (const [prop, k] of Object.entries(keys)) Object.defineProperty(obj, prop, { get: () => textOf(k), enumerable: true });
+  TEXT_KEYS.set(obj, keys);
+  return obj;
+}
 
 /**
  * Moitiés d'un axe : `[emplacement, libellé, lectureSeule?]`, dans l'ordre
@@ -409,38 +448,59 @@ const LOCKED = 'verrouillé dans NayaFlow, géré par le firmware (le clavier co
  * combinées ; `opts.combinedOnly` : emplacements qui ne s'écrivent qu'en valeur
  * combinée (avec l'autre moitié).
  */
-const axis = (key, label, first, second, halves, opts = {}) => ({
-  key,
+const gestureTexts = (label, opts) => ({
   label,
-  kind: 'axis',
-  first,
-  second,
-  combinable: Boolean(opts.combinable),
-  halves: halves.map(([slot, l, ro = null]) => ({
-    slot,
-    label: l,
-    readonly: ro ?? opts.readonly ?? null,
-    combinedOnly: (opts.combinedOnly ?? []).includes(slot),
-  })),
   readonly: opts.readonly ?? null,
-  nayaflow: opts.nayaflow ?? null,
+  ...(opts.nayaflowKey ? { nayaflow: opts.nayaflowKey } : {}),
 });
-const single = (key, label, slot, opts = {}) => ({
-  key,
-  label,
-  kind: 'single',
-  first: slot,
-  second: null,
-  combinable: false,
-  halves: slot === null ? [] : [{ slot, label: '', readonly: opts.readonly ?? null, combinedOnly: false }],
-  readonly: opts.readonly ?? null,
-  nayaflow: opts.nayaflow ?? null,
-});
+const axis = (key, label, first, second, halves, opts = {}) =>
+  withTexts(
+    {
+      key,
+      label: null,
+      kind: 'axis',
+      first,
+      second,
+      combinable: Boolean(opts.combinable),
+      halves: halves.map(([slot, l, ro = null]) =>
+        withTexts(
+          {
+            slot,
+            label: null,
+            readonly: null,
+            combinedOnly: (opts.combinedOnly ?? []).includes(slot),
+          },
+          { label: l, readonly: ro ?? opts.readonly ?? null },
+        ),
+      ),
+      readonly: null,
+      nayaflow: opts.nayaflow ?? null,
+    },
+    gestureTexts(label, opts),
+  );
+const single = (key, label, slot, opts = {}) =>
+  withTexts(
+    {
+      key,
+      label: null,
+      kind: 'single',
+      first: slot,
+      second: null,
+      combinable: false,
+      halves:
+        slot === null ? [] : [withTexts({ slot, label: '', readonly: null, combinedOnly: false }, { readonly: opts.readonly ?? null })],
+      readonly: null,
+      nayaflow: opts.nayaflow ?? null,
+    },
+    gestureTexts(label, opts),
+  );
+/** Groupe de gestes (onglet de NayaFlow). */
+const group = (key, label, gestures) => withTexts({ key, label: null, gestures }, { label });
 
-const UP = 'vers le haut';
-const DOWN = 'vers le bas';
-const LEFT = 'vers la gauche';
-const RIGHT = 'vers la droite';
+const UP = 'model.gestures.half.up';
+const DOWN = 'model.gestures.half.down';
+const LEFT = 'model.gestures.half.left';
+const RIGHT = 'model.gestures.half.right';
 
 /**
  * Gestes affichés par NayaFlow (rapport UI §2, table des emplacements (c)).
@@ -455,125 +515,87 @@ const RIGHT = 'vers la droite';
  */
 const GESTURE_GROUPS = {
   [MODULE_TYPE.TOUCH]: [
-    {
-      key: '1_finger',
-      label: '1 doigt',
-      gestures: [
-        axis('vertical:touch:1_finger', 'Vertical', 0x08, 0x07, [[0x07, UP], [0x08, DOWN]], {
-          readonly: LOCKED,
-          nayaflow: 'déplacement vertical du pointeur',
-        }),
-        axis('horizontal:touch:1_finger', 'Horizontal', 0x09, 0x0a, [[0x09, LEFT], [0x0a, RIGHT]], {
-          readonly: LOCKED,
-          nayaflow: 'déplacement horizontal du pointeur',
-        }),
-        single('tap:touch:1_finger', 'Appui', 0x05, { readonly: LOCKED, nayaflow: 'M1' }),
-      ],
-    },
-    {
-      key: '2_fingers',
-      label: '2 doigts',
-      gestures: [
-        axis('vertical:touch:2_fingers', 'Vertical', 0x0e, 0x0d, [[0x0d, UP], [0x0e, DOWN]], { combinable: true }),
-        axis('horizontal:touch:2_fingers', 'Horizontal', 0x0f, 0x10, [[0x0f, LEFT], [0x10, RIGHT]], { combinable: true }),
-        axis('pinch&spread:touch:2_fingers', 'Pincer et écarter', 0x11, 0x12, [[0x11, 'pincer'], [0x12, 'écarter']], { combinable: true }),
-        single('tap:touch:2_fingers', 'Appui', 0x0b, { readonly: LOCKED, nayaflow: 'M2' }),
-      ],
-    },
-    {
-      key: '3_fingers',
-      label: '3 doigts',
-      gestures: [
-        axis('vertical:touch:3_fingers', 'Vertical', 0x16, 0x15, [[0x15, UP], [0x16, DOWN]]),
-        axis('horizontal:touch:3_fingers', 'Horizontal', 0x17, 0x18, [[0x17, LEFT], [0x18, RIGHT]]),
-        single('tap:touch:3_fingers', 'Appui', 0x13),
-      ],
-    },
-    {
-      key: '4_fingers',
-      label: '4 doigts',
-      gestures: [
-        axis('vertical:touch:4_fingers', 'Vertical', 0x1c, 0x1b, [[0x1b, UP], [0x1c, DOWN]]),
-        axis('horizontal:touch:4_fingers', 'Horizontal', 0x1d, 0x1e, [[0x1d, LEFT], [0x1e, RIGHT]]),
-        single('tap:touch:4_fingers', 'Appui', 0x19),
-      ],
-    },
+    group('1_finger', 'model.gestures.group.oneFinger', [
+      axis('vertical:touch:1_finger', 'model.gestures.vertical', 0x08, 0x07, [[0x07, UP], [0x08, DOWN]], {
+        readonly: LOCKED,
+        nayaflowKey: 'model.gestures.nayaflow.pointerVertical',
+      }),
+      axis('horizontal:touch:1_finger', 'model.gestures.horizontal', 0x09, 0x0a, [[0x09, LEFT], [0x0a, RIGHT]], {
+        readonly: LOCKED,
+        nayaflowKey: 'model.gestures.nayaflow.pointerHorizontal',
+      }),
+      single('tap:touch:1_finger', 'model.gestures.tap', 0x05, { readonly: LOCKED, nayaflow: 'M1' }),
+    ]),
+    group('2_fingers', 'model.gestures.group.twoFingers', [
+      axis('vertical:touch:2_fingers', 'model.gestures.vertical', 0x0e, 0x0d, [[0x0d, UP], [0x0e, DOWN]], { combinable: true }),
+      axis('horizontal:touch:2_fingers', 'model.gestures.horizontal', 0x0f, 0x10, [[0x0f, LEFT], [0x10, RIGHT]], { combinable: true }),
+      axis('pinch&spread:touch:2_fingers', 'model.gestures.pinchSpread', 0x11, 0x12, [[0x11, 'model.gestures.half.pinch'], [0x12, 'model.gestures.half.spread']], { combinable: true }),
+      single('tap:touch:2_fingers', 'model.gestures.tap', 0x0b, { readonly: LOCKED, nayaflow: 'M2' }),
+    ]),
+    group('3_fingers', 'model.gestures.group.threeFingers', [
+      axis('vertical:touch:3_fingers', 'model.gestures.vertical', 0x16, 0x15, [[0x15, UP], [0x16, DOWN]]),
+      axis('horizontal:touch:3_fingers', 'model.gestures.horizontal', 0x17, 0x18, [[0x17, LEFT], [0x18, RIGHT]]),
+      single('tap:touch:3_fingers', 'model.gestures.tap', 0x13),
+    ]),
+    group('4_fingers', 'model.gestures.group.fourFingers', [
+      axis('vertical:touch:4_fingers', 'model.gestures.vertical', 0x1c, 0x1b, [[0x1b, UP], [0x1c, DOWN]]),
+      axis('horizontal:touch:4_fingers', 'model.gestures.horizontal', 0x1d, 0x1e, [[0x1d, LEFT], [0x1e, RIGHT]]),
+      single('tap:touch:4_fingers', 'model.gestures.tap', 0x19),
+    ]),
   ],
   [MODULE_TYPE.TRACK]: [
-    {
-      key: 'axes',
-      label: 'Axes',
-      gestures: [
-        axis('vertical:track', 'Vertical', 0x06, 0x05, [[0x05, UP], [0x06, DOWN]], { combinable: true }),
-        axis('horizontal:track', 'Horizontal', 0x07, 0x08, [[0x07, LEFT], [0x08, RIGHT]], { combinable: true }),
-        axis('rotate:track', 'Rotation', 0x09, 0x0a, [[0x09, 'sens horaire'], [0x0a, 'sens antihoraire']], { combinable: true }),
-      ],
-    },
-    ...[1, 2, 3, 4].map((n) => ({
-      key: `button_${n}`,
-      label: `Bouton ${n}`,
-      gestures: [
-        single(`tap:track:button_${n}`, 'Appui', 0x0a + n),
-        single(`hold:track:button_${n}`, 'Maintien', null, {
-          readonly: 'non représentable : NayaCore écrit le maintien à la place de l’appui (capture du 26/11/2026)',
+    group('axes', 'model.gestures.group.axes', [
+      axis('vertical:track', 'model.gestures.vertical', 0x06, 0x05, [[0x05, UP], [0x06, DOWN]], { combinable: true }),
+      axis('horizontal:track', 'model.gestures.horizontal', 0x07, 0x08, [[0x07, LEFT], [0x08, RIGHT]], { combinable: true }),
+      axis('rotate:track', 'model.gestures.rotation', 0x09, 0x0a, [[0x09, 'model.gestures.half.clockwise'], [0x0a, 'model.gestures.half.counterclockwise']], { combinable: true }),
+    ]),
+    ...[1, 2, 3, 4].map((n) =>
+      group(`button_${n}`, { key: 'model.gestures.group.button', params: { n } }, [
+        single(`tap:track:button_${n}`, 'model.gestures.tap', 0x0a + n),
+        single(`hold:track:button_${n}`, 'model.gestures.hold', null, {
+          readonly: 'model.gestures.readonly.holdNotRepresentable',
         }),
-      ],
-    })),
+      ]),
+    ),
   ],
   [MODULE_TYPE.TUNE]: [
-    {
-      key: 'dial',
-      label: 'Molette',
-      gestures: [axis('rotate:tune:dial', 'Rotation', 0x23, 0x22, [[0x22, 'sens horaire'], [0x23, 'sens antihoraire']])],
-    },
-    {
-      key: '1_finger',
-      label: '1 doigt',
-      gestures: [
-        axis('vertical:tune:1_finger', 'Vertical', 0x0b, 0x0a, [[0x0a, UP], [0x0b, DOWN]], { combinable: true }),
-        axis('horizontal:tune:1_finger', 'Horizontal', 0x0c, 0x0d, [[0x0c, LEFT], [0x0d, RIGHT]], { combinable: true }),
-        single('tap:tune:1_finger', 'Appui', 0x08),
-      ],
-    },
-    {
-      key: '2_fingers',
-      label: '2 doigts',
-      gestures: [
-        axis('vertical:tune:2_fingers', 'Vertical', 0x11, 0x10, [[0x10, UP], [0x11, DOWN]], { combinable: true }),
-        axis('horizontal:tune:2_fingers', 'Horizontal', 0x12, 0x13, [[0x12, LEFT], [0x13, RIGHT]]),
-        axis(
-          'pinch&spread:tune:2_fingers',
-          'Pincer et écarter',
-          0x14,
-          0x15,
-          [[0x14, 'pincer'], [0x15, 'écarter']],
-          // NayaFlow n'écrit 0x14 qu'avec 0x15, en valeur combinée (capture strace-gestes2.txt).
-          { combinable: true, combinedOnly: [0x14] },
-        ),
-        single('tap:tune:2_fingers', 'Appui', 0x0e),
-      ],
-    },
-    {
-      key: '3_fingers',
-      label: '3 doigts',
-      gestures: [
-        // 0x18 : NayaFlow y écrit une touche (C_VOLUME_UP, capture strace-gestes2.txt) ;
-        // 0x19 n'a jamais été écrit autrement qu'en action LED (touche nulle).
-        axis(
-          'vertical:tune:3_fingers',
-          'Vertical',
-          0x19,
-          0x18,
-          [
-            [0x18, UP],
-            [0x19, DOWN, 'action LED dans NayaFlow (touche nulle 01 04 00 00 00 00 sur le clavier), jamais vu écrit avec une autre action : laissé tel quel'],
-          ],
-          { nayaflow: 'LED_BRIGHTNESS_UP / LED_BRIGHTNESS_DOWN par défaut' },
-        ),
-        axis('horizontal:tune:3_fingers', 'Horizontal', 0x1a, 0x1b, [[0x1a, LEFT], [0x1b, RIGHT]]),
-        single('tap:tune:3_fingers', 'Appui', 0x16),
-      ],
-    },
+    group('dial', 'model.gestures.group.dial', [axis('rotate:tune:dial', 'model.gestures.rotation', 0x23, 0x22, [[0x22, 'model.gestures.half.clockwise'], [0x23, 'model.gestures.half.counterclockwise']])]),
+    group('1_finger', 'model.gestures.group.oneFinger', [
+      axis('vertical:tune:1_finger', 'model.gestures.vertical', 0x0b, 0x0a, [[0x0a, UP], [0x0b, DOWN]], { combinable: true }),
+      axis('horizontal:tune:1_finger', 'model.gestures.horizontal', 0x0c, 0x0d, [[0x0c, LEFT], [0x0d, RIGHT]], { combinable: true }),
+      single('tap:tune:1_finger', 'model.gestures.tap', 0x08),
+    ]),
+    group('2_fingers', 'model.gestures.group.twoFingers', [
+      axis('vertical:tune:2_fingers', 'model.gestures.vertical', 0x11, 0x10, [[0x10, UP], [0x11, DOWN]], { combinable: true }),
+      axis('horizontal:tune:2_fingers', 'model.gestures.horizontal', 0x12, 0x13, [[0x12, LEFT], [0x13, RIGHT]]),
+      axis(
+        'pinch&spread:tune:2_fingers',
+        'model.gestures.pinchSpread',
+        0x14,
+        0x15,
+        [[0x14, 'model.gestures.half.pinch'], [0x15, 'model.gestures.half.spread']],
+        // NayaFlow n'écrit 0x14 qu'avec 0x15, en valeur combinée (capture strace-gestes2.txt).
+        { combinable: true, combinedOnly: [0x14] },
+      ),
+      single('tap:tune:2_fingers', 'model.gestures.tap', 0x0e),
+    ]),
+    group('3_fingers', 'model.gestures.group.threeFingers', [
+      // 0x18 : NayaFlow y écrit une touche (C_VOLUME_UP, capture strace-gestes2.txt) ;
+      // 0x19 n'a jamais été écrit autrement qu'en action LED (touche nulle).
+      axis(
+        'vertical:tune:3_fingers',
+        'model.gestures.vertical',
+        0x19,
+        0x18,
+        [
+          [0x18, UP],
+          [0x19, DOWN, 'model.gestures.readonly.ledNullKey'],
+        ],
+        { nayaflowKey: 'model.gestures.nayaflow.ledBrightnessDefault' },
+      ),
+      axis('horizontal:tune:3_fingers', 'model.gestures.horizontal', 0x1a, 0x1b, [[0x1a, LEFT], [0x1b, RIGHT]]),
+      single('tap:tune:3_fingers', 'model.gestures.tap', 0x16),
+    ]),
   ],
 };
 
@@ -610,27 +632,39 @@ export function gestureOfSlot(typeByte, index) {
  */
 const KEYBOARD = 0x07;
 const CONSUMER = 0x0c;
+/** Valeur du catalogue : libellé traduit à la lecture (`labelKey` non énumérable). */
+const combined = (labelKey, fields) =>
+  Object.defineProperty(
+    {
+      get label() {
+        return t(labelKey);
+      },
+      ...fields,
+    },
+    'labelKey',
+    { value: labelKey },
+  );
 export const COMBINED_VALUES = Object.freeze({
   // SCROLL_UP − SCROLL_DOWN
-  scroll_vertical: { label: 'Défilement vertical', nayaflow: 'V_SCROLL_VERTICAL', first: { mouse: [4, 1] }, second: { mouse: [4, -1] } },
+  scroll_vertical: combined('model.combined.scrollVertical', { nayaflow: 'V_SCROLL_VERTICAL', first: { mouse: [4, 1] }, second: { mouse: [4, -1] } }),
   // SCROLL_LEFT − SCROLL_RIGHT
-  scroll_horizontal: { label: 'Défilement horizontal', nayaflow: 'V_SCROLL_HORIZONTAL', first: { mouse: [6, -1] }, second: { mouse: [6, 1] } },
+  scroll_horizontal: combined('model.combined.scrollHorizontal', { nayaflow: 'V_SCROLL_HORIZONTAL', first: { mouse: [6, -1] }, second: { mouse: [6, 1] } }),
   // MOUSE_DOWN − MOUSE_UP
-  pointer_vertical: { label: 'Déplacement vertical du pointeur', nayaflow: 'V_MOUSE_VERTICAL', first: { mouse: [1, 1] }, second: { mouse: [1, -1] } },
+  pointer_vertical: combined('model.combined.pointerVertical', { nayaflow: 'V_MOUSE_VERTICAL', first: { mouse: [1, 1] }, second: { mouse: [1, -1] } }),
   // MOUSE_LEFT − MOUSE_RIGHT
-  pointer_horizontal: { label: 'Déplacement horizontal du pointeur', nayaflow: 'V_MOUSE_HORIZONTAL', first: { mouse: [0, -1] }, second: { mouse: [0, 1] } },
+  pointer_horizontal: combined('model.combined.pointerHorizontal', { nayaflow: 'V_MOUSE_HORIZONTAL', first: { mouse: [0, -1] }, second: { mouse: [0, 1] } }),
   // C_VOL_DOWN − C_VOL_UP
-  volume: { label: 'Volume', nayaflow: 'V_VOLUME', first: { key: [0xea, CONSUMER] }, second: { key: [0xe9, CONSUMER] } },
+  volume: combined('model.combined.volume', { nayaflow: 'V_VOLUME', first: { key: [0xea, CONSUMER] }, second: { key: [0xe9, CONSUMER] } }),
   // C_BRIGHTNESS_DEC − C_BRIGHTNESS_INC
-  brightness: { label: 'Luminosité de l’écran', nayaflow: 'V_BRIGHTNESS', first: { key: [0x70, CONSUMER] }, second: { key: [0x6f, CONSUMER] } },
+  brightness: combined('model.combined.brightness', { nayaflow: 'V_BRIGHTNESS', first: { key: [0x70, CONSUMER] }, second: { key: [0x6f, CONSUMER] } }),
   // DOWN − UP
-  arrows_vertical: { label: 'Flèches haut/bas', nayaflow: 'V_VERTICAL', first: { key: [0x51, KEYBOARD] }, second: { key: [0x52, KEYBOARD] } },
+  arrows_vertical: combined('model.combined.arrowsVertical', { nayaflow: 'V_VERTICAL', first: { key: [0x51, KEYBOARD] }, second: { key: [0x52, KEYBOARD] } }),
   // LEFT − RIGHT
-  arrows_horizontal: { label: 'Flèches gauche/droite', nayaflow: 'V_HORIZONTAL', first: { key: [0x50, KEYBOARD] }, second: { key: [0x4f, KEYBOARD] } },
+  arrows_horizontal: combined('model.combined.arrowsHorizontal', { nayaflow: 'V_HORIZONTAL', first: { key: [0x50, KEYBOARD] }, second: { key: [0x4f, KEYBOARD] } }),
   // LED_BRIGHTNESS_DOWN − LED_BRIGHTNESS_UP
-  led_brightness: { label: 'Luminosité des LED', nayaflow: 'V_LED_BRIGHTNESS', first: { led: 0x08 }, second: { led: 0x07 } },
+  led_brightness: combined('model.combined.ledBrightness', { nayaflow: 'V_LED_BRIGHTNESS', first: { led: 0x08 }, second: { led: 0x07 } }),
   // LED_SPEED_UP − LED_SPEED_DOWN
-  led_speed: { label: 'Vitesse d’animation des LED', nayaflow: 'V_LED_SPEED', first: { led: 0x09 }, second: { led: 0x0a } },
+  led_speed: combined('model.combined.ledSpeed', { nayaflow: 'V_LED_SPEED', first: { led: 0x09 }, second: { led: 0x0a } }),
 });
 
 function encodeCombinedAction(a) {
@@ -642,7 +676,7 @@ function encodeCombinedAction(a) {
 /** Actions des deux emplacements d'une valeur combinée (`inverted` : sens inversé). */
 export function combinedActions(key, inverted = false) {
   const v = Object.hasOwn(COMBINED_VALUES, key) ? COMBINED_VALUES[key] : null;
-  if (!v) throw new RangeError(`valeur combinée « ${key} » inconnue`);
+  if (!v) throw localizedError(RangeError, 'errors.moduleSettings.combinedUnknown', { key: String(key) });
   const [a, b] = inverted ? [v.second, v.first] : [v.first, v.second];
   return { first: encodeCombinedAction(a), second: encodeCombinedAction(b) };
 }
@@ -676,22 +710,22 @@ function isPairOnlyAction(action) {
  * la liste). Vide = autorisé. Commune au modèle, au plan et à la liste blanche.
  */
 export function gestureWriteProblems({ configIndex, typeByte, index, action }) {
-  const where = `config ${configIndex}, enregistrement ${hx(index)}`;
+  const where = whereMsg(configIndex, index);
   if (!Number.isInteger(configIndex) || configIndex <= 0 || configIndex > 0xff) {
-    return [`${where} : la config ${configIndex} n'est jamais écrite (config 0 : vide)`];
+    return [msg('model.problems.configNeverWritten', { where, config: String(configIndex) })];
   }
   const info = TYPES[typeByte];
   if (!info) {
-    const t = typeByte === undefined || typeByte === null ? 'absent de la liste des configs' : `type ${hx(typeByte)} sans geste connu`;
-    return [`${where} : ${t}`];
+    if (typeByte === undefined || typeByte === null) return [msg('model.problems.notInConfigList', { where })];
+    return [msg('model.problems.typeWithoutGesture', { where, type: hx(typeByte) })];
   }
-  if (!isGestureSlot(typeByte, index)) return [`${where} : pas un emplacement de geste d'un module ${info.name}`];
+  if (!isGestureSlot(typeByte, index)) return [msg('model.problems.notGestureSlot', { where, module: info.name })];
   const found = gestureOfSlot(typeByte, index);
-  const name = gestureSlotName(typeByte, index) ?? 'sans nom';
-  if (!found) return [`${where} (${name}) : emplacement masqué dans NayaFlow, non modifiable`];
-  if (found.half.readonly) return [`${where} (${name}) : en lecture seule (${found.half.readonly})`];
+  const name = gestureSlotName(typeByte, index) ?? msg('model.problems.unnamed');
+  if (!found) return [msg('model.problems.hiddenSlot', { where, name })];
+  if (found.half.readonly) return [msg('model.problems.readonlySlot', { where, name, reason: msgOf(TEXT_KEYS.get(found.half).readonly) })];
   const movement = found.gesture.combinable;
-  return writableGestureActionProblems(action, { movement }).map((p) => `${where} (${name}) : ${p}`);
+  return writableGestureActionProblems(action, { movement }).map((problem) => msg('model.problems.namedSlot', { where, name, problem }));
 }
 
 function combinableAxes(typeByte) {
@@ -718,25 +752,22 @@ export function combinedPairProblems(typeByte, records, indexes) {
     if (!indexes.has(g.first) && !indexes.has(g.second)) continue;
     const a = byIndex.get(g.first)?.raw.subarray(1);
     const b = byIndex.get(g.second)?.raw.subarray(1);
-    const where = `${g.label} (${hx(g.first)}/${hx(g.second)})`;
+    const where = msg('model.problems.axisWhere', { gesture: msgOf(TEXT_KEYS.get(g).label), first: hx(g.first), second: hx(g.second) });
     const v = a && b ? combinedValueOf(a, b) : null;
     const complete = Boolean(v && !v.inverted);
     if ((a && isPairOnlyAction(a)) || (b && isPairOnlyAction(b))) {
       if (!complete) {
-        out.push(
-          `${where} : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée complète (${Object.values(COMBINED_VALUES)
-            .filter(isPairOnlyValue)
-            .map((x) => `« ${x.label} »`)
-            .join(', ')}), sur les deux emplacements, dans le sens de NayaFlow`,
-        );
+        const values = Object.values(COMBINED_VALUES)
+          .filter(isPairOnlyValue)
+          .map((x) => msg('model.problems.quoted', { text: msg(x.labelKey) }));
+        out.push(msg('model.problems.pairOnly', { where, values }));
       }
       continue;
     }
     const only = combinedOnlySlots(g).filter((slot) => indexes.has(slot));
     if (only.length && !complete && !(a && b && isNoneAction(a) && isNoneAction(b))) {
-      out.push(
-        `${where} : ${only.map((slot) => `${hx(slot)} (${gestureSlotName(typeByte, slot)})`).join(', ')} ne s'écrit qu'en valeur combinée (ou « aucune action » sur les deux moitiés), avec l'autre moitié dans la même commande, comme NayaFlow`,
-      );
+      const slots = only.map((slot) => `${hx(slot)} (${gestureSlotName(typeByte, slot)})`);
+      out.push(msg('model.problems.combinedOnly', { where, slots }));
     }
   }
   return out;
