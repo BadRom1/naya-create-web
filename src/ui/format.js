@@ -64,6 +64,74 @@ export function storeLocalBackup(storage, backup, date = new Date(), max = LOCAL
 }
 
 // ---------------------------------------------------------------------------
+// Réglages booléens mémorisés dans le stockage local (mode debug, sauvegarde avant flash)
+// ---------------------------------------------------------------------------
+
+export const DEBUG_SETTING_KEY = 'naya-create-web:debug';
+export const AUTO_BACKUP_SETTING_KEY = 'naya-create-web:auto-backup';
+
+/** Réglage booléen mémorisé ? Faux par défaut, et si le stockage est absent ou refuse la lecture. */
+export function loadBoolSetting(storage, key) {
+  try {
+    return storage?.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Mémorise un réglage booléen (« 1 », ou clé retirée). Renvoie false si le stockage est absent ou refuse l'écriture. */
+export function saveBoolSetting(storage, key, on) {
+  try {
+    if (!storage) return false;
+    if (on) storage.setItem(key, '1');
+    else storage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Mode debug mémorisé (désactivé par défaut). */
+export const loadDebugSetting = (storage) => loadBoolSetting(storage, DEBUG_SETTING_KEY);
+export const saveDebugSetting = (storage, on) => saveBoolSetting(storage, DEBUG_SETTING_KEY, on);
+
+/** Option « Télécharger une sauvegarde avant d'écrire » mémorisée (désactivée par défaut). */
+export const loadAutoBackupSetting = (storage) => loadBoolSetting(storage, AUTO_BACKUP_SETTING_KEY);
+export const saveAutoBackupSetting = (storage, on) => saveBoolSetting(storage, AUTO_BACKUP_SETTING_KEY, on);
+
+/**
+ * Simulation active ? Seulement en mode debug, case cochée : hors du mode
+ * debug, la case est cachée et une simulation ne doit jamais rester active.
+ */
+export const simulationActive = ({ debug, checked }) => Boolean(debug && checked);
+
+/**
+ * État des options d'écriture après un événement de la page :
+ * - `{ type: 'init', storedAutoBackup }` : simulation décochée, sauvegarde
+ *   selon le réglage mémorisé (le navigateur a pu restaurer d'autres valeurs) ;
+ * - `{ type: 'debug', debug }` : en quittant le mode debug, la simulation se
+ *   décoche ; la sauvegarde ne change pas ;
+ * - `{ type: 'open-dialog' }` : rien n'est réinitialisé ; le bloc « Options »
+ *   s'ouvre si la sauvegarde est cochée, pour que le téléchargement soit visible.
+ * `current` : `{ simulate, autoBackup }` (cases actuelles). Renvoie
+ * `{ simulate, autoBackup, optionsOpen }` (`optionsOpen` : null = inchangé).
+ */
+export function nextFlashOptions(current, event) {
+  const simulate = Boolean(current.simulate);
+  const autoBackup = Boolean(current.autoBackup);
+  switch (event.type) {
+    case 'init':
+      return { simulate: false, autoBackup: Boolean(event.storedAutoBackup), optionsOpen: null };
+    case 'debug':
+      return { simulate: event.debug ? simulate : false, autoBackup, optionsOpen: null };
+    case 'open-dialog':
+      return { simulate, autoBackup, optionsOpen: autoBackup };
+    default:
+      return { simulate, autoBackup, optionsOpen: null };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Actions : catégorie et libellé court
 // ---------------------------------------------------------------------------
 
@@ -105,72 +173,157 @@ export const CATEGORY_NAMES = Object.freeze({
   unknown: 'inconnue',
 });
 
-const SHORT_USAGES = {
-  ESCAPE: 'Esc',
-  BACKSPACE: 'Bksp',
-  ENTER: 'Entrée',
-  SPACE: 'Espace',
-  TAB: 'Tab',
-  MINUS: '-',
-  EQUAL: '=',
-  LEFT_BRACKET: '[',
-  RIGHT_BRACKET: ']',
-  BACKSLASH: '\\',
-  NON_US_HASH: '#~',
-  SEMICOLON: ';',
-  APOSTROPHE: "'",
-  GRAVE: '`',
-  COMMA: ',',
-  PERIOD: '.',
-  SLASH: '/',
-  CAPS_LOCK: 'Caps',
-  PRINT_SCREEN: 'ImpÉc',
-  SCROLL_LOCK: 'ScrLk',
-  PAUSE: 'Pause',
-  INSERT: 'Ins',
-  HOME: 'Début',
-  PAGE_UP: 'PgUp',
-  DELETE: 'Suppr',
-  END: 'Fin',
-  PAGE_DOWN: 'PgDn',
-  RIGHT: '→',
-  LEFT: '←',
-  DOWN: '↓',
-  UP: '↑',
-  NUM_LOCK: 'NumLk',
-  NON_US_BACKSLASH: '<>',
-  APPLICATION: 'Menu',
-  LCTRL: 'LCtrl',
-  LSHIFT: 'LShift',
-  LALT: 'LAlt',
-  LGUI: 'LGui',
-  RCTRL: 'RCtrl',
-  RSHIFT: 'RShift',
-  RALT: 'RAlt',
-  RGUI: 'RGui',
-  C_POWER: 'Power',
-  C_BRIGHTNESS_UP: 'Lum+',
-  C_BRIGHTNESS_DOWN: 'Lum−',
-  C_NEXT: 'Suiv.',
-  C_PREV: 'Préc.',
-  C_STOP: 'Stop',
-  C_PLAY_PAUSE: 'Lecture',
-  C_MUTE: 'Muet',
-  C_VOL_UP: 'Vol+',
-  C_VOL_DOWN: 'Vol−',
+/*
+ * Libellés des usages HID : nom → [court, simple]. Le court sert au mode debug
+ * (plateau d'origine, `shortActionLabel`) ; le simple au mode normal, en
+ * français sans jargon. Une seule valeur : la même dans les deux modes ; `null`
+ * en court : le nom HID brut en mode debug.
+ */
+const USAGE_LABELS = {
+  ESCAPE: ['Esc'],
+  BACKSPACE: ['Bksp', '⌫'],
+  ENTER: ['Entrée'],
+  SPACE: ['Espace'],
+  TAB: ['Tab'],
+  MINUS: ['-'],
+  EQUAL: ['='],
+  LEFT_BRACKET: ['['],
+  RIGHT_BRACKET: [']'],
+  BACKSLASH: ['\\'],
+  NON_US_HASH: ['#~'],
+  SEMICOLON: [';'],
+  APOSTROPHE: ["'"],
+  GRAVE: ['`'],
+  COMMA: [','],
+  PERIOD: ['.'],
+  SLASH: ['/'],
+  CAPS_LOCK: ['Caps', 'Verr. Maj'],
+  PRINT_SCREEN: ['ImpÉc'],
+  SCROLL_LOCK: ['ScrLk', 'Arrêt défil.'],
+  PAUSE: ['Pause'],
+  INSERT: ['Ins', 'Inser'],
+  HOME: ['Début'],
+  PAGE_UP: ['PgUp', 'Page ↑'],
+  DELETE: ['Suppr'],
+  END: ['Fin'],
+  PAGE_DOWN: ['PgDn', 'Page ↓'],
+  RIGHT: ['→'],
+  LEFT: ['←'],
+  DOWN: ['↓'],
+  UP: ['↑'],
+  NUM_LOCK: ['NumLk', 'Verr. Num'],
+  NON_US_BACKSLASH: ['<>'],
+  APPLICATION: ['Menu', 'Menu contextuel'],
+  POWER: [null, 'Marche/arrêt'],
+  EXECUTE: [null, 'Exécuter'],
+  HELP: [null, 'Aide'],
+  MENU: [null, 'Menu'],
+  SELECT: [null, 'Sélection'],
+  STOP: [null, 'Stop'],
+  AGAIN: [null, 'Refaire'],
+  UNDO: [null, 'Annuler'],
+  CUT: [null, 'Couper'],
+  COPY: [null, 'Copier'],
+  PASTE: [null, 'Coller'],
+  FIND: [null, 'Rechercher'],
+  MUTE: [null, 'Muet'],
+  VOLUME_UP: [null, 'Vol+'],
+  VOLUME_DOWN: [null, 'Vol−'],
+  LOCKING_CAPS_LOCK: [null, 'Verr. Maj (à bascule)'],
+  LOCKING_NUM_LOCK: [null, 'Verr. Num (à bascule)'],
+  LOCKING_SCROLL_LOCK: [null, 'Arrêt défil. (à bascule)'],
+  ALTERNATE_ERASE: [null, 'Effacement'],
+  SYSREQ: [null, 'Syst'],
+  CANCEL: [null, 'Abandon'],
+  CLEAR: [null, 'Effacer'],
+  PRIOR: [null, 'Précédent'],
+  RETURN: [null, 'Retour'],
+  SEPARATOR: [null, 'Séparateur'],
+  OUT: [null, 'Sortie'],
+  OPER: [null, 'Opération'],
+  CLEAR_AGAIN: [null, 'Effacer encore'],
+  CRSEL: [null, 'Sélection curseur'],
+  EXSEL: [null, 'Sélection étendue'],
+  THOUSANDS_SEPARATOR: [null, 'Séparateur de milliers'],
+  DECIMAL_SEPARATOR: [null, 'Séparateur décimal'],
+  CURRENCY_UNIT: [null, 'Monnaie'],
+  CURRENCY_SUBUNIT: [null, 'Centimes'],
+  LCTRL: ['LCtrl', 'Ctrl'],
+  LSHIFT: ['LShift', 'Maj'],
+  LALT: ['LAlt', 'Alt'],
+  LGUI: ['LGui', 'Win'],
+  RCTRL: ['RCtrl', 'Ctrl d.'],
+  RSHIFT: ['RShift', 'Maj d.'],
+  RALT: ['RAlt', 'AltGr'],
+  RGUI: ['RGui', 'Win d.'],
+  C_POWER: ['Power', 'Marche/arrêt'],
+  C_BRIGHTNESS_UP: ['Lum+'],
+  C_BRIGHTNESS_DOWN: ['Lum−'],
+  C_FAST_FORWARD: [null, 'Avance rapide'],
+  C_REWIND: [null, 'Retour rapide'],
+  C_NEXT: ['Suiv.'],
+  C_PREV: ['Préc.'],
+  C_STOP: ['Stop'],
+  C_PLAY_PAUSE: ['Lecture'],
+  C_MUTE: ['Muet'],
+  C_VOL_UP: ['Vol+'],
+  C_VOL_DOWN: ['Vol−'],
 };
 
-const SHORT_MODS = { LCTRL: 'Ctrl', LSHIFT: 'Maj', LALT: 'Alt', LGUI: 'Gui', RCTRL: 'RCtrl', RSHIFT: 'RMaj', RALT: 'AltGr', RGUI: 'RGui' };
+/** Modificateurs d'une combinaison : [court, simple] (« d. » : touche de droite). */
+const MOD_LABELS = {
+  LCTRL: ['Ctrl', 'Ctrl'],
+  LSHIFT: ['Maj', 'Maj'],
+  LALT: ['Alt', 'Alt'],
+  LGUI: ['Gui', 'Win'],
+  RCTRL: ['RCtrl', 'Ctrl d.'],
+  RSHIFT: ['RMaj', 'Maj d.'],
+  RALT: ['AltGr', 'AltGr'],
+  RGUI: ['RGui', 'Win d.'],
+};
+
+/** Touches du pavé numérique (« KP_… ») dans le mode normal : « Pavé * ». */
+const KEYPAD = {
+  ASTERISK: '*', PLUS: '+', MINUS: '−', SLASH: '/', DOT: '.', ENTER: 'Entrée', EQUAL: '=', COMMA: ',', EQUAL_AS400: '=',
+  LEFT_PAREN: '(', RIGHT_PAREN: ')', LEFT_BRACE: '{', RIGHT_BRACE: '}', TAB: 'Tab', BACKSPACE: '⌫', XOR: 'XOR', CARET: '^',
+  PERCENT: '%', LESS: '<', GREATER: '>', AMPERSAND: '&', DOUBLE_AMPERSAND: '&&', PIPE: '|', DOUBLE_PIPE: '||', COLON: ':',
+  HASH: '#', SPACE: 'Espace', AT: '@', EXCLAMATION: '!', MEM_STORE: 'M mémoriser', MEM_RECALL: 'M rappel', MEM_CLEAR: 'M effacer',
+  MEM_ADD: 'M+', MEM_SUBTRACT: 'M−', MEM_MULTIPLY: 'M×', MEM_DIVIDE: 'M÷', PLUS_MINUS: '±', CLEAR: 'Effacer',
+  CLEAR_ENTRY: 'Effacer l’entrée', BINARY: 'Binaire', OCTAL: 'Octal', DECIMAL: 'Décimal', HEXADECIMAL: 'Hexadécimal',
+};
 
 /** Nom court d'un usage HID (« ESCAPE » → « Esc », « KP_1 » → « KP_1 »). */
 export function shortUsageName(name) {
-  return SHORT_USAGES[name] ?? name;
+  return USAGE_LABELS[name]?.[0] ?? name;
+}
+
+/** Nom simple d'un usage HID, pour le mode normal (« KP_7 » → « Pavé 7 », « RSHIFT » → « Maj d. »). */
+export function plainUsageName(name) {
+  const entry = USAGE_LABELS[name];
+  if (entry) return entry[1] ?? entry[0];
+  const n = String(name ?? '');
+  if (n.startsWith('page 0x')) return 'Touche inconnue';
+  if (n.startsWith('KP_')) return `Pavé ${KEYPAD[n.slice(3)] ?? n.slice(3)}`;
+  let m = /^INTERNATIONAL(\d)$/.exec(n);
+  if (m) return `Touche internationale ${m[1]}`;
+  m = /^LANG(\d)$/.exec(n);
+  if (m) return `Langue ${m[1]}`;
+  return n;
+}
+
+function keyLabelWith(params, column) {
+  const mods = (params.modifiers ?? []).map((m) => MOD_LABELS[m]?.[column] ?? m);
+  return [...mods, column ? plainUsageName(params.name) : shortUsageName(params.name)].join('+');
 }
 
 /** Libellé court d'une touche HID décodée (TYPE 0x01). */
 export function shortKeyLabel(params) {
-  const mods = (params.modifiers ?? []).map((m) => SHORT_MODS[m] ?? m);
-  return [...mods, shortUsageName(params.name)].join('+');
+  return keyLabelWith(params, 0);
+}
+
+/** Libellé d'une touche HID décodée, pour le mode normal (« Ctrl+Maj+K », « Maj d. », « ⌫ »). */
+export function plainKeyLabel(params) {
+  return keyLabelWith(params, 1);
 }
 
 /**
@@ -347,4 +500,118 @@ export function formatLogEntry(entry) {
   const t = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
   if (entry.kind === 'frame') return `${t}  ${entry.dir}  ${entry.hex}`;
   return `${t}  [${entry.level ?? 'info'}] ${entry.message}`;
+}
+
+// ---------------------------------------------------------------------------
+// Libellés du mode normal (sans jargon) et état de l'appareil
+// ---------------------------------------------------------------------------
+
+/** Actions LED (TYPE RGB) du mode normal. */
+const PLAIN_LED = {
+  LED_EFFECT_ON_OFF: 'LED marche/arrêt',
+  LED_BRIGHTNESS_UP: 'LED plus fortes',
+  LED_BRIGHTNESS_DOWN: 'LED moins fortes',
+  LED_SPEED_UP: 'Effet plus rapide',
+  LED_SPEED_DOWN: 'Effet plus lent',
+  LED_EFFECT: 'Effet suivant',
+  LED_EFFECT_SELECT: 'Effet',
+  LED_COLOR: 'Couleur',
+};
+const PLAIN_LED_DETAIL = { SOLID: 'Solid', BREATHE: 'Breathe', SWIRL: 'Swirl', SPEC: 'Spectrum', WHITE: 'blanc', RED: 'rouge', GREEN: 'vert', BLUE: 'bleu' };
+
+/** Souris, hors boutons : sous-type → [libellé court, phrase]. */
+const PLAIN_MOUSE_MOVES = {
+  0: ['Souris ↔', 'déplacement horizontal'],
+  1: ['Souris ↕', 'déplacement vertical'],
+  2: ['Souris', 'position fixe'],
+  4: ['Molette ↕', 'molette verticale'],
+  5: ['Défilement', 'défilement fixe'],
+  6: ['Molette ↔', 'molette horizontale'],
+  7: ['Défilement', 'défilement fixe'],
+  8: ['Zoom', 'zoom'],
+};
+
+const PLAIN_MOUSE_BUTTONS = { M1: 'Clic gauche', M2: 'Clic droit', M3: 'Clic milieu', M4: 'Bouton 4', M5: 'Bouton 5' };
+
+/**
+ * Libellé lisible d'une action décodée, pour le mode normal :
+ * `{ main, hold, full }`. `main` : texte de la touche (vide pour une touche
+ * transparente ou sans action) ; `hold` : action de l'appui long d'une touche
+ * à double action (sinon null) ; `full` : phrase complète (infobulle, détails).
+ * Aucun index, octet ni nom de commande.
+ */
+export function plainActionLabel(decoded) {
+  const cat = actionCategory(decoded);
+  const p = decoded?.params ?? {};
+  switch (cat) {
+    case 'key': {
+      const main = plainKeyLabel(p);
+      return { main, hold: null, full: p.page === PAGE.CONSUMER ? `${main} (média)` : main };
+    }
+    case 'trans':
+      return { main: '', hold: null, full: 'Transparente : reprend la touche de la couche en dessous' };
+    case 'none':
+      return { main: '', hold: null, full: 'Aucune action' };
+    case 'holdtap': {
+      const tap = p.tap ? plainActionLabel(p.tap) : null;
+      const hold = p.hold ? plainActionLabel(p.hold) : null;
+      const tapMain = tap?.main || tap?.full || '?';
+      const holdMain = hold?.main || hold?.full || '?';
+      return { main: tapMain, hold: holdMain, full: `Appui court : ${tap?.full ?? '?'} · appui long : ${hold?.full ?? '?'}` };
+    }
+    case 'layer': {
+      const n = p.layer;
+      if (decoded.type === BEHAVIOUR.MO) return { main: `Couche ${n}`, hold: null, full: `Couche ${n} tant que la touche est maintenue` };
+      if (decoded.type === BEHAVIOUR.STICKY_LAYER) return { main: `Couche ${n} ×1`, hold: null, full: `Couche ${n} pour la touche suivante` };
+      if (decoded.type === BEHAVIOUR.TO_LAYER) return { main: `→ Couche ${n}`, hold: null, full: `Passe à la couche ${n}` };
+      return { main: `⇄ Couche ${n}`, hold: null, full: `Active ou désactive la couche ${n}` };
+    }
+    case 'mouse': {
+      if (p.subtype === 3) {
+        const main = (p.buttons ?? []).map((b) => PLAIN_MOUSE_BUTTONS[b] ?? b).join('+') || 'Souris';
+        return { main, hold: null, full: `Souris : ${main.toLowerCase()}` };
+      }
+      const [short, phrase] = PLAIN_MOUSE_MOVES[p.subtype] ?? ['Souris', 'action souris'];
+      const v = `${p.value > 0 ? '+' : ''}${p.value}`;
+      return { main: `${short} ${v}`, hold: null, full: `Souris : ${phrase} ${v}` };
+    }
+    case 'bluetooth':
+      if (p.name?.startsWith('BT_DEVICE_')) return { main: `Bluetooth ${p.name.slice(10)}`, hold: null, full: `Bluetooth : appareil ${p.name.slice(10)}` };
+      if (p.name === 'BT_CLEAR') return { main: 'Oublier Bluetooth', hold: null, full: 'Bluetooth : oublier l’appareil' };
+      return { main: 'Bluetooth', hold: null, full: 'Bluetooth' };
+    case 'unknown':
+      return { main: '?', hold: null, full: 'Action inconnue' };
+    default: {
+      if (decoded.type === BEHAVIOUR.RGB_UG && PLAIN_LED[p.name]) {
+        const detail = p.detail ? PLAIN_LED_DETAIL[p.detail] ?? null : null;
+        const main = detail ? `${PLAIN_LED[p.name]} ${detail}` : PLAIN_LED[p.name];
+        return { main, hold: null, full: main.startsWith('LED') ? main : `LED : ${main}` };
+      }
+      if (decoded.type === BEHAVIOUR.OUTPUTS) {
+        if (p.name === 'BT_OUT') return { main: 'Vers Bluetooth', hold: null, full: 'Envoyer les touches en Bluetooth' };
+        if (p.name === 'USB_DEVICE') return { main: 'Vers USB', hold: null, full: 'Envoyer les touches par le câble USB' };
+        return { main: '?', hold: null, full: 'Sortie non reconnue' };
+      }
+      if (decoded.type === BEHAVIOUR.NAYA && p.name === 'MODULE_FORCE_CHARGING') {
+        return { main: 'Charger modules', hold: null, full: 'Recharge forcée des modules' };
+      }
+      if (decoded.behaviour === 'empty') return { main: '', hold: null, full: 'Emplacement vide' };
+      return { main: '?', hold: null, full: 'Action spéciale non reconnue' };
+    }
+  }
+}
+
+/**
+ * État de l'appareil en un mot, pour la barre du haut en mode normal :
+ * `{ tone: 'ok'|'warn'|'bad', label, reasons }`. « problème » si le clavier
+ * est déconnecté ou si la lecture est impropre ; sinon « lecture seule » si
+ * l'écriture est bloquée ; sinon « prêt ».
+ */
+export function deviceHealth({ session, disconnected = false }) {
+  if (disconnected) return { tone: 'bad', label: 'problème', reasons: ['clavier déconnecté'] };
+  if (!session?.profile) return { tone: 'bad', label: 'problème', reasons: ['profil non lu'] };
+  if (session.readProblems.length) return { tone: 'bad', label: 'problème', reasons: [...session.readProblems] };
+  const blockers = session.writeBlockers();
+  if (blockers.length) return { tone: 'warn', label: 'lecture seule', reasons: blockers };
+  return { tone: 'ok', label: 'prêt', reasons: [] };
 }

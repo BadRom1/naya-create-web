@@ -31,6 +31,7 @@ import {
   encodeNone,
   encodeTrans,
 } from '../protocol/records.js';
+import { plainUsageName } from './format.js';
 
 export const EDITOR_KINDS = Object.freeze([
   { kind: 'key', label: 'Touche simple' },
@@ -63,19 +64,22 @@ export function kindsForLayer(layer) {
   return EDITOR_KINDS.filter((k) => !(k.kind === 'trans' && layer === 0));
 }
 
-/** Liste des usages proposés : page clavier (0x07) puis consumer (0x0C). */
+/**
+ * Liste des usages proposés : page clavier (0x07) puis consumer (0x0C).
+ * `plain` : nom simple du mode normal (« Maj d. », « Pavé 7 »).
+ */
 export function usageOptions() {
   const opts = [];
   for (const [u, name] of Object.entries(KEYBOARD_USAGES)) {
-    opts.push({ page: PAGE.KEYBOARD, usage: Number(u), name, value: `07:${Number(u).toString(16)}`, group: 'Clavier' });
+    opts.push({ page: PAGE.KEYBOARD, usage: Number(u), name, plain: plainUsageName(name), value: `07:${Number(u).toString(16)}`, group: 'Clavier' });
   }
   for (const [u, name] of Object.entries(CONSUMER_USAGES)) {
-    opts.push({ page: PAGE.CONSUMER, usage: Number(u), name, value: `0c:${Number(u).toString(16)}`, group: 'Consumer (média)' });
+    opts.push({ page: PAGE.CONSUMER, usage: Number(u), name, plain: plainUsageName(name), value: `0c:${Number(u).toString(16)}`, group: 'Consumer (média)' });
   }
   return opts;
 }
 
-/** Filtre insensible à la casse sur le nom ou le code hexadécimal (« 0x29 », « 29 »). */
+/** Filtre insensible à la casse sur le nom HID, le nom simple (`plain`) ou le code hexadécimal (« 0x29 », « 29 »). */
 export function filterUsages(options, query) {
   const q = String(query ?? '').trim().toLowerCase();
   if (!q) return options;
@@ -83,6 +87,7 @@ export function filterUsages(options, query) {
   return options.filter((o) => {
     const name = o.name.toLowerCase();
     if (name.includes(q) || name.replace(/_/g, ' ').includes(q)) return true;
+    if (o.plain && o.plain.toLowerCase().includes(q)) return true;
     return /^[0-9a-f]{1,4}$/.test(qHex) && o.usage === parseInt(qHex, 16);
   });
 }

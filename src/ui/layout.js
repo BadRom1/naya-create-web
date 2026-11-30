@@ -37,6 +37,7 @@
  * - `keyPosition(index) → objet de KEY_LAYOUT | null`.
  * - `describePosition(index) → string` : « moitié droite, rangée 2 »,
  *   « pouce droit, extérieur », ou « hors grille ».
+ * - `describePlace(index) → string` : idem avec la colonne (mode normal).
  * - `neighborKey(index, direction) → index | null` : touche voisine dans la
  *   direction (`'left' | 'right' | 'up' | 'down'`), d'après les centres.
  * - `roundedOutlinePath(outline, radius) → string` : attribut `d` SVG.
@@ -238,6 +239,17 @@ export function describePosition(index) {
   if (!k) return 'hors grille';
   if (k.cluster === 'thumb') return `pouce ${THUMB_SIDES[k.side]}, ${THUMB_PLACES[k.column - 1]}`;
   return `moitié ${SIDE_NAMES[k.side]}, rangée ${k.row}`;
+}
+
+/**
+ * Place complète, pour le mode normal : rangée et colonne, la colonne comptée
+ * depuis le bord extérieur (« moitié gauche, rangée 2, colonne 3 depuis le bord ») ;
+ * pouces comme `describePosition`. Une touche y est identifiée sans ambiguïté.
+ */
+export function describePlace(index) {
+  const k = keyPosition(index);
+  if (!k || k.cluster === 'thumb') return describePosition(index);
+  return `moitié ${SIDE_NAMES[k.side]}, rangée ${k.row}, colonne ${k.column} depuis le bord`;
 }
 
 const center = (k) => [k.x + k.w / 2, k.y + k.h / 2];

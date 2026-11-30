@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
     <title>Naya Create — configuration libre</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="styles.css" />
@@ -11,129 +11,210 @@
   </head>
   <body>
     <a class="skip-link" href="#main">Aller au contenu</a>
-    <div id="demo-banner" class="demo-banner" role="status" hidden>DÉMO — aucun clavier</div>
+    <!-- Écran d'application : bandeaux, barre du haut, rail + zone principale (+ tiroir des modifications), journal en bas.
+         Mode debug (classe `debug` sur <body>, interrupteur en bas de page) : `.debug-only` n'est visible qu'en mode
+         debug, `.normal-only` qu'en mode normal (version courte, sans jargon, d'un texte technique). -->
+    <div class="app">
+      <div id="demo-banner" class="demo-banner" role="status" hidden>DÉMO — aucun clavier</div>
 
-    <header class="site-header">
-      <h1>Naya Create — configuration libre</h1>
-      <p class="subtitle">
-        Outil libre (GPL-3.0-or-later), non affilié à Naya. Firmware 0.3.41.0 : seule version observée ; lecture et un premier flash vérifiés sur un vrai Create Left.
-      </p>
-    </header>
+      <header class="topbar">
+        <div class="brand">
+          <h1>Naya Create</h1>
+          <span class="brand-sub">configuration libre</span>
+        </div>
 
-    <main id="main">
-      <section id="connection" class="panel" aria-labelledby="connection-title">
-        <h2 id="connection-title">Connexion</h2>
-        <p id="serial-support" class="notice bad">
-          Interface non chargée : la page est sans doute ouverte en file:// (ou le navigateur est trop ancien). Servez-la
-          avec <code>python3 -m http.server 8000</code> puis ouvrez http://localhost:8000 dans Chrome, Edge ou Chromium.
-        </p>
-        <div class="toolbar">
+        <!-- Mode normal : nom du clavier et un seul badge d'état (raisons dans l'infobulle). -->
+        <div id="device-brief" class="device device-brief normal-only" role="group" aria-label="Appareil" hidden></div>
+
+        <!-- Mode debug : résumé compact de l'appareil ; le détail complet s'ouvre sous le résumé. -->
+        <details id="device" class="device debug-only" hidden>
+          <summary>
+            <span id="device-title" class="device-label">Appareil</span>
+            <span id="device-summary" class="device-summary"></span>
+          </summary>
+          <div id="device-info" class="device-popover" role="group" aria-labelledby="device-title"></div>
+        </details>
+
+        <button type="button" id="btn-changes" class="changes-button" aria-expanded="false" aria-controls="changes-drawer" disabled>
+          Modifications (<span id="changes-count">0</span>)<span id="changes-alert" class="changes-alert" hidden> — échec de l'écriture</span>
+        </button>
+
+        <div class="toolbar connection-toolbar">
           <button type="button" id="btn-connect" class="primary" disabled>Connecter le Create Left</button>
           <button type="button" id="btn-demo" disabled>Mode démo</button>
           <button type="button" id="btn-reread" hidden>Relire le clavier</button>
           <button type="button" id="btn-disconnect" hidden>Déconnecter</button>
+          <p id="status" class="status" role="status" aria-live="polite">Aucun clavier connecté.</p>
         </div>
-        <p id="status" class="status" role="status" aria-live="polite">Aucun clavier connecté.</p>
-        <p id="error" class="error" role="alert" hidden></p>
-        <p class="hint">
-          Seule la moitié gauche (Left, USB 37D1:0064) est proposée : c'est elle qui relaie la configuration. Fermez
-          NayaFlow avant de connecter (le port série est exclusif). Après connexion, le profil est lu automatiquement,
-          sans rien écrire.
-        </p>
-      </section>
+      </header>
 
-      <section id="device" class="panel" aria-labelledby="device-title" hidden>
-        <h2 id="device-title">Appareil</h2>
-        <div id="device-info"></div>
-      </section>
+      <p id="error" class="error error-banner" role="alert" hidden></p>
 
-      <section id="profile" class="panel" aria-labelledby="profile-title" hidden>
-        <h2 id="profile-title">Profil</h2>
-        <div class="tabs" role="tablist" aria-label="Vues du profil">
-          <button type="button" role="tab" id="tab-keymap" aria-controls="view-keymap" aria-selected="true">Keymap</button>
-          <button type="button" role="tab" id="tab-modules" aria-controls="view-modules" aria-selected="false" tabindex="-1">Modules</button>
-          <button type="button" role="tab" id="tab-led" aria-controls="view-led" aria-selected="false" tabindex="-1">LED</button>
-        </div>
-
-        <div id="view-keymap" role="tabpanel" aria-labelledby="tab-keymap">
-          <div class="tabs layer-tabs" role="tablist" aria-label="Couches" id="layer-tabs"></div>
-          <p class="hint">
-            Le plateau montre les 74 touches (index 0x00 à 0x49, le <code>position_id</code> de NayaFlow) à leur place
-            physique : la disposition (colonnes décalées, touches biseautées, pouces) est relevée dans l'application
-            NayaFlow. Au centre, les emplacements de modules 0x4A à 0x51 (lecture seule ; la rangée « Float » grisée est
-            une place supposée pour 0x50 et 0x51). Survolez une touche pour son action complète ; Tab entre dans le
-            plateau sur la touche sélectionnée, les flèches passent à la touche voisine. Sur les autres couches, « ⌂ »
-            rappelle la touche de la couche 0 à la même position.
-          </p>
-          <div class="toolbar find-toolbar">
-            <button type="button" id="btn-find" aria-pressed="false" aria-describedby="find-help">Trouver une touche</button>
-            <span id="find-status" class="status" role="status" aria-live="polite"></span>
+      <div class="workspace">
+        <div class="rail">
+          <div id="view-tabs" class="rail-tabs" role="tablist" aria-label="Vues du profil" aria-orientation="vertical" hidden>
+            <button type="button" role="tab" id="tab-keymap" aria-controls="view-keymap" aria-selected="true">
+              <svg class="icon rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="2.5" y="6" width="19" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <path fill="currentColor" d="M5.5 9h2v2h-2zM9 9h2v2H9zM12.5 9h2v2h-2zM16 9h2v2h-2zM5.5 12.5h2v2h-2zM16 12.5h2v2h-2zM9 12.5h5.5v2H9z" />
+              </svg>
+              <span class="rail-label">Keymap</span>
+            </button>
+            <button type="button" role="tab" id="tab-modules" aria-controls="view-modules" aria-selected="false" tabindex="-1">
+              <svg class="icon rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <circle cx="12" cy="12" r="3.5" fill="currentColor" />
+              </svg>
+              <span class="rail-label">Modules</span>
+            </button>
+            <button type="button" role="tab" id="tab-led" aria-controls="view-led" aria-selected="false" tabindex="-1">
+              <svg class="icon rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V17h5v-1.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" />
+                <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M9.5 20h5M10.5 22h3" />
+              </svg>
+              <span class="rail-label">LED</span>
+            </button>
+            <button type="button" role="tab" id="tab-backup" aria-controls="view-backup" aria-selected="false" tabindex="-1">
+              <svg class="icon rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M4 4h12.5L20 7.5V20H4Z" />
+                <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M7.5 4v4.5h8V4M7.5 20v-6h9v6" />
+              </svg>
+              <span class="rail-label">Sauvegarde</span>
+            </button>
           </div>
-          <p id="find-help" class="hint">
-            « Trouver une touche » : activez le mode, puis appuyez sur une touche du Naya ; ses positions sont surlignées
-            sur la couche 0. La détection passe par le navigateur (le clavier envoie la touche à l'ordinateur comme
-            d'habitude) : <strong>rien n'est envoyé au clavier</strong>. Les modificateurs sont ignorés (Maj+A cherche A)
-            et les touches de couche (MO) ne produisent aucun événement. Pendant le mode, les touches sont captées,
-            Entrée, Espace et Tab compris (sauf dans un champ de saisie ou un dialogue). Pour sortir : Échap, re-clic sur
-            le bouton, perte de focus de la fenêtre, changement d'onglet ou ouverture d'un dialogue. Échap ne peut donc pas
-            être cherchée : sa position se lit dans la grille. Certains raccourcis du système ou du navigateur ne peuvent
-            pas être bloqués.
-          </p>
-          <ul class="legend" aria-label="Légende">
-            <li class="cat-key">touche</li>
-            <li class="cat-holdtap">hold-tap</li>
-            <li class="cat-layer">couche</li>
-            <li class="cat-trans">transparente</li>
-            <li class="cat-none">aucune action</li>
-            <li class="cat-mouse">souris</li>
-            <li class="cat-bluetooth">bluetooth</li>
-            <li class="cat-other">autre</li>
-            <li class="cat-unknown">inconnue</li>
-            <li class="modified-sample">modifiée</li>
-          </ul>
-          <div class="keymap-layout">
-            <div id="keymap-grid" class="keymap-grid" tabindex="-1"></div>
-            <aside id="key-details" class="key-details" aria-live="polite" aria-label="Détails de la touche">
-              <p class="hint">Choisissez une touche pour voir ses détails.</p>
-            </aside>
+        </div>
+
+        <main id="main" tabindex="-1">
+          <!-- Écran d'accueil : visible tant qu'aucun profil n'est lu. -->
+          <section id="connection" class="welcome" aria-labelledby="connection-title">
+            <h2 id="connection-title">Connexion</h2>
+            <p class="welcome-lead">
+              Pour commencer, cliquez sur « Connecter le Create Left » ou sur « Mode démo », dans la barre du haut.
+            </p>
+            <p id="serial-support" class="notice bad">
+              Interface non chargée : la page est sans doute ouverte en file:// (ou le navigateur est trop ancien). Servez-la
+              avec <code>python3 -m http.server 8000</code> puis ouvrez http://localhost:8000 dans Chrome, Edge ou Chromium.
+            </p>
+            <p class="hint normal-only">Fermez NayaFlow, puis connectez la moitié gauche.</p>
+            <p class="hint debug-only">
+              Seule la moitié gauche (Left, USB 37D1:0064) est proposée : c'est elle qui relaie la configuration. Fermez
+              NayaFlow avant de connecter (le port série est exclusif). Après connexion, le profil est lu automatiquement,
+              sans rien écrire.
+            </p>
+            <p class="hint normal-only">Outil libre, non affilié à Naya.</p>
+            <p class="hint debug-only">
+              Outil libre (GPL-3.0-or-later), non affilié à Naya. Firmware 0.3.41.0 : seule version observée ; lecture et un
+              premier flash vérifiés sur un vrai Create Left.
+            </p>
+          </section>
+
+          <section id="profile" aria-labelledby="profile-title" hidden>
+            <h2 id="profile-title" class="visually-hidden">Profil</h2>
+
+            <div id="view-keymap" class="view" role="tabpanel" aria-labelledby="tab-keymap">
+              <div class="tabs layer-tabs" role="tablist" aria-label="Couches" id="layer-tabs"></div>
+              <p class="hint normal-only">
+                Cliquez sur une touche pour la modifier. Sur les couches 1 et suivantes, « ⌂ » rappelle la touche de la
+                couche 0 au même endroit.
+              </p>
+              <p class="hint debug-only">
+                Le plateau montre les 74 touches (index 0x00 à 0x49, le <code>position_id</code> de NayaFlow) à leur place
+                physique : la disposition (colonnes décalées, touches biseautées, pouces) est relevée dans l'application
+                NayaFlow. Au centre, les emplacements de modules 0x4A à 0x51 (lecture seule ; la rangée « Float » grisée est
+                une place supposée pour 0x50 et 0x51). Survolez une touche pour son action complète ; Tab entre dans le
+                plateau sur la touche sélectionnée, les flèches passent à la touche voisine. Sur les autres couches, « ⌂ »
+                rappelle la touche de la couche 0 à la même position.
+              </p>
+              <div class="toolbar find-toolbar">
+                <button type="button" id="btn-find" aria-pressed="false" aria-describedby="find-help">Trouver une touche</button>
+                <span id="find-status" class="status" role="status" aria-live="polite"></span>
+              </div>
+              <p id="find-help-short" class="hint normal-only">
+                Activez le mode, puis appuyez sur une touche du Naya : sa place s'allume sur la couche 0 (Échap pour sortir).
+              </p>
+              <p id="find-help" class="hint debug-only">
+                « Trouver une touche » : activez le mode, puis appuyez sur une touche du Naya ; ses positions sont surlignées
+                sur la couche 0. La détection passe par le navigateur (le clavier envoie la touche à l'ordinateur comme
+                d'habitude) : <strong>rien n'est envoyé au clavier</strong>. Les modificateurs sont ignorés (Maj+A cherche A)
+                et les touches de couche (MO) ne produisent aucun événement. Pendant le mode, les touches sont captées,
+                Entrée, Espace et Tab compris (sauf dans un champ de saisie ou un dialogue). Pour sortir : Échap, re-clic sur
+                le bouton, perte de focus de la fenêtre, changement d'onglet ou ouverture d'un dialogue. Échap ne peut donc pas
+                être cherchée : sa position se lit dans la grille. Certains raccourcis du système ou du navigateur ne peuvent
+                pas être bloqués.
+              </p>
+              <ul class="legend debug-only" aria-label="Légende">
+                <li class="cat-key">touche</li>
+                <li class="cat-holdtap">hold-tap</li>
+                <li class="cat-layer">couche</li>
+                <li class="cat-trans">transparente</li>
+                <li class="cat-none">aucune action</li>
+                <li class="cat-mouse">souris</li>
+                <li class="cat-bluetooth">bluetooth</li>
+                <li class="cat-other">autre</li>
+                <li class="cat-unknown">inconnue</li>
+                <li class="modified-sample">modifiée</li>
+              </ul>
+              <div class="keymap-layout">
+                <div id="keymap-grid" class="keymap-grid" tabindex="-1"></div>
+                <aside id="key-details" class="key-details" aria-live="polite" aria-label="Détails de la touche">
+                  <p class="hint">Choisissez une touche pour voir ses détails.</p>
+                </aside>
+              </div>
+              <div id="keymap-extra" class="debug-only"></div>
+            </div>
+
+            <div id="view-modules" class="view" role="tabpanel" aria-labelledby="tab-modules" hidden></div>
+            <div id="view-led" class="view" role="tabpanel" aria-labelledby="tab-led" hidden></div>
+
+            <div id="view-backup" class="view" role="tabpanel" aria-labelledby="tab-backup" hidden>
+              <section id="backup" class="panel" aria-labelledby="backup-title" hidden>
+                <h2 id="backup-title">Sauvegarde</h2>
+                <div class="toolbar">
+                  <button type="button" id="btn-export">Exporter la sauvegarde JSON</button>
+                  <button type="button" id="btn-export-target" hidden>Exporter la version modifiée</button>
+                  <label class="file-button">
+                    <span>Importer une sauvegarde…</span>
+                    <input type="file" id="input-import" accept="application/json,.json" />
+                  </label>
+                  <button type="button" id="btn-revert">Annuler les modifications</button>
+                </div>
+                <p id="backup-status" class="status" role="status" aria-live="polite"></p>
+                <p class="hint normal-only">
+                  L'export enregistre le profil lu sur le clavier ; une sauvegarde importée devient la version à écrire.
+                </p>
+                <p class="hint debug-only">
+                  L'export enregistre la dernière lecture du clavier. Une sauvegarde importée devient la version à écrire ;
+                  les différences sont toujours calculées par rapport à la lecture du clavier.
+                </p>
+              </section>
+            </div>
+          </section>
+        </main>
+
+        <!-- Tiroir des modifications, ouvert par « Modifications (n) ». Son contenu (#flash) reste géré par renderFlash. -->
+        <aside id="changes-drawer" class="drawer" aria-labelledby="flash-title" tabindex="-1" hidden>
+          <div class="drawer-head">
+            <h2 id="flash-title">Modifications à écrire</h2>
+            <button type="button" id="btn-changes-close" class="icon-button" aria-label="Fermer le panneau des modifications">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
           </div>
-          <div id="keymap-extra"></div>
-        </div>
+          <div id="flash" class="drawer-body" hidden>
+            <div id="flash-plan"></div>
+            <div class="toolbar">
+              <label class="check debug-only"><input type="checkbox" id="chk-simulate" /> Simulation (n'envoie rien)</label>
+              <button type="button" id="btn-flash" class="danger">Écrire sur le clavier…</button>
+            </div>
+            <div id="flash-report" aria-live="polite"></div>
+          </div>
+        </aside>
+      </div>
 
-        <div id="view-modules" role="tabpanel" aria-labelledby="tab-modules" hidden></div>
-        <div id="view-led" role="tabpanel" aria-labelledby="tab-led" hidden></div>
-      </section>
-
-      <section id="backup" class="panel" aria-labelledby="backup-title" hidden>
-        <h2 id="backup-title">Sauvegarde</h2>
-        <div class="toolbar">
-          <button type="button" id="btn-export">Exporter la sauvegarde JSON</button>
-          <button type="button" id="btn-export-target" hidden>Exporter la version modifiée</button>
-          <label class="file-button">
-            <span>Importer une sauvegarde…</span>
-            <input type="file" id="input-import" accept="application/json,.json" />
-          </label>
-          <button type="button" id="btn-revert">Annuler les modifications</button>
-        </div>
-        <p id="backup-status" class="status" role="status" aria-live="polite"></p>
-        <p class="hint">
-          L'export enregistre la dernière lecture du clavier. Une sauvegarde importée devient la version à écrire ;
-          les différences sont toujours calculées par rapport à la lecture du clavier.
-        </p>
-      </section>
-
-      <section id="flash" class="panel" aria-labelledby="flash-title" hidden>
-        <h2 id="flash-title">Modifications à écrire</h2>
-        <div id="flash-plan"></div>
-        <div class="toolbar">
-          <label class="check"><input type="checkbox" id="chk-simulate" checked /> Simulation (n'envoie rien)</label>
-          <button type="button" id="btn-flash" class="primary">Simuler l'écriture</button>
-        </div>
-        <div id="flash-report" aria-live="polite"></div>
-      </section>
-
-      <section class="panel" aria-labelledby="log-title">
-        <details id="log-panel">
+      <!-- Tiroir du bas : journal des trames, replié par défaut. -->
+      <section class="log-drawer" aria-labelledby="log-title">
+        <details id="log-panel" class="debug-only">
           <summary><h2 id="log-title">Journal des trames</h2></summary>
           <div class="toolbar">
             <button type="button" id="btn-copy-log">Copier le journal</button>
@@ -142,18 +223,35 @@
           </div>
           <pre id="log" class="log" tabindex="0" aria-label="Trames échangées"></pre>
         </details>
+        <footer class="site-footer">
+          <p>
+            <span class="debug-only">
+              Protocole documenté par observation (interopérabilité) : aucun code ni binaire de Naya.
+              <a href="docs/PROTOCOL.md">Spécification</a> ·
+            </span>
+            <a href="README.md">Lisez-moi</a>
+            ·
+            <label class="debug-toggle"><input type="checkbox" id="debug-toggle" /> Mode debug</label>
+          </p>
+        </footer>
       </section>
-    </main>
+    </div>
 
     <dialog id="flash-dialog" aria-labelledby="flash-dialog-title">
       <form method="dialog">
         <h2 id="flash-dialog-title">Écrire sur le clavier ?</h2>
         <p id="flash-dialog-summary"></p>
-        <label class="check">
-          <input type="checkbox" id="chk-auto-backup" checked />
-          Télécharger d'abord une sauvegarde de la lecture actuelle (une copie est aussi gardée dans ce navigateur)
-        </label>
-        <p class="hint">
+        <details class="dialog-options">
+          <summary>Options</summary>
+          <label class="check">
+            <input type="checkbox" id="chk-auto-backup" />
+            Télécharger une sauvegarde du clavier avant d'écrire
+          </label>
+        </details>
+        <p class="hint normal-only">
+          Ne débranchez pas le clavier pendant l'écriture ; le profil est ensuite relu pour vérifier.
+        </p>
+        <p class="hint debug-only">
           L'écriture s'arrête à la première réponse inattendue ; le profil est ensuite relu et comparé. Si la relecture
           est identique, la page envoie enfin SET ACTIVITY TIMEOUTS avec les 12 octets lus au départ, comme NayaFlow.
           Ne débranchez pas le clavier pendant l'opération.
@@ -164,12 +262,5 @@
         </div>
       </form>
     </dialog>
-
-    <footer class="site-footer">
-      <p>
-        Protocole documenté par observation (interopérabilité) : aucun code ni binaire de Naya.
-        <a href="docs/PROTOCOL.md">Spécification</a> · <a href="README.md">Lisez-moi</a>
-      </p>
-    </footer>
   </body>
 </html>

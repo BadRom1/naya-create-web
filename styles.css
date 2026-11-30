@@ -1,89 +1,91 @@
-/* Naya Create — configuration libre. Police système, aucun fichier externe. */
+/* Naya Create — configuration libre. Police système, aucun fichier externe.
+   Thème unique, sombre, sur la palette de NayaFlow. Contrastes mesurés (WCAG 2.x) :
+   - texte #dee3ea : 15,6:1 sur le fond #04080d, 11,2:1 sur popup #29292d ;
+   - secondaire #bab7c1 (--muted : aides, descriptions) : 10,2:1 sur le fond,
+     8,8:1 sur surface #1a1a1d, 7,3:1 sur popup ;
+   - faible #7f848b : 5,3:1 sur le fond, 4,6:1 sur surface, 3,9:1 sur popup
+     (insuffisant) ; seul usage : bouton Reset des modules, sur le fond ;
+   - boutons : blanc sur #4769ca 5,1:1 ; survol #00246b sur #7191f5 4,8:1
+     (blanc n'y donnerait que 3,0:1) ; blanc sur alerte #ac002e 7,5:1 ;
+   - accent #a9bcff : 10,8:1 sur le fond ; #00246b sur #a9bcff 7,7:1 ;
+   - alerte #f73e58 : 5,5:1 sur le fond ; blanc sur bandeau démo #5647ff 5,6:1. */
 
 :root {
-  color-scheme: light dark;
-  --bg: #f6f7f9;
-  --panel: #ffffff;
-  --text: #1b1f24;
-  --muted: #57606a;
-  --border: #c9d1d9;
-  --accent: #0a5bd3;
-  --accent-text: #ffffff;
-  --danger: #b42318;
-  --danger-bg: #fdecea;
-  --ok: #1a7f37;
-  --ok-bg: #e7f5ec;
-  --warn: #8a5a00;
-  --warn-bg: #fff4d6;
-  --focus: #0a5bd3;
-  --modified: #d97706;
-  --demo-bg: #7a1fa2;
+  color-scheme: dark;
+
+  /* Palette NayaFlow */
+  --nf-bg: #04080d;
+  --nf-surface: #1a1a1d;
+  --nf-popup: #29292d;
+  --nf-hover: #11161c;
+  --nf-hover-raised: #38383d;
+  --nf-selected: #1b2026;
+  --nf-text: #dee3ea;
+  --nf-text-2: #bab7c1;
+  --nf-text-faint: #7f848b;
+  --nf-outline: #42474e;
+  --nf-outline-strong: #8c9198;
+  --nf-accent: #a9bcff;
+  --nf-on-accent: #00246b;
+  --nf-action: #4769ca;
+  --nf-action-hover: #7191f5;
+  --nf-alert: #f73e58;
+  --nf-alert-strong: #ac002e;
+  --nf-brand: #5647ff;
+
+  /* Rôles utilisés par la page */
+  --bg: var(--nf-bg);
+  --panel: var(--nf-surface);
+  --popup: var(--nf-popup);
+  --text: var(--nf-text);
+  --muted: var(--nf-text-2);
+  --border: var(--nf-outline);
+  --border-strong: var(--nf-outline-strong);
+  --accent: var(--nf-accent);
+  --accent-text: var(--nf-on-accent);
+  --danger: var(--nf-alert);
+  --danger-bg: #2b0a12;
+  --ok: #56d364;
+  --ok-bg: #12261a;
+  --warn: #f2c14e;
+  --warn-bg: #2e2510;
+  --focus: var(--nf-accent);
+  --modified: #f59e0b;
+  --demo-bg: var(--nf-brand);
   --demo-text: #ffffff;
   --mono: ui-monospace, 'SFMono-Regular', 'DejaVu Sans Mono', Menlo, Consolas, monospace;
 
-  --cat-key: #ffffff;
-  --cat-key-edge: #8c959f;
-  --cat-holdtap: #e6f0ff;
-  --cat-holdtap-edge: #0a5bd3;
-  --cat-layer: #efe6ff;
-  --cat-layer-edge: #7a3ee0;
-  --cat-trans: #f3f4f6;
-  --cat-trans-edge: #b8bec6;
-  --cat-none: #eceef1;
-  --cat-none-edge: #6e7781;
-  --cat-mouse: #e5f6ef;
-  --cat-mouse-edge: #1a7f37;
-  --cat-bluetooth: #e3f2fd;
-  --cat-bluetooth-edge: #0277bd;
-  --cat-other: #fff4e0;
-  --cat-other-edge: #b26a00;
-  --cat-unknown: #fdecea;
-  --cat-unknown-edge: #b42318;
-}
+  --fs-desc: 0.75rem;
+  --fs-base: 1rem;
+  --fs-title: 1.5rem;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1216;
-    --panel: #171b21;
-    --text: #e6edf3;
-    --muted: #9aa5b1;
-    --border: #3a434e;
-    --accent: #5aa2ff;
-    --accent-text: #0b1220;
-    --danger: #ff8a80;
-    --danger-bg: #3a1714;
-    --ok: #56d364;
-    --ok-bg: #12261a;
-    --warn: #f2c14e;
-    --warn-bg: #2e2510;
-    --focus: #7ab7ff;
-    --modified: #f59e0b;
-    --demo-bg: #b45ddb;
-    --demo-text: #120617;
-
-    --cat-key: #1f252d;
-    --cat-key-edge: #6e7781;
-    --cat-holdtap: #15263f;
-    --cat-holdtap-edge: #5aa2ff;
-    --cat-layer: #261c3d;
-    --cat-layer-edge: #b392f0;
-    --cat-trans: #1a1e24;
-    --cat-trans-edge: #4b545f;
-    --cat-none: #202329;
-    --cat-none-edge: #8b949e;
-    --cat-mouse: #132a1f;
-    --cat-mouse-edge: #56d364;
-    --cat-bluetooth: #11283a;
-    --cat-bluetooth-edge: #4fc3f7;
-    --cat-other: #2d2210;
-    --cat-other-edge: #f2a541;
-    --cat-unknown: #3a1714;
-    --cat-unknown-edge: #ff8a80;
-  }
+  --cat-key: #1f252d;
+  --cat-key-edge: #8c9198;
+  --cat-holdtap: #15263f;
+  --cat-holdtap-edge: #7191f5;
+  --cat-layer: #261c3d;
+  --cat-layer-edge: #b392f0;
+  --cat-trans: #11161c;
+  --cat-trans-edge: #42474e;
+  --cat-none: #1a1a1d;
+  --cat-none-edge: #7f848b;
+  --cat-mouse: #132a1f;
+  --cat-mouse-edge: #56d364;
+  --cat-bluetooth: #11283a;
+  --cat-bluetooth-edge: #4fc3f7;
+  --cat-other: #2d2210;
+  --cat-other-edge: #f2a541;
+  --cat-unknown: #3a1714;
+  --cat-unknown-edge: #f73e58;
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* Les règles « display » des conteneurs ne doivent pas annuler l'attribut hidden. */
+[hidden] {
+  display: none !important;
 }
 
 html {
@@ -97,6 +99,26 @@ html {
 body {
   margin: 0;
   background: var(--bg);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+h1,
+h2 {
+  font-size: var(--fs-title);
+  font-weight: 500;
+}
+
+h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin: 1rem 0 0.4rem;
 }
 
 code,
@@ -115,6 +137,18 @@ a {
   outline-offset: 2px;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .skip-link {
   position: absolute;
   left: -9999px;
@@ -122,44 +156,406 @@ a {
 .skip-link:focus {
   left: 1rem;
   top: 1rem;
-  background: var(--panel);
+  background: var(--popup);
   padding: 0.5rem 1rem;
-  z-index: 10;
+  z-index: 30;
+}
+
+/* ---------------------------------------------------------------------------
+   Écran d'application : grille plein écran
+   bandeaux / barre du haut / [rail | zone principale | tiroir] / journal
+   --------------------------------------------------------------------------- */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 .demo-banner {
-  position: sticky;
-  top: 0;
-  z-index: 5;
+  flex: none;
   background: var(--demo-bg);
   color: var(--demo-text);
   font-weight: 700;
   text-align: center;
-  padding: 0.45rem 1rem;
+  padding: 0.3rem 1rem;
   letter-spacing: 0.04em;
 }
 
-.site-header,
-main,
-.site-footer {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 0 1rem;
+/* Barre du haut : titre, résumé de l'appareil, bouton des modifications ;
+   en dessous, les boutons de connexion et le message d'état. */
+.topbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'brand device changes'
+    'brand tools  tools';
+  align-items: center;
+  gap: 0.4rem 1.25rem;
+  padding: 0.5rem 1rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
 }
-
-.site-header h1 {
-  margin: 1.2rem 0 0.2rem;
-  font-size: 1.6rem;
+.brand {
+  grid-area: brand;
+  display: flex;
+  flex-direction: column;
+  align-self: start;
 }
-
-.subtitle,
-.hint,
-.site-footer {
+.brand h1 {
+  margin: 0;
+  white-space: nowrap;
+}
+.brand-sub {
+  font-size: var(--fs-desc);
   color: var(--muted);
 }
+.device {
+  grid-area: device;
+  position: relative;
+  justify-self: start;
+  min-width: 0;
+}
+.device > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  list-style: none;
+}
+.device > summary::-webkit-details-marker {
+  display: none;
+}
+.device > summary::before {
+  content: '▸';
+  color: var(--muted);
+}
+.device[open] > summary::before {
+  content: '▾';
+}
+.device > summary:hover {
+  background: var(--nf-hover);
+  border-color: var(--border-strong);
+}
+.device-label {
+  font-weight: 600;
+}
+.device-summary {
+  display: contents;
+}
+.device-fact {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.device-popover {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: min(40rem, calc(100vw - 2rem));
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--popup);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 0.8rem 1rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+.changes-button {
+  grid-area: changes;
+  justify-self: end;
+}
+.changes-button.has-changes {
+  background: var(--nf-action);
+  border-color: var(--nf-action);
+  color: #ffffff;
+  font-weight: 600;
+}
+.changes-button.has-changes:hover:not(:disabled) {
+  background: var(--nf-action-hover);
+  border-color: var(--nf-action-hover);
+  color: var(--accent-text);
+}
+/* Flash en échec : style d'alerte (blanc sur #ac002e, 7,5:1) ; le texte « échec de l'écriture » le dit aussi. */
+.changes-button.has-failure,
+.changes-button.has-failure:hover:not(:disabled) {
+  background: var(--nf-alert-strong);
+  border-color: var(--nf-alert);
+  color: #ffffff;
+  font-weight: 600;
+}
+.changes-button[aria-expanded='true'] {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+.connection-toolbar {
+  grid-area: tools;
+  margin: 0;
+}
+.connection-toolbar .status {
+  margin: 0 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
 
+.error-banner {
+  flex: none;
+  margin: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--danger);
+  max-height: 30vh;
+  overflow: auto;
+}
+
+.workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) auto;
+}
+
+/* Rail de navigation (onglets verticaux) */
+.rail {
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  padding: 0.5rem 0;
+}
+.rail-tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+.rail-tabs [role='tab'] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+.rail-tabs [role='tab']:hover {
+  background: var(--nf-hover);
+  color: var(--text);
+}
+.rail-tabs [role='tab'][aria-selected='true'] {
+  background: var(--nf-selected);
+  color: var(--accent);
+}
+/* Repère de l'onglet actif, collé au bord gauche du rail. */
+.rail-tabs [role='tab'][aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  left: -0.25rem;
+  top: 0.5rem;
+  bottom: 0.5rem;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.rail-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+/* Libellé : nom accessible de l'onglet. Visuellement caché au repos (rogné,
+   mais toujours lu par les lecteurs d'écran), montré en infobulle au survol et au focus. */
+.rail-label {
+  position: absolute;
+  left: calc(100% + 0.6rem);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 25;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  background: var(--popup);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.875rem;
+  white-space: nowrap;
+  pointer-events: none;
+  clip-path: inset(50%);
+}
+.rail-tabs [role='tab']:hover .rail-label,
+.rail-tabs [role='tab']:focus-visible .rail-label {
+  clip-path: none;
+}
+
+/* Zone principale : défile seule. */
+main {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.75rem 1.25rem 1.5rem;
+  background: var(--bg);
+}
+main:focus {
+  outline: none;
+}
+
+/* Écran d'accueil (aucun profil lu) */
+.welcome {
+  max-width: 40rem;
+  margin: 12vh auto 2rem;
+  text-align: center;
+}
+.welcome h2 {
+  margin: 0 0 0.75rem;
+}
+.welcome-lead {
+  color: var(--text);
+}
+.welcome .notice {
+  text-align: left;
+}
+
+/* Tiroir « Modifications à écrire » : colonne droite de l'espace de travail. */
+.drawer {
+  width: min(28rem, 40vw);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+}
+.drawer:focus {
+  outline: none;
+}
+.drawer:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+.drawer-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem 0.6rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.drawer-head h2 {
+  margin: 0;
+}
+.drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.5rem 1rem 1rem;
+}
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  padding: 0.3rem;
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Tiroir du bas : journal des trames. */
+.log-drawer {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.3rem 1rem;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+.log-drawer details {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.log-drawer summary {
+  padding: 0.2rem 0;
+}
+.log-drawer summary h2 {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  margin: 0;
+}
+
+.site-footer {
+  flex: none;
+  max-width: 28rem;
+  font-size: var(--fs-desc);
+  color: var(--muted);
+  text-align: right;
+}
+.site-footer p {
+  margin: 0.3rem 0;
+}
+
+/* Repli sous ~900 px : le rail passe en haut, le tiroir recouvre la zone principale. */
+@media (max-width: 900px) {
+  .topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'brand  changes'
+      'device device'
+      'tools  tools';
+  }
+  .workspace {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .rail {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 0.25rem 0.5rem;
+  }
+  /* Sans profil, le rail est vide : pas de bande inutile. */
+  .rail:has(> .rail-tabs[hidden]) {
+    display: none;
+  }
+  main {
+    grid-row: 2;
+  }
+  .rail-tabs {
+    flex-direction: row;
+  }
+  .rail-tabs [role='tab'][aria-selected='true']::before {
+    left: 0.5rem;
+    right: 0.5rem;
+    top: auto;
+    bottom: -0.25rem;
+    width: auto;
+    height: 3px;
+  }
+  .rail-label {
+    left: 50%;
+    top: calc(100% + 0.4rem);
+    transform: translateX(-50%);
+  }
+  .drawer {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 15;
+    width: min(28rem, 100%);
+    box-shadow: -8px 0 24px rgb(0 0 0 / 0.5);
+  }
+  .log-drawer {
+    flex-wrap: wrap;
+  }
+  .site-footer {
+    text-align: left;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Éléments communs
+   --------------------------------------------------------------------------- */
 .hint {
-  font-size: 0.9rem;
+  color: var(--muted);
+  font-size: var(--fs-desc);
 }
 
 .panel {
@@ -167,25 +563,19 @@ main,
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.8rem 1.2rem 1rem;
-  margin: 1rem 0;
+  margin: 0 0 1rem;
 }
 
 .panel h2 {
   margin: 0.2rem 0 0.6rem;
-  font-size: 1.2rem;
-}
-
-h3 {
-  font-size: 1.05rem;
-  margin: 1rem 0 0.4rem;
-}
-
-summary h2 {
-  display: inline;
 }
 
 summary {
   cursor: pointer;
+}
+
+summary h2 {
+  display: inline;
 }
 
 .toolbar {
@@ -200,13 +590,28 @@ button,
 .file-button,
 select,
 input[type='search'],
-input[type='text'] {
+input[type='text'],
+input[type='number'] {
   font: inherit;
   color: var(--text);
-  background: var(--panel);
+  background: var(--popup);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.4rem 0.8rem;
+}
+
+/* Champs de saisie : bord fort (limite du composant lisible, 6,3:1 sur le fond). */
+select,
+input[type='search'],
+input[type='text'],
+input[type='number'] {
+  border-color: var(--border-strong);
+}
+
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'] {
+  accent-color: var(--nf-action);
 }
 
 button,
@@ -216,21 +621,34 @@ button,
 
 button:hover:not(:disabled),
 .file-button:hover {
-  border-color: var(--accent);
+  background: var(--nf-hover-raised);
+  border-color: var(--border-strong);
 }
 
+/* Bouton d'action : texte blanc sur #4769ca (5,1:1) ; au survol, #00246b sur #7191f5 (4,8:1). */
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+  background: var(--nf-action);
+  border-color: var(--nf-action);
+  color: #ffffff;
   font-weight: 600;
 }
+button.primary:hover:not(:disabled) {
+  background: var(--nf-action-hover);
+  border-color: var(--nf-action-hover);
+  color: var(--accent-text);
+}
 
+/* Bouton d'alerte : texte blanc sur #ac002e (7,5:1) ; au survol, bord #f73e58. */
 button.danger {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--panel);
+  background: var(--nf-alert-strong);
+  border-color: var(--nf-alert-strong);
+  color: #ffffff;
   font-weight: 600;
+}
+button.danger:hover:not(:disabled) {
+  background: var(--nf-alert-strong);
+  border-color: var(--nf-alert);
+  box-shadow: 0 0 0 1px var(--nf-alert);
 }
 
 button:disabled,
@@ -321,7 +739,7 @@ dl.facts dd {
   margin: 0;
 }
 
-/* Onglets */
+/* Onglets horizontaux (couches, modules, gestes) : onglet actif en #a9bcff. */
 .tabs {
   display: flex;
   flex-wrap: wrap;
@@ -330,15 +748,21 @@ dl.facts dd {
   margin-bottom: 0.6rem;
 }
 .tabs [role='tab'] {
+  border: 0;
   border-radius: 6px 6px 0 0;
-  border-bottom: none;
+  background: transparent;
+  color: var(--muted);
   margin-bottom: -1px;
 }
+.tabs [role='tab']:hover:not(:disabled) {
+  background: var(--nf-hover);
+  color: var(--text);
+}
 .tabs [role='tab'][aria-selected='true'] {
-  background: var(--bg);
-  border-color: var(--border);
-  font-weight: 700;
-  box-shadow: inset 0 3px 0 var(--accent);
+  background: var(--nf-selected);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 .layer-tabs {
   border-bottom-style: dashed;
@@ -611,9 +1035,7 @@ tr.modified td:first-child::before {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.6rem 0.9rem;
-  background: var(--bg);
-  position: sticky;
-  top: 2.6rem;
+  background: var(--panel);
 }
 .key-details h3 {
   margin-top: 0;
@@ -718,9 +1140,9 @@ ol.plan li {
   border-left: 5px solid var(--danger);
 }
 
-/* Journal */
+/* Journal : hauteur limitée, le <pre> défile seul (suivi du bas dans pushLog). */
 .log {
-  max-height: 24rem;
+  max-height: min(16rem, 35vh);
   overflow: auto;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -732,19 +1154,25 @@ ol.plan li {
 
 dialog {
   max-width: 34rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 10px;
-  background: var(--panel);
+  background: var(--popup);
   color: var(--text);
   padding: 1rem 1.2rem;
 }
 dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
+  background: rgb(0 0 0 / 0.6);
 }
-
-.site-footer {
-  font-size: 0.85rem;
-  padding-bottom: 2rem;
+/* Options repliées de la confirmation (sauvegarde avant écriture). */
+.dialog-options {
+  margin: 0.6rem 0;
+}
+.dialog-options > summary {
+  cursor: pointer;
+  color: var(--muted, inherit);
+}
+.dialog-options > .check {
+  margin-top: 0.4rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -755,32 +1183,17 @@ dialog::backdrop {
 }
 
 /* Modules : écran repris de NayaFlow (liste des configurations, éditeur avec
-   onglets Gestes / Réglages, curseurs, interrupteurs). Les couleurs --nf-*
-   reprennent la palette de NayaFlow en thème sombre ; en thème clair, elles
-   sont dérivées des couleurs de la page. */
+   onglets Gestes / Réglages, curseurs, interrupteurs), sur la palette globale. */
 .module-screen {
-  --nf-element-high-emphasis: var(--text);
-  --nf-element-medium-emphasis: var(--muted);
-  --nf-element-low-emphasis: var(--muted);
-  --nf-element-outline-variant: var(--border);
-  --nf-element-deactivated: #b8bec6;
-  --nf-saturated-engaged-surface: #4769ca;
-  --nf-function-layer-5-lighter: var(--bg);
-  --nf-switch-on: #16a34a;
-  --nf-switch-thumb: #ffffff;
-}
-@media (prefers-color-scheme: dark) {
-  .module-screen {
-    --nf-element-high-emphasis: #dee3ea;
-    --nf-element-medium-emphasis: #bab7c1;
-    --nf-element-low-emphasis: #7f848b;
-    --nf-element-outline-variant: #42474e;
-    --nf-element-deactivated: #42474e;
-    --nf-saturated-engaged-surface: #a9bcff;
-    --nf-function-layer-5-lighter: #1a1a1d;
-    --nf-switch-on: oklch(72.3% 0.219 149.579);
-    --nf-switch-thumb: #04080d;
-  }
+  --nf-element-high-emphasis: var(--nf-text);
+  --nf-element-medium-emphasis: var(--nf-text-2);
+  --nf-element-low-emphasis: var(--nf-text-faint);
+  --nf-element-outline-variant: var(--nf-outline);
+  --nf-element-deactivated: var(--nf-outline);
+  --nf-saturated-engaged-surface: var(--nf-accent);
+  --nf-function-layer-5-lighter: var(--nf-surface);
+  --nf-switch-on: oklch(72.3% 0.219 149.579);
+  --nf-switch-thumb: var(--nf-bg);
 }
 .icon {
   width: 1.25rem;
@@ -837,7 +1250,7 @@ dialog::backdrop {
   background: transparent;
 }
 .module-list-item.selected {
-  background: var(--bg);
+  background: var(--nf-selected);
   border-color: var(--nf-element-outline-variant);
   color: var(--nf-saturated-engaged-surface);
   font-weight: 600;
@@ -1213,4 +1626,59 @@ dialog::backdrop {
   margin-top: 1rem;
   padding-top: 0.5rem;
   border-top: 1px solid var(--border);
+}
+
+/* Mode debug : classe `debug` sur <body>, mémorisée dans le navigateur.
+   `.debug-only` : contenu technique (index, octets, trames, aides longues) ;
+   `.normal-only` : version courte du mode normal. */
+body:not(.debug) .debug-only {
+  display: none !important;
+}
+body.debug .normal-only {
+  display: none !important;
+}
+.device-brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  padding: 0.25rem 0.6rem;
+}
+.device-brief[hidden] {
+  display: none;
+}
+.device-brief .badge {
+  cursor: help;
+}
+/* Raisons de « lecture seule » ou « problème », en clair à côté du badge. */
+.device-brief .device-reasons {
+  font-size: var(--fs-desc);
+  color: var(--muted);
+  max-width: 36rem;
+}
+.log-drawer .site-footer {
+  margin-left: auto;
+}
+.debug-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* Mode normal : deuxième action d'une touche à double action (appui long),
+   en couleur d'accent sous l'action de l'appui court, précédée d'un repère de
+   maintien (« ⤓ ») pour ne pas dépendre de la couleur ; la phrase complète est
+   dans l'infobulle et le nom accessible. */
+.key .k-hold::before {
+  content: '⤓\00a0';
+}
+.key .k-hold {
+  font-size: max(8.5px, 0.78cqw);
+  font-weight: 600;
+  color: var(--accent);
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

@@ -16,7 +16,8 @@
  *   triés) dont l'enregistrement est un key_press page 0x07 de l'un de ces
  *   usages, ou un hold-tap dont le tap l'est. Le masque de modificateurs de
  *   l'enregistrement est ignoré (LCTRL+Z produit aussi Z).
- * - `findMessage({ code, usage, positions }) → string` : texte du résultat.
+ * - `findMessage({ code, usage, positions }, { plain }) → string` : texte du résultat
+ *   (`plain` : places sans index hexadécimal, pour le mode normal).
  * - `FIND_EDITABLE_SELECTOR` : éléments où la saisie doit passer (champs, dialogues).
  * - `shouldInterceptFindKey(event, { dialogOpen }) → 'pass' | 'exit' | 'block' | 'find'` :
  *   décision du mode pour un `keydown`/`keyup` (voir la fonction).
@@ -24,8 +25,8 @@
 
 import { KEYBOARD_USAGES, PAGE } from '../protocol/hid.js';
 import { BEHAVIOUR, actionOf, decodeAction } from '../protocol/records.js';
-import { hexIndex, shortUsageName } from './format.js';
-import { describePosition } from './layout.js';
+import { hexIndex, plainUsageName, shortUsageName } from './format.js';
+import { describePlace, describePosition } from './layout.js';
 
 function buildTable() {
   const t = {};
@@ -154,11 +155,16 @@ export function findKeyPositions(layerRecords, usages) {
   return out.sort((a, b) => a - b);
 }
 
-const where = (i) => `${hexIndex(i)} (${describePosition(i)})`;
+const whereHex = (i) => `${hexIndex(i)} (${describePosition(i)})`;
 
-export function findMessage({ code, usage, positions }) {
-  if (usage === null || usage === undefined) return `« ${code || '?'} » : touche non reconnue (pas d’usage HID connu pour ce code).`;
-  const name = shortUsageName(KEYBOARD_USAGES[usage] ?? `0x${usage.toString(16)}`);
+export function findMessage({ code, usage, positions }, { plain = false } = {}) {
+  if (usage === null || usage === undefined) {
+    return plain ? `« ${code || '?'} » : touche non reconnue.` : `« ${code || '?'} » : touche non reconnue (pas d’usage HID connu pour ce code).`;
+  }
+  // Mode normal : place complète (colonne comprise) et nom du plateau (« Maj », « ⌫ »).
+  const where = plain ? describePlace : whereHex;
+  const raw = KEYBOARD_USAGES[usage] ?? `0x${usage.toString(16)}`;
+  const name = plain ? plainUsageName(raw) : shortUsageName(raw);
   if (!positions.length) {
     return `${name} : aucune position trouvée sur la couche 0 (touche de couche, de pouce ou sur une autre couche).`;
   }

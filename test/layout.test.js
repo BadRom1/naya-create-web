@@ -238,3 +238,11 @@ test('roundedOutlinePath : tracé fermé, un coin par sommet', () => {
   assert.equal((d.match(/Q/g) ?? []).length, 4);
   assert.ok(d.startsWith('M0 2Q0 0 2 0'));
 });
+
+test('describePlace : rangée et colonne depuis le bord, toutes les touches distinctes', async () => {
+  const { describePlace, KEY_LAYOUT: keys } = await import('../src/ui/layout.js');
+  assert.equal(describePlace(0x10), 'moitié gauche, rangée 2, colonne 1 depuis le bord');
+  assert.equal(describePlace(0x1b), 'moitié droite, rangée 2, colonne 3 depuis le bord');
+  assert.equal(describePlace(0x25), 'pouce gauche, extérieur');
+  assert.equal(new Set(keys.map((k) => describePlace(k.index))).size, keys.length);
+});

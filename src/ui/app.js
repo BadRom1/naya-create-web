@@ -12,7 +12,11 @@
  * - aucun port n'est ouvert sans clic sur « Connecter » (pas de `getPorts()`) ;
  * - tous les boutons d'action sont désactivés pendant une opération ;
  * - le mode « Trouver une touche » n'envoie rien au clavier : il écoute les
- *   touches reçues par le navigateur et ne fait que surligner la grille.
+ *   touches reçues par le navigateur et ne fait que surligner la grille ;
+ * - mode debug (`state.debug`, mémorisé dans le stockage local, désactivé par
+ *   défaut) : classe `debug` sur <body> pour le HTML statique (`.debug-only`,
+ *   `.normal-only`), et `debug` passé aux vues pour ce qui est construit en JS.
+ *   Sans lui, la page ne montre que ce qui sert à modifier le clavier.
  */
 
 import { toHex } from '../protocol/bytes.js';
@@ -37,16 +41,24 @@ import {
   formatListName,
   formatLogEntry,
   hexIndex,
+  loadAutoBackupSetting,
+  nextFlashOptions,
+  loadDebugSetting,
   moduleSlotName,
   moduleSlotValue,
+  plainActionLabel,
+  saveAutoBackupSetting,
+  saveDebugSetting,
   shortActionLabel,
+  simulationActive,
   storeLocalBackup,
 } from './format.js';
+import { changeSummary } from './change-summary.js';
 import { buildAction, editorStateFromAction, kindsForLayer } from './editor-model.js';
 import { actionEditorView } from './action-editor.js';
-import { BOARD, KEY_LAYOUT, MODULE_ROWS, MODULE_SLOTS, SIDE_NAMES, describePosition, neighborKey } from './layout.js';
+import { BOARD, KEY_LAYOUT, MODULE_ROWS, MODULE_SLOTS, SIDE_NAMES, describePlace, describePosition, neighborKey } from './layout.js';
 import { findKeyPositions, findMessage, shouldInterceptFindKey, usageForCode, usagesForCode } from './keycodes.js';
-import { deviceInfoView, flashReportView, keyFactsView, keymapExtraView, ledView, modulesView, planView, simulationView } from './views.js';
+import { deviceBriefView, deviceInfoView, deviceSummaryView, flashReportView, keyFactsView, keymapExtraView, ledView, modulesView, planView, simulationView } from './views.js';
 import {
   applyCombinedValue,
   applyGestureEditor,
@@ -58,10 +70,17 @@ import {
   resetRecord,
 } from './module-editor-model.js';
 import { moduleScreenView } from './module-view.js';
+import { moduleTypeInfo } from '../model/module-settings.js';
 import { allLedIndices, applyLayerEffect, applyLedColor, applyLedColorToAllMaps, resetLayerEffect, resetLeds } from './led-editor-model.js';
 import { ledScreenView } from './led-view.js';
 
 const LOG_MAX_LINES = 5000;
+
+/** Texte réservé au mode debug, dans une ligne d'état ou un message. */
+const dbg = (text) => h('span', { class: 'debug-only' }, text);
+
+/** Vues de premier niveau, une par onglet du rail (`#tab-<vue>` → `#view-<vue>`). */
+const VIEWS = ['keymap', 'modules', 'led', 'backup'];
 
 const state = {
   mode: null, // 'device' | 'demo'
@@ -92,6 +111,7 @@ const state = {
   ledError: null,
   ledRawOpen: false,
   ledAllColor: '#ff0000', // couleur choisie dans la ligne « Tout le clavier » de l'onglet LED
+  debug: loadDebugSetting(safeLocalStorage()), // mode debug : tout le détail technique (sinon, seulement ce qui sert à modifier le clavier)
 };
 
 const logLines = [];
@@ -142,8 +162,9 @@ const actionsLocked = () => state.busy || state.disconnected;
 // Messages et journal
 // ---------------------------------------------------------------------------
 
-function setStatus(text) {
-  $('#status').textContent = text;
+/** Ligne d'état : texte, ou morceaux (dont `dbg(...)`, visibles en mode debug seulement). */
+function setStatus(...parts) {
+  replace($('#status'), ...parts);
 }
 
 function errorText(e) {
@@ -210,7 +231,7 @@ function startSession(transport, usbInfo, mode) {
 async function detectAndRead() {
   setStatus('Détection du clavier…');
   const { fw } = await state.session.detect();
-  setStatus(`Firmware ${fw}. Lecture du profil (lecture seule)…`);
+  setStatus(dbg(`Firmware ${fw}. `), 'Lecture du profil (lecture seule)…');
   renderAll();
   await state.session.readProfile();
   state.target = state.session.profile.clone();
@@ -225,7 +246,7 @@ async function detectAndRead() {
   state.selectedKey = null;
   state.report = null;
   state.simulation = null;
-  setStatus(`Profil lu : firmware ${fw}, ${state.target.layers.length} couches.`);
+  setStatus('Profil lu', dbg(` : firmware ${fw}`), `, ${state.target.layers.length} couches.`);
 }
 
 async function teardown() {
@@ -423,7 +444,16 @@ function onRevert() {
 // Flash
 // ---------------------------------------------------------------------------
 
-const simulateChecked = () => $('#chk-simulate').checked;
+// Simulation : case visible en mode debug seulement ; hors du mode debug, elle ne compte jamais.
+const simulateChecked = () => simulationActive({ debug: state.debug, checked: $('#chk-simulate').checked });
+
+/** Applique aux cases (et au bloc « Options ») l'état calculé par `nextFlashOptions`. */
+function applyFlashOptions(event) {
+  const next = nextFlashOptions({ simulate: $('#chk-simulate').checked, autoBackup: $('#chk-auto-backup').checked }, event);
+  $('#chk-simulate').checked = next.simulate;
+  $('#chk-auto-backup').checked = next.autoBackup;
+  if (next.optionsOpen !== null) $('#flash-dialog .dialog-options').open = next.optionsOpen;
+}
 
 async function onFlashClick() {
   if (!state.session || actionsLocked()) return;
@@ -436,7 +466,7 @@ async function onFlashClick() {
       state.simulation = await state.session.flash(plan, { simulate: true });
       state.report = null;
       const n = state.simulation.frames.length + (state.simulation.followUp?.frame ? 1 : 0);
-      setStatus(`Simulation : ${n} trame(s) d’écriture préparée(s), rien n’a été envoyé.`);
+      setStatus('Simulation : ', dbg(`${n} trame(s) d’écriture préparée(s), `), 'rien n’a été envoyé.');
     });
     return;
   }
@@ -444,11 +474,21 @@ async function onFlashClick() {
     setError(new Error(`Écriture interdite :\n- ${state.session.writeBlockers().join('\n- ')}`));
     return;
   }
-  $('#flash-dialog-summary').textContent =
-    `${plan.length} commande(s) d’écriture vers ${state.mode === 'demo' ? 'le faux clavier de démonstration' : 'le Create Left'} (firmware ${state.session.fw}), ` +
-    'puis relecture complète et, si elle est identique, SET ACTIVITY TIMEOUTS avec les 12 octets lus (comme NayaFlow).';
-  $('#chk-auto-backup').checked = true;
+  replace(
+    $('#flash-dialog-summary'),
+    // Mode normal : le nombre de modifications du tiroir ; mode debug : le nombre de commandes du plan.
+    h('span', { class: 'normal-only' }, `${differences().length} modification(s) à écrire sur `),
+    dbg(`${plan.length} commande(s) d’écriture vers `),
+    state.mode === 'demo' ? 'le faux clavier de démonstration' : 'le Create Left',
+    dbg(` (firmware ${state.session.fw})`),
+    ', puis relecture complète',
+    dbg(' et, si elle est identique, SET ACTIVITY TIMEOUTS avec les 12 octets lus (comme NayaFlow)'),
+    '.',
+  );
+  applyFlashOptions({ type: 'open-dialog' });
   $('#flash-dialog').showModal();
+  // Écriture réelle : le focus va d'abord sur « Annuler », pas sur une option.
+  $('#btn-flash-cancel').focus();
 }
 
 function closeFlashDialog() {
@@ -509,6 +549,8 @@ async function runFlash(plan, target) {
       setError(new Error('L’écriture ne s’est pas terminée correctement. L’écriture est verrouillée jusqu’à la reconnexion. Si le Left se comporte mal, éteignez-le puis rallumez-le.'));
     }
   });
+  // Rapport en échec alors que le tiroir a été fermé pendant l'écriture : on le rouvre pour le montrer.
+  if (flashFailed() && !changesDrawerOpen()) openChangesDrawer();
 }
 
 // ---------------------------------------------------------------------------
@@ -681,7 +723,7 @@ function onFindKeydown(e) {
   const layer0 = state.target.layer(0);
   const positions = usage === null || !layer0 ? [] : findKeyPositions(layer0.records, usagesForCode(e.code));
   state.found = { code: e.code, usage, positions };
-  setFindStatus(layer0 ? findMessage(state.found) : 'Couche 0 absente de ce profil : recherche impossible.');
+  setFindStatus(layer0 ? findMessage(state.found, { plain: !state.debug }) : 'Couche 0 absente de ce profil : recherche impossible.');
   if (state.layer !== 0 && layer0) {
     // L'éditeur ne doit pas viser en silence la même position sur la couche 0.
     clearSelection();
@@ -706,6 +748,8 @@ function renderFindControls() {
   if (btn.disabled !== disabled) btn.disabled = disabled;
   const pressed = String(state.findMode);
   if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
+  // Description : l'aide courte en mode normal, l'aide complète en mode debug.
+  setAttr(btn, 'aria-describedby', state.debug ? 'find-help' : 'find-help-short');
 }
 
 // ---------------------------------------------------------------------------
@@ -713,11 +757,43 @@ function renderFindControls() {
 // ---------------------------------------------------------------------------
 
 function renderAll() {
+  renderDebug();
   renderConnection();
   renderDevice();
   renderProfile();
   renderBackup();
   renderFlash();
+}
+
+function renderDebug() {
+  document.body.classList.toggle('debug', state.debug);
+  const toggle = $('#debug-toggle');
+  if (toggle.checked !== state.debug) toggle.checked = state.debug;
+}
+
+/**
+ * Interrupteur « Mode debug » : mémorise le choix et redessine tout. Si
+ * l'élément qui avait le focus a disparu (contenu réservé au mode debug), le
+ * focus revient à l'interrupteur.
+ */
+function onDebugToggle(e) {
+  state.debug = e.target.checked;
+  // Stockage refusé : le choix vaut pour cette page seulement.
+  saveDebugSetting(safeLocalStorage(), state.debug);
+  if (!state.debug) {
+    $('#device').open = false;
+    // La simulation n'existe qu'en mode debug : elle ne reste jamais active, ni affichée, en mode normal.
+    state.simulation = null;
+  }
+  applyFlashOptions({ type: 'debug', debug: state.debug });
+  const previousId = document.activeElement?.id;
+  renderAll();
+  // Élément reconstruit au rendu : le focus va à celui de même identifiant.
+  if (previousId && document.activeElement === document.body) document.getElementById(previousId)?.focus();
+  const active = document.activeElement;
+  if (!active || active === document.body || !active.isConnected || !active.getClientRects().length) $('#debug-toggle').focus();
+  // Mode « Trouver » actif : le dernier résultat est réécrit dans le vocabulaire du mode choisi.
+  if (state.findMode && state.found && state.target?.layer(0)) setFindStatus(findMessage(state.found, { plain: !state.debug }));
 }
 
 function renderConnection() {
@@ -734,18 +810,29 @@ function renderConnection() {
   document.body.setAttribute('aria-busy', state.busy ? 'true' : 'false');
 }
 
+/** Barre du haut : résumé compact de l'appareil ; le détail complet est dans le panneau « Appareil ». */
 function renderDevice() {
-  const sec = $('#device');
-  sec.hidden = !state.session;
-  if (!state.session) return;
-  replace($('#device-info'), deviceInfoView({ session: state.session, mode: state.mode, disconnected: state.disconnected }));
+  const details = $('#device');
+  details.hidden = !state.session;
+  $('#device-brief').hidden = !state.session;
+  if (!state.session) {
+    details.open = false;
+    return;
+  }
+  const props = { session: state.session, mode: state.mode, disconnected: state.disconnected };
+  replace($('#device-brief'), deviceBriefView(props));
+  replace($('#device-summary'), deviceSummaryView(props));
+  replace($('#device-info'), deviceInfoView(props));
 }
 
 function renderProfile() {
   const show = Boolean(reference() && state.target);
   $('#profile').hidden = !show;
+  // Écran d'accueil (aide à la connexion) tant qu'aucun profil n'est lu ; le rail n'a alors rien à montrer.
+  $('#connection').hidden = show;
+  $('#view-tabs').hidden = !show;
   if (!show) return;
-  for (const v of ['keymap', 'modules', 'led']) {
+  for (const v of VIEWS) {
     const tab = $(`#tab-${v}`);
     const sel = state.view === v;
     tab.setAttribute('aria-selected', String(sel));
@@ -864,15 +951,21 @@ function renderLed(diffs = differences()) {
       allColor: state.ledAllColor,
       keyLabel: (index) => {
         const rec = layerRecord(state.target, mapIndex, index);
+        const d = rec ? decodeAction(actionOf(rec)) : null;
+        const plain = d && !state.debug ? plainActionLabel(d) : null;
         return {
-          main: rec ? shortActionLabel(decodeAction(actionOf(rec))).main : 'absente',
-          description: describePosition(index),
+          // Mode normal : libellé court du plateau Keymap (vide pour une touche transparente ou sans action) ;
+          // la phrase complète ne sert qu'à l'infobulle et au nom accessible.
+          main: !d ? 'absente' : plain ? plain.main : shortActionLabel(d).main,
+          full: plain?.full ?? null,
+          description: state.debug ? describePosition(index) : describePlace(index),
         };
       },
       layerName: (index) => `Couche ${index}`,
-      rawView: ledView({ profile: state.target, changed: changedRecordsByArea(diffs, 'ledMap') }),
+      rawView: state.debug ? ledView({ profile: state.target, changed: changedRecordsByArea(diffs, 'ledMap') }) : null,
       rawOpen: state.ledRawOpen,
       handlers: LED_HANDLERS,
+      debug: state.debug,
     }),
   );
   if (focusedId) focusLedControl(focusedId);
@@ -1062,11 +1155,12 @@ function renderModules() {
       chosenTicks: state.moduleTicks.get(state.moduleConfig) ?? null,
       error: state.moduleError,
       changed,
-      rawView: modulesView({ profile: state.target, changed }),
+      rawView: state.debug ? modulesView({ profile: state.target, changed }) : null,
       rawOpen: state.moduleRawOpen,
       gestureGroup: state.moduleGestureGroup,
       gestureEdit: state.gestureEdit?.config === state.moduleConfig ? state.gestureEdit : null,
       handlers: MODULE_HANDLERS,
+      debug: state.debug,
     }),
   );
   for (const sel of ['#module-tabs', '#module-gesture-tabs']) {
@@ -1093,7 +1187,7 @@ function renderLayerTabs() {
           'aria-selected': String(sel),
           tabindex: sel ? '0' : '-1',
           'aria-controls': 'keymap-grid',
-          title: entry ? `Identifiant : ${formatListName(entry.name)}` : 'absente de la liste des couches',
+          title: !state.debug ? null : entry ? `Identifiant : ${formatListName(entry.name)}` : 'absente de la liste des couches',
           dataset: { layer: String(index) },
           onclick: () => selectLayer(index),
         },
@@ -1137,6 +1231,7 @@ function buildBoard() {
   const slots = new Map();
   const keyButton = (k) => {
     const main = h('span', { class: 'k-main' });
+    const hold = h('span', { class: 'k-hold', hidden: true });
     const base = h('span', { class: 'k-base', hidden: true });
     const btn = h(
       'button',
@@ -1148,9 +1243,9 @@ function buildBoard() {
         svg('path', { class: 'k-ring', d: k.path }),
         svg('path', { class: 'k-body', d: k.path }),
       ),
-      h('span', { class: 'k-label', style: labelStyle(k), 'aria-hidden': 'true' }, main, base, h('span', { class: 'k-index' }, hexIndex(k.index))),
+      h('span', { class: 'k-label', style: labelStyle(k), 'aria-hidden': 'true' }, main, hold, base, h('span', { class: 'k-index debug-only' }, hexIndex(k.index))),
     );
-    keys.set(k.index, { btn, main, base });
+    keys.set(k.index, { btn, main, hold, base });
     return btn;
   };
   const moduleSlot = (m) => {
@@ -1167,50 +1262,66 @@ function buildBoard() {
       { class: 'board', style: { aspectRatio: `${BOARD.width} / ${BOARD.height}` } },
       h(
         'div',
-        { class: 'board-modules', role: 'group', 'aria-label': 'Emplacements de modules (lecture seule)' },
+        { class: 'board-modules debug-only', role: 'group', 'aria-label': 'Emplacements de modules (lecture seule)' },
         MODULE_ROWS.map((r) => h('span', { class: `module-row${r.inactive ? ' inactive' : ''}`, style: boxStyle(r), 'aria-hidden': 'true' }, r.name)),
         MODULE_SLOTS.map(moduleSlot),
       ),
-      h('div', { class: 'board-keys', role: 'group', 'aria-label': 'Touches (0x00 à 0x49)' }, KEY_LAYOUT.map(keyButton)),
+      h('div', { class: 'board-keys', role: 'group', 'aria-label': 'Touches' }, KEY_LAYOUT.map(keyButton)),
     ),
   );
   return { root, keys, slots };
 }
 
-/** Met à jour une touche du plateau en place (libellés, classes, états, nom accessible). */
+/**
+ * Met à jour une touche du plateau en place (libellés, classes, états, nom accessible).
+ * Mode normal : libellé lisible seulement (pas d'index ni d'octets), pas de
+ * couleur par catégorie (sauf le gris des touches transparentes ou sans
+ * action) ; une touche à double action montre l'appui long sur une 2e ligne.
+ */
 function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
-  const { btn, main: mainEl, base: baseEl } = entry;
-  const pos = describePosition(i);
+  const { btn, main: mainEl, hold: holdEl, base: baseEl } = entry;
+  const debug = state.debug;
+  const pos = debug ? describePosition(i) : describePlace(i);
   if (!rec) {
     btn.disabled = true;
     btn.className = 'key cat-unknown';
     setText(mainEl, 'absente');
+    holdEl.hidden = true;
     baseEl.hidden = true;
     setAttr(btn, 'aria-pressed', null);
-    setAttr(btn, 'aria-label', `absente, touche ${hexIndex(i)}, ${pos}`);
-    setAttr(btn, 'title', `${hexIndex(i)} · ${pos}\nabsente de cette couche`);
+    setAttr(btn, 'aria-label', debug ? `absente, touche ${hexIndex(i)}, ${pos}` : `absente, ${pos}`);
+    setAttr(btn, 'title', debug ? `${hexIndex(i)} · ${pos}\nabsente de cette couche` : `${pos}\nabsente de cette couche`);
     return;
   }
   const d = decodeAction(actionOf(rec));
   const cat = actionCategory(d);
-  const { main, sub } = shortActionLabel(d);
+  const { main, sub } = debug ? shortActionLabel(d) : { main: '', sub: '' };
+  const plain = debug ? null : plainActionLabel(d);
+  const shown = debug ? main : plain.main;
   // Libellés longs (« KP_ASTERISK », « Ctrl+Maj+Tab ») : police réduite pour tenir dans la touche.
-  const length = [...main].length;
+  const length = [...shown].length;
   const size = length > 7 ? ' k-long2' : length > 4 ? ' k-long' : '';
+  // Mode normal : pas de couleur par catégorie, sauf le gris (transparente, aucune action) et l'alerte (action inconnue).
+  const shownCat = debug || cat === 'trans' || cat === 'none' || cat === 'unknown' ? cat : 'key';
   btn.disabled = false;
-  btn.className = `key cat-${cat}${size}${modified ? ' modified' : ''}${isFound ? ' found' : ''}`;
-  setText(mainEl, main);
+  btn.className = `key cat-${shownCat}${size}${modified ? ' modified' : ''}${isFound ? ' found' : ''}`;
+  setText(mainEl, shown);
+  holdEl.hidden = debug || !plain.hold;
+  setText(holdEl, debug || !plain.hold ? '' : plain.hold);
   baseEl.hidden = baseLabel === null;
   setText(baseEl, baseLabel === null ? '' : `⌂ ${baseLabel}`);
   setAttr(btn, 'aria-pressed', String(state.selectedKey === i));
+  const states = `${baseLabel !== null ? `, couche 0 : ${baseLabel}` : ''}${modified ? ', modifiée' : ''}${isFound ? ', trouvée' : ''}`;
+  if (!debug) {
+    // Nom accessible : d'abord le libellé visible (WCAG 2.5.3), puis la place et l'action complète.
+    const label = (plain.main && plain.main !== plain.full ? [plain.main, pos, plain.full] : [plain.main || plain.full, pos]).join(', ');
+    setAttr(btn, 'aria-label', `${label}${states}`);
+    setAttr(btn, 'title', `${pos}\n${plain.full}${baseLabel !== null ? `\ncouche 0 : ${baseLabel}` : ''}`);
+    return;
+  }
   // Nom accessible : d'abord le libellé visible (WCAG 2.5.3), puis index,
   // position, catégorie et action complète, rappel de la couche 0, états.
-  setAttr(
-    btn,
-    'aria-label',
-    `${main}, touche ${hexIndex(i)}, ${pos}, ${CATEGORY_NAMES[cat]} : ${d.label}` +
-      `${baseLabel !== null ? `, couche 0 : ${baseLabel}` : ''}${modified ? ', modifiée' : ''}${isFound ? ', trouvée' : ''}`,
-  );
+  setAttr(btn, 'aria-label', `${main}, touche ${hexIndex(i)}, ${pos}, ${CATEGORY_NAMES[cat]} : ${d.label}${states}`);
   setAttr(
     btn,
     'title',
@@ -1271,14 +1382,22 @@ function renderKeymap() {
       rec: byIndex.get(i),
       modified: changed.has(i),
       isFound: found.has(i),
-      baseLabel: baseRec ? shortActionLabel(decodeAction(actionOf(baseRec))).main : null,
+      baseLabel: baseRec ? baseKeyLabel(decodeAction(actionOf(baseRec))) : null,
     });
   }
+  setAttr(board.root.querySelector('.board-keys'), 'aria-label', state.debug ? 'Touches (0x00 à 0x49)' : 'Touches');
   for (const m of MODULE_SLOTS) {
     const rec = byIndex.get(m.index);
     updateModuleSlot(board.slots.get(m.index), m, rec?.kind === 'module-slot' ? rec : null, changed.has(m.index));
   }
   syncRovingKey();
+}
+
+/** Libellé de la touche de la couche 0 rappelée par « ⌂ ». */
+function baseKeyLabel(d) {
+  if (state.debug) return shortActionLabel(d).main;
+  const p = plainActionLabel(d);
+  return p.main || p.full;
 }
 
 const ARROW_DIRECTIONS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
@@ -1324,7 +1443,7 @@ function renderDetails() {
   }
   const rec = layerRecord(state.target, state.layer, state.selectedKey);
   if (!rec) {
-    replace(el, h('p', { class: 'hint' }, `Touche ${hexIndex(state.selectedKey)} absente de cette couche.`));
+    replace(el, h('p', { class: 'hint' }, state.debug ? `Touche ${hexIndex(state.selectedKey)} absente de cette couche.` : 'Touche absente de cette couche.'));
     return;
   }
   const refRec = layerRecord(reference(), state.layer, state.selectedKey);
@@ -1332,7 +1451,7 @@ function renderDetails() {
   const focusedId = document.activeElement?.id;
   replace(
     el,
-    keyFactsView({ layer: state.layer, record: rec, refRecord: refRec }),
+    keyFactsView({ layer: state.layer, record: rec, refRecord: refRec, debug: state.debug }),
     modified ? h('button', { type: 'button', id: 'ed-revert-key', onclick: revertKey, disabled: actionsLocked() }, 'Rétablir la valeur lue') : null,
     canEdit()
       ? editorView()
@@ -1341,7 +1460,9 @@ function renderDetails() {
           { class: 'hint' },
           state.busy
             ? 'Opération en cours…'
-            : 'Édition indisponible : l’écriture n’est pas autorisée sur ce clavier (voir « Appareil »). Tout reste consultable.',
+            : state.debug
+              ? 'Édition indisponible : l’écriture n’est pas autorisée sur ce clavier (voir « Appareil »). Tout reste consultable.'
+              : 'Édition indisponible : ce clavier est en lecture seule (voir le badge en haut).',
         ),
   );
   if (focusedId && focusedId.startsWith('ed-')) document.getElementById(focusedId)?.focus();
@@ -1361,7 +1482,10 @@ function editorView() {
     ariaLabel: 'Éditeur de touche',
     submitLabel: 'Appliquer à la version modifiée',
     footnote: 'Rien n’est écrit sur le clavier à cette étape : voir « Modifications à écrire ».',
-    unsupportedText: 'L’action actuelle n’est pas modifiable telle quelle dans l’éditeur v1 : choisissez une nouvelle action pour la remplacer.',
+    unsupportedText: state.debug
+      ? 'L’action actuelle n’est pas modifiable telle quelle dans l’éditeur v1 : choisissez une nouvelle action pour la remplacer.'
+      : 'L’action actuelle ne se modifie pas ici : choisissez une nouvelle action pour la remplacer.',
+    debug: state.debug,
     onUpdate: (patch) => {
       Object.assign(state.editor, patch);
       state.editorError = null;
@@ -1376,6 +1500,12 @@ function editorView() {
     },
     onSubmit: applyEditor,
   });
+}
+
+/** Nom lisible d'une config de module (« Touch »), pour la liste des modifications. */
+function moduleNameOf(index) {
+  const entry = reference()?.moduleConfigList.entries.find((e) => e.index === index);
+  return (entry && moduleTypeInfo(entry.b2)?.name) ?? `config ${index}`;
 }
 
 function renderBackup() {
@@ -1397,16 +1527,18 @@ function renderFlash() {
   const ref = reference();
   // Le rapport d'un flash en échec reste visible même si la relecture a échoué.
   $('#flash').hidden = !ref && !state.report;
+  renderChangesButton();
   if (!ref) {
     $('#flash-plan').replaceChildren();
     $('#btn-flash').disabled = true;
     $('#chk-simulate').disabled = true;
-    replace($('#flash-report'), state.report ? flashReportView(state.report) : null);
+    replace($('#flash-report'), state.report ? flashReportView(state.report, state.debug) : null);
     return;
   }
   const info = planInfo();
   const dirty = isDirty();
-  replace($('#flash-plan'), planView({ dirty, ...info }));
+  const summary = state.debug ? [] : changeSummary(differences(), { reference: ref, target: state.target, moduleName: moduleNameOf });
+  replace($('#flash-plan'), planView({ dirty, ...info, summary, debug: state.debug }));
   const simulate = simulateChecked();
   const btn = $('#btn-flash');
   btn.textContent = simulate ? 'Simuler l’écriture' : 'Écrire sur le clavier…';
@@ -1417,25 +1549,146 @@ function renderFlash() {
   const report = $('#flash-report');
   const parts = [];
   if (!simulate && !writable) {
-    parts.push(h('p', { class: 'notice' }, 'Écriture impossible sur ce clavier : voir les raisons dans « Appareil ». La simulation reste disponible.'));
+    parts.push(
+      h(
+        'p',
+        { class: 'notice' },
+        state.debug
+          ? 'Écriture impossible sur ce clavier : voir les raisons dans « Appareil ». La simulation reste disponible.'
+          : 'Écriture impossible : ce clavier est en lecture seule (voir le badge en haut).',
+      ),
+    );
   }
-  if (state.simulation) parts.push(simulationView(state.simulation));
-  if (state.report) parts.push(flashReportView(state.report));
+  if (state.simulation) parts.push(simulationView(state.simulation, state.debug));
+  if (state.report) parts.push(flashReportView(state.report, state.debug));
   replace(report, parts);
+}
+
+// ---------------------------------------------------------------------------
+// Tiroir « Modifications à écrire » et panneau « Appareil »
+// ---------------------------------------------------------------------------
+
+const changesDrawerOpen = () => !$('#changes-drawer').hidden;
+
+/** Sous 900 px, le tiroir recouvre la zone principale (voir styles.css). */
+const DRAWER_OVERLAY_QUERY = '(max-width: 900px)';
+
+/** Le dernier flash s'est-il mal terminé ? (rapport en échec) */
+const flashFailed = () => Boolean(state.report && !state.report.ok);
+
+/**
+ * Bouton « Modifications (n) » de la barre du haut : n = nombre de
+ * différences avec la lecture (`differences()`), pas de commandes du plan.
+ * Neutre quand n = 0 mais actif tant que le contenu du tiroir est visible :
+ * le rapport d'un flash en échec doit rester accessible. Un flash en échec
+ * est signalé sur le bouton (style d'alerte et mention « échec de l'écriture »).
+ */
+function renderChangesButton() {
+  const btn = $('#btn-changes');
+  const n = differences().length;
+  const available = !$('#flash').hidden;
+  const failed = flashFailed();
+  setText($('#changes-count'), String(n));
+  btn.disabled = !available;
+  btn.classList.toggle('has-changes', n > 0 && !failed);
+  btn.classList.toggle('has-failure', failed);
+  $('#changes-alert').hidden = !failed;
+  btn.setAttribute('aria-expanded', String(changesDrawerOpen()));
+  // Plus rien à montrer (déconnexion) : le tiroir se ferme.
+  if (!available && changesDrawerOpen()) closeChangesDrawer({ restoreFocus: false });
+}
+
+/**
+ * Tiroir en superposition (écran étroit) : la zone principale et le rail,
+ * recouverts, deviennent inertes tant qu'il est ouvert.
+ */
+function syncDrawerInert() {
+  const cover = changesDrawerOpen() && window.matchMedia(DRAWER_OVERLAY_QUERY).matches;
+  for (const el of [$('#main'), $('.rail')]) el.inert = cover;
+}
+
+function openChangesDrawer() {
+  // Comme avant un dialogue : le mode Trouver ne doit pas capter la saisie dans le tiroir.
+  exitFindMode();
+  const drawer = $('#changes-drawer');
+  drawer.hidden = false;
+  $('#btn-changes').setAttribute('aria-expanded', 'true');
+  syncDrawerInert();
+  drawer.focus();
+}
+
+/**
+ * Ferme le tiroir. Focus : sur le bouton « Modifications » s'il est actif,
+ * sinon sur la zone principale. Fermeture automatique (`restoreFocus: false`) :
+ * seulement si le focus était dans le tiroir ou perdu (sur `body`).
+ */
+function closeChangesDrawer({ restoreFocus = true } = {}) {
+  const drawer = $('#changes-drawer');
+  if (drawer.hidden) return;
+  const active = document.activeElement;
+  const focusLost = drawer.contains(active) || !active || active === document.body;
+  drawer.hidden = true;
+  syncDrawerInert();
+  const btn = $('#btn-changes');
+  btn.setAttribute('aria-expanded', 'false');
+  if (restoreFocus || focusLost) (btn.disabled ? $('#main') : btn).focus();
+}
+
+function onChangesToggle() {
+  if (changesDrawerOpen()) closeChangesDrawer();
+  else openChangesDrawer();
+}
+
+/**
+ * Échap ferme le tiroir où que soit le focus, sauf si un dialogue est ouvert
+ * ou si la touche a déjà été traitée (panneau « Appareil », mode Trouver).
+ */
+function onDocumentKeydown(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented || !changesDrawerOpen()) return;
+  if (document.querySelector('dialog[open]')) return;
+  e.preventDefault();
+  closeChangesDrawer();
+}
+
+/**
+ * Panneau « Appareil » (`<details>`) : fermé par Échap (focus rendu au
+ * résumé), par un clic ailleurs ou quand le focus passe à un élément hors du panneau.
+ */
+function setupDevicePanel() {
+  const details = $('#device');
+  details.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !details.open) return;
+    e.preventDefault();
+    details.open = false;
+    details.querySelector('summary').focus();
+  });
+  document.addEventListener('click', (e) => {
+    if (details.open && !details.contains(e.target)) details.open = false;
+  });
+  // `relatedTarget` nul (clic sur du texte du panneau, fenêtre quittée) : le panneau reste ouvert.
+  details.addEventListener('focusout', (e) => {
+    if (details.open && e.relatedTarget && !details.contains(e.relatedTarget)) details.open = false;
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Initialisation
 // ---------------------------------------------------------------------------
 
+/**
+ * Flèches entre onglets (tabulation itinérante). Orientation lue sur la liste :
+ * haut/bas si `aria-orientation="vertical"` (rail des vues), gauche/droite sinon.
+ */
 function setupTabsKeyboard(tablist) {
   tablist.addEventListener('keydown', (e) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const vertical = tablist.getAttribute('aria-orientation') === 'vertical';
+    const [prevKey, nextKey] = vertical ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+    if (![prevKey, nextKey, 'Home', 'End'].includes(e.key)) return;
     const tabs = [...tablist.querySelectorAll('[role="tab"]')];
     const i = tabs.indexOf(document.activeElement);
     if (i < 0) return;
     e.preventDefault();
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === nextKey ? 1 : -1) + tabs.length) % tabs.length;
     tabs[next].click();
     tablist.querySelectorAll('[role="tab"]')[next]?.focus();
   });
@@ -1470,10 +1723,16 @@ function init() {
   $('#btn-export-target').addEventListener('click', onExportTarget);
   $('#input-import').addEventListener('change', onImport);
   $('#btn-revert').addEventListener('click', onRevert);
+  // État initial imposé (certains navigateurs restaurent les cases au rechargement) :
+  // simulation décochée, sauvegarde avant flash selon le réglage mémorisé.
+  applyFlashOptions({ type: 'init', storedAutoBackup: loadAutoBackupSetting(safeLocalStorage()) });
   $('#chk-simulate').addEventListener('change', renderFlash);
+  // Stockage refusé : le choix vaut pour cette page seulement.
+  $('#chk-auto-backup').addEventListener('change', (e) => saveAutoBackupSetting(safeLocalStorage(), e.target.checked));
   $('#btn-flash').addEventListener('click', onFlashClick);
   $('#btn-flash-confirm').addEventListener('click', onFlashConfirm);
   $('#btn-find').addEventListener('click', onFindToggle);
+  $('#debug-toggle').addEventListener('change', onDebugToggle);
   $('#btn-copy-log').addEventListener('click', async () => {
     const ok = await copyText(logLines.join('\n'));
     if (ok) {
@@ -1493,14 +1752,21 @@ function init() {
     $('#log').textContent = '';
     $('#log-status').textContent = 'Journal vidé.';
   });
-  for (const v of ['keymap', 'modules', 'led']) {
+  for (const v of VIEWS) {
     $(`#tab-${v}`).addEventListener('click', () => {
       if (v !== 'keymap') exitFindMode();
+      // Chaque vue s'ouvre en haut de la zone principale (qui défile seule).
+      if (state.view !== v) $('#main').scrollTop = 0;
       state.view = v;
       renderProfile();
     });
   }
-  setupTabsKeyboard($('#profile > .tabs'));
+  $('#btn-changes').addEventListener('click', onChangesToggle);
+  $('#btn-changes-close').addEventListener('click', () => closeChangesDrawer());
+  document.addEventListener('keydown', onDocumentKeydown);
+  window.matchMedia(DRAWER_OVERLAY_QUERY).addEventListener('change', syncDrawerInert);
+  setupDevicePanel();
+  setupTabsKeyboard($('#view-tabs'));
   setupTabsKeyboard($('#layer-tabs'));
   $('#keymap-grid').addEventListener('keydown', onKeymapGridKeydown);
   $('#keymap-grid').addEventListener('focusin', onKeymapGridFocusin);

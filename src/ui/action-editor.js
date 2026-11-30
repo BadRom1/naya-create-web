@@ -11,7 +11,8 @@
  * API publique : `actionEditorView(props) → HTMLFormElement` avec
  * `props = { ed, kinds, layerIndices, query, error, idPrefix, title, ariaLabel,
  * submitLabel, footnote, unsupportedText, notice, formId, onUpdate(patch), onPatch(patch),
- * onQuery(texte), onSubmit(), extra }`. `ed.kind` null : aucun type choisi
+ * onQuery(texte), onSubmit(), extra, debug }`. `debug` faux (mode normal) : libellés
+ * sans jargon ni codes hexadécimaux ; vrai (défaut) : libellés techniques. `ed.kind` null : aucun type choisi
  * (action non représentable), le bouton d'application est désactivé ; `notice` :
  * message d'état (« aucun changement », par exemple). `onUpdate` modifie l'état et redessine ;
  * `onPatch` le modifie sans redessiner (choix dans une liste, cases).
@@ -23,7 +24,16 @@ import { EDITOR_MODIFIERS, MOUSE_BUTTONS, filterUsages, parseUsageValue, usageOp
 
 const USAGE_OPTIONS = usageOptions();
 
-function usageSelectOptions(select, query, current) {
+/** Libellés du mode normal (le mode debug garde ceux de `editor-model.js`). */
+const PLAIN_KIND_LABELS = {
+  combo: 'Combinaison (touche + Ctrl, Maj, Alt, Win)',
+  mo: 'Couche (tant que la touche est maintenue)',
+  holdtap: 'Double action (appui court : touche, appui long : couche)',
+};
+const PLAIN_GROUPS = { 'Consumer (média)': 'Média' };
+const PLAIN_MODIFIERS = { LCTRL: 'Ctrl', LSHIFT: 'Maj', LALT: 'Alt', LGUI: 'Win' };
+
+function usageSelectOptions(select, query, current, debug = true) {
   const opts = filterUsages(USAGE_OPTIONS, query);
   const groups = new Map();
   for (const o of opts) {
@@ -35,8 +45,8 @@ function usageSelectOptions(select, query, current) {
     [...groups.entries()].map(([label, items]) =>
       h(
         'optgroup',
-        { label },
-        items.map((o) => h('option', { value: o.value, selected: o.value === current }, `${o.name} (0x${o.usage.toString(16).padStart(2, '0')})`)),
+        { label: debug ? label : (PLAIN_GROUPS[label] ?? label) },
+        items.map((o) => h('option', { value: o.value, selected: o.value === current }, debug ? `${o.name} (0x${o.usage.toString(16).padStart(2, '0')})` : o.plain)),
       ),
     ),
   );
@@ -62,6 +72,7 @@ export function actionEditorView({
   onQuery,
   onSubmit,
   extra = null,
+  debug = true,
 }) {
   if (!ed) return null;
   const id = (s) => `${idPrefix}-${s}`;
@@ -72,13 +83,13 @@ export function actionEditorView({
   const usageSelect = h('select', {
     id: id('usage'),
     size: '8',
-    'aria-label': 'Touche HID',
+    'aria-label': debug ? 'Touche HID' : 'Touche',
     onchange: (e) => {
       const v = parseUsageValue(e.target.value);
       if (v) onPatch({ ...v, mods: v.page === PAGE.CONSUMER ? [] : ed.mods });
     },
   });
-  usageSelectOptions(usageSelect, query, currentValue);
+  usageSelectOptions(usageSelect, query, currentValue, debug);
   return h(
     'form',
     {
@@ -100,14 +111,14 @@ export function actionEditorView({
         'select',
         { id: id('kind'), onchange: (e) => onUpdate({ kind: e.target.value }) },
         ed.kind ? null : h('option', { value: '', selected: true, disabled: true }, '— choisir un type —'),
-        kinds.map((k) => h('option', { value: k.kind, selected: k.kind === ed.kind }, k.label)),
+        kinds.map((k) => h('option', { value: k.kind, selected: k.kind === ed.kind }, debug ? k.label : (PLAIN_KIND_LABELS[k.kind] ?? k.label))),
       ),
     ),
     needsLayer
       ? h(
           'label',
           {},
-          ed.kind === 'holdtap' ? 'Couche activée au maintien (MO)' : 'Couche',
+          ed.kind === 'holdtap' ? (debug ? 'Couche activée au maintien (MO)' : 'Couche en appui long') : 'Couche',
           h(
             'select',
             { id: id('layer'), onchange: (e) => onUpdate({ layer: Number(e.target.value) }) },
@@ -119,11 +130,11 @@ export function actionEditorView({
       ? h(
           'fieldset',
           {},
-          h('legend', {}, ed.kind === 'holdtap' ? 'Touche au tap' : 'Touche'),
+          h('legend', {}, ed.kind === 'holdtap' ? (debug ? 'Touche au tap' : 'Touche en appui court') : 'Touche'),
           h(
             'label',
             {},
-            'Rechercher (nom ou code)',
+            debug ? 'Rechercher (nom ou code)' : 'Rechercher',
             h('input', {
               type: 'search',
               id: id('search'),
@@ -132,19 +143,19 @@ export function actionEditorView({
               oninput: (e) => {
                 currentQuery = e.target.value;
                 onQuery(currentQuery);
-                usageSelectOptions(usageSelect, currentQuery, usageValue(ed.page, ed.usage));
+                usageSelectOptions(usageSelect, currentQuery, usageValue(ed.page, ed.usage), debug);
               },
             }),
           ),
           usageSelect,
-          h('p', { class: 'hint' }, `Choisie : ${USAGE_OPTIONS.find((o) => o.value === currentValue)?.name ?? '—'}`),
+          h('p', { class: 'hint' }, `Choisie : ${(debug ? USAGE_OPTIONS.find((o) => o.value === currentValue)?.name : USAGE_OPTIONS.find((o) => o.value === currentValue)?.plain) ?? '—'}`),
         )
       : null,
     ed.kind === 'combo'
       ? h(
           'fieldset',
           {},
-          h('legend', {}, 'Modificateurs (gauches uniquement)'),
+          h('legend', {}, debug ? 'Modificateurs (gauches uniquement)' : 'Modificateurs'),
           h(
             'div',
             { class: 'mods' },
@@ -163,7 +174,7 @@ export function actionEditorView({
                     onPatch({ mods: EDITOR_MODIFIERS.filter((x) => set.has(x)) });
                   },
                 }),
-                m,
+                debug ? m : PLAIN_MODIFIERS[m] ?? m,
               ),
             ),
           ),
@@ -182,7 +193,13 @@ export function actionEditorView({
         )
       : null,
     ed.kind === 'holdtap'
-      ? h('p', { class: 'hint' }, 'Tap sans modificateur, flavour hold-preferred (0) et tapping term de 200 ms : seule forme observée, fixe en v1.')
+      ? h(
+          'p',
+          { class: 'hint' },
+          debug
+            ? 'Tap sans modificateur, flavour hold-preferred (0) et tapping term de 200 ms : seule forme observée, fixe en v1.'
+            : 'Appui court : la touche ; appui long (plus de 200 ms) : la couche.',
+        )
       : null,
     error ? h('p', { class: 'error', role: 'alert' }, error) : null,
     notice ? h('p', { class: 'status', role: 'status' }, notice) : null,

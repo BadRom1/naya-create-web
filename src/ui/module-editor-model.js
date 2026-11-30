@@ -54,6 +54,7 @@ import { toHex } from '../protocol/bytes.js';
 import { actionOf, decodeAction, encodeNone, isNoneAction } from '../protocol/records.js';
 import { setModuleGesture, setModuleSetting } from '../model/profile.js';
 import { buildAction, editorStateFromAction, sameEditorState } from './editor-model.js';
+import { plainActionLabel } from './format.js';
 import {
   MODULE_TYPE,
   TICK_ANGLES,
@@ -173,16 +174,17 @@ export function settingRows({ reference, target, configIndex, chosenTicks = null
 }
 
 function actionInfo(rec) {
-  if (!rec) return { action: 'absent', hex: '', empty: false };
+  if (!rec) return { action: 'absent', plain: 'absent', hex: '', empty: false };
   const d = decodeAction(actionOf(rec));
   // `[i] 00 00` : emplacement vide, pas une liaison bluetooth.
   const empty = d.behaviour === 'empty';
-  return { action: empty ? 'emplacement vide' : d.label, hex: toHex(rec.raw), empty };
+  return { action: empty ? 'emplacement vide' : d.label, plain: empty ? 'emplacement vide' : plainActionLabel(d).full, hex: toHex(rec.raw), empty };
 }
 
 /**
  * Gestes d'une config, regroupés comme dans NayaFlow. Chaque moitié :
- * `{ slot, name, label, editable, readonly, combinedOnly, action, hex, readAction, readHex, modified }`.
+ * `{ slot, name, label, editable, readonly, combinedOnly, action, plainAction, hex, readAction,
+ * readPlainAction, readHex, modified }` (`plain…` : libellés du mode normal, sans jargon).
  * Un geste porte `combined` (valeur combinée reconnue dans la cible, éventuellement
  * inversée, sinon null), `combinable` (le sélecteur propose `combinedOptions()`)
  * et `combinedSelected` : choix à présélectionner (clé du catalogue si les deux
@@ -226,8 +228,10 @@ export function gestureModel({ reference, target, configIndex }) {
           readonly: half.readonly,
           combinedOnly: half.combinedOnly,
           action: now.action,
+          plainAction: now.plain,
           hex: now.hex,
           readAction: read.action,
+          readPlainAction: read.plain,
           readHex: read.hex,
           modified: Boolean(rec && refRec) && now.hex !== read.hex,
         };

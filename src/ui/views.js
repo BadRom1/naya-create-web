@@ -4,6 +4,9 @@
  * Rendu des vues en lecture seule (appareil, tableaux de la keymap, modules,
  * LED, plan et rapports de flash). Fonctions pures côté état : elles reçoivent
  * ce qu'il faut afficher et renvoient des éléments DOM.
+ *
+ * `debug` (vrai par défaut) : rendu technique complet (index, octets, trames,
+ * noms de commandes). Faux : mode normal, sans jargon.
  */
 
 import { toHex } from '../protocol/bytes.js';
@@ -14,6 +17,7 @@ import {
   CATEGORY_NAMES,
   actionCategory,
   activityTimeoutsMs,
+  deviceHealth,
   formatListName,
   formatMs,
   hexIndex,
@@ -22,7 +26,9 @@ import {
   moduleSlotName,
   moduleSlotValue,
   moduleTypeName,
+  plainActionLabel,
 } from './format.js';
+import { describePlace } from './layout.js';
 
 const hyp = (text = 'hypothèse') => h('span', { class: 'hyp' }, `(${text})`);
 
@@ -101,6 +107,46 @@ export function deviceInfoView({ session, mode, disconnected }) {
   );
 }
 
+/**
+ * Résumé compact de l'appareil pour la barre du haut : mode, firmware, et les
+ * mêmes badges de lecture et d'écriture que `deviceInfoView` (sans les listes
+ * de raisons, qui restent dans le détail « Appareil »).
+ */
+export function deviceSummaryView({ session, mode, disconnected }) {
+  const readBadge = !session.profile
+    ? h('span', { class: 'badge bad' }, 'aucune lecture')
+    : session.readProblems.length
+      ? h('span', { class: 'badge bad' }, 'lecture impropre à l’écriture')
+      : h('span', { class: 'badge ok' }, 'lecture propre');
+  const writeBadge = session.writeBlockers().length
+    ? h('span', { class: 'badge warn' }, 'lecture seule')
+    : h('span', { class: 'badge ok' }, 'écriture autorisée');
+  return [
+    disconnected ? h('span', { class: 'badge bad' }, 'déconnecté') : null,
+    h('span', { class: 'device-fact' }, mode === 'demo' ? 'démo' : 'clavier réel'),
+    h('span', { class: 'device-fact' }, `firmware ${session.fw ?? 'inconnu'}`),
+    readBadge,
+    writeBadge,
+  ];
+}
+
+/**
+ * Résumé du mode normal pour la barre du haut : « Create Left connecté » (ou
+ * « Démo ») et un seul badge (« prêt », « lecture seule » ou « problème »).
+ * Quand le badge n'est pas « prêt », les raisons s'affichent en clair à côté
+ * (lisibles au clavier et au toucher) ; sinon, un texte réservé aux lecteurs d'écran.
+ */
+export function deviceBriefView({ session, mode, disconnected }) {
+  const health = deviceHealth({ session, disconnected });
+  const name = mode === 'demo' ? 'Démo' : disconnected ? 'Create Left déconnecté' : 'Create Left connecté';
+  const why = health.reasons.length ? health.reasons.join(' ; ') : 'lecture propre, écriture autorisée';
+  return [
+    h('span', { class: 'device-label' }, name),
+    h('span', { class: `badge ${health.tone}`, title: why }, health.label),
+    health.tone === 'ok' ? h('span', { class: 'visually-hidden' }, ` (${why})`) : h('span', { class: 'device-reasons' }, why),
+  ];
+}
+
 // ---------------------------------------------------------------------------
 // Keymap : emplacements de modules, second jeu
 // ---------------------------------------------------------------------------
@@ -159,8 +205,23 @@ export function keymapExtraView({ layerRecords, changed }) {
 }
 
 /** Détails d'un enregistrement de touche (sans l'éditeur). */
-export function keyFactsView({ layer, record, refRecord }) {
+export function keyFactsView({ layer, record, refRecord, debug = true }) {
   const d = decodeAction(actionOf(record));
+  const modifiedRef = refRecord && toHex(refRecord.raw) !== toHex(record.raw);
+  if (!debug) {
+    return h(
+      'div',
+      {},
+      h('h3', {}, `Couche ${layer} · ${describePlace(record.index)}`),
+      h(
+        'dl',
+        { class: 'facts' },
+        h('dt', {}, 'Action'),
+        h('dd', {}, plainActionLabel(d).full),
+        modifiedRef ? [h('dt', {}, 'Lu sur le clavier'), h('dd', {}, plainActionLabel(decodeAction(actionOf(refRecord))).full)] : null,
+      ),
+    );
+  }
   const cat = actionCategory(d);
   const modified = refRecord && toHex(refRecord.raw) !== toHex(record.raw);
   return h(
@@ -283,14 +344,20 @@ export function differenceText(d) {
   return `${where} : attendu ${d.expected ?? '(absent)'} · relu ${d.actual ?? '(absent)'}`;
 }
 
-export function planView({ dirty, plan, frames, errors }) {
+/**
+ * `summary` : lignes lisibles (`changeSummary`), montrées en mode normal à la
+ * place des commandes et de leurs trames.
+ */
+export function planView({ dirty, plan, frames, errors, summary = [], debug = true }) {
   if (!dirty) return h('p', { class: 'hint' }, 'Aucune modification par rapport à la lecture du clavier.');
   return h(
     'div',
     {},
     errors.length
       ? h('div', { class: 'error', role: 'alert' }, h('strong', {}, 'Plan d’écriture refusé :'), list(errors))
-      : h(
+      : !debug
+        ? list(summary, 'plan')
+        : h(
           'ol',
           { class: 'plan' },
           plan.map((c, i) => h('li', {}, c.description, h('code', { class: 'frame' }, frames[i]))),
@@ -298,9 +365,17 @@ export function planView({ dirty, plan, frames, errors }) {
   );
 }
 
-export function simulationView(sim) {
+export function simulationView(sim, debug = true) {
   const follow = sim.followUp ?? null;
   const total = sim.frames.length + (follow?.frame ? 1 : 0);
+  if (!debug) {
+    return h(
+      'div',
+      { class: 'report ok' },
+      h('h3', {}, 'Simulation : rien n’a été envoyé'),
+      h('p', { class: 'hint' }, 'L’écriture est prête. Décochez « Simulation » pour écrire sur le clavier.'),
+    );
+  }
   return h(
     'div',
     { class: 'report ok' },
@@ -315,7 +390,7 @@ export function simulationView(sim) {
   );
 }
 
-export function flashReportView(report) {
+export function flashReportView(report, debug = true) {
   const ok = report.ok;
   const parts = [];
   if (ok) {
@@ -323,13 +398,15 @@ export function flashReportView(report) {
       h(
         'p',
         {},
-        report.written.length
-          ? `${report.written.length} écriture(s) accusée(s), relecture identique, délais d’activité réécrits à l’identique. La relecture devient la nouvelle référence.`
-          : 'Rien à écrire.',
+        !report.written.length
+          ? 'Rien à écrire.'
+          : debug
+            ? `${report.written.length} écriture(s) accusée(s), relecture identique, délais d’activité réécrits à l’identique. La relecture devient la nouvelle référence.`
+            : 'Modifications écrites sur le clavier et vérifiées par relecture.',
       ),
     );
   }
-  if (report.written.length) {
+  if (report.written.length && debug) {
     parts.push(
       h('h4', {}, 'Écritures'),
       h(
@@ -343,14 +420,30 @@ export function flashReportView(report) {
   }
   if (report.failure) {
     parts.push(
-      h('p', { class: 'error' }, `Échec à la commande ${report.failure.command + 1} (${report.failure.description}) : ${report.failure.reason}. Arrêt immédiat ; écriture verrouillée jusqu’à reconnexion.`),
+      h(
+        'p',
+        { class: 'error' },
+        debug
+          ? `Échec à la commande ${report.failure.command + 1} (${report.failure.description}) : ${report.failure.reason}. Arrêt immédiat ; écriture verrouillée jusqu’à reconnexion.`
+          : `Échec de l’écriture (étape ${report.failure.command + 1}) : ${report.failure.reason}. Arrêt immédiat ; écriture verrouillée jusqu’à reconnexion.`,
+      ),
     );
   }
   if (report.readback) {
     parts.push(h('h4', {}, 'Relecture après échec'));
     if (report.readback.error) parts.push(h('p', { class: 'error' }, `Relecture impossible : ${report.readback.error}`));
-    else if (!report.readback.differences.length) parts.push(h('p', {}, 'La relecture correspond au profil visé (l’écriture a été appliquée malgré l’accusé inattendu).'));
-    else parts.push(h('p', {}, 'Écarts entre le profil visé et la relecture :'), list(report.readback.differences.map(differenceText), 'mono'));
+    else if (!report.readback.differences.length) {
+      parts.push(
+        h(
+          'p',
+          {},
+          debug
+            ? 'La relecture correspond au profil visé (l’écriture a été appliquée malgré l’accusé inattendu).'
+            : 'La relecture correspond au profil visé : l’écriture a été appliquée malgré la réponse inattendue du clavier.',
+        ),
+      );
+    }
+    else parts.push(h('p', {}, 'Écarts entre le profil visé et la relecture :'), debug ? list(report.readback.differences.map(differenceText), 'mono') : h('p', { class: 'hint' }, `${report.readback.differences.length} écart(s), détail en mode debug.`));
   }
   if (report.verification) {
     const v = report.verification;
@@ -360,22 +453,33 @@ export function flashReportView(report) {
         h(
           'p',
           { class: 'error' },
-          `Relecture après écriture impossible : ${v.error}. Les écritures ont été accusées, mais l’état du clavier est inconnu. Écriture verrouillée : déconnectez, éteignez puis rallumez le Left, et reconnectez-le pour relire son profil.`,
+          debug
+            ? `Relecture après écriture impossible : ${v.error}. Les écritures ont été accusées, mais l’état du clavier est inconnu. Écriture verrouillée : déconnectez, éteignez puis rallumez le Left, et reconnectez-le pour relire son profil.`
+            : `Relecture après écriture impossible : ${v.error}. Le clavier a confirmé les écritures, mais son état est inconnu. Écriture verrouillée : déconnectez, éteignez puis rallumez le Left, et reconnectez-le pour relire son profil.`,
         ),
       );
     } else if (v.identical && !v.problems.length) parts.push(h('p', {}, 'Relecture identique au profil visé.'));
     else {
-      if (v.differences?.length) parts.push(h('p', { class: 'error' }, 'La relecture ne correspond pas au profil visé :'), list(v.differences.map(differenceText), 'mono'));
+      if (v.differences?.length) {
+        parts.push(
+          h('p', { class: 'error' }, 'La relecture ne correspond pas au profil visé :'),
+          debug ? list(v.differences.map(differenceText), 'mono') : h('p', { class: 'hint' }, `${v.differences.length} écart(s), détail en mode debug.`),
+        );
+      }
       if (v.problems.length) parts.push(h('p', { class: 'error' }, 'Relecture impropre :'), list(v.problems));
     }
   }
-  if (report.activityTimeouts) {
+  if (report.activityTimeouts && (debug || !report.activityTimeouts.unchanged)) {
     const a = report.activityTimeouts;
     parts.push(
       h(
         'p',
         { class: a.unchanged ? 'hint' : 'error' },
-        a.error ? `SET/GET ACTIVITY TIMEOUTS : ${a.error}` : `Délais d’activité relus : ${a.readBack} (${a.unchanged ? 'inchangés' : 'DIFFÉRENTS'})`,
+        a.error
+          ? `${debug ? 'SET/GET ACTIVITY TIMEOUTS' : 'Délais de mise en veille'} : ${a.error}`
+          : debug
+            ? `Délais d’activité relus : ${a.readBack} (${a.unchanged ? 'inchangés' : 'DIFFÉRENTS'})`
+            : 'Délais de mise en veille relus : différents de ceux lus au départ.',
       ),
     );
   }

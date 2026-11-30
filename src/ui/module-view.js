@@ -11,7 +11,9 @@
  * API publique : `moduleScreenView(props) → HTMLElement` avec
  * `props = { reference, target, configIndex, tab: 'settings'|'gestures', editable,
  * busy, chosenTicks, error, changed: Map<config, Set<index>>, rawView, rawOpen,
- * gestureGroup, gestureEdit: { slot, ed, query, error } | null, handlers }` ;
+ * gestureGroup, gestureEdit: { slot, ed, query, error } | null, handlers, debug }` ;
+ * `debug` faux (mode normal) : ni index, ni octets, ni aides longues ; `rawView`
+ * null : pas de données brutes.
  * `handlers = { onSelectConfig(i), onTab(t), onSetValue(config, index, valeur),
  * onReset(config, index), onRawToggle(open), onGestureGroup(clé),
  * onGestureEdit(config, slot), onGestureClose(), onGestureApply(),
@@ -34,7 +36,7 @@ import { TICK_ANGLE_INDEX, angleToTicks, moduleTypeInfo, ticksToAngle } from '..
 const fmt = (row, v) => (v === null || v === undefined ? '?' : `${v}${row.def.unit ? ` ${row.def.unit}` : ''}`);
 const controlId = (cfg, index, part = '') => `ms-${cfg}-${index}${part}`;
 
-function configList({ entries, configIndex, changed, onSelectConfig }) {
+function configList({ entries, configIndex, changed, onSelectConfig, debug }) {
   return h(
     'nav',
     { class: 'module-list', 'aria-label': 'Configurations de modules' },
@@ -42,7 +44,8 @@ function configList({ entries, configIndex, changed, onSelectConfig }) {
     h(
       'ul',
       {},
-      entries.map((e) => {
+      // Mode normal : les configs vides (rien à régler) ne sont pas listées.
+      entries.filter((e) => debug || e.info).map((e) => {
         const n = changed.get(e.index)?.size ?? 0;
         return h(
           'li',
@@ -54,7 +57,7 @@ function configList({ entries, configIndex, changed, onSelectConfig }) {
               class: `module-list-item${e.index === configIndex ? ' selected' : ''}${n ? ' modified' : ''}`,
               'aria-current': e.index === configIndex ? 'true' : null,
               disabled: !e.info,
-              title: e.info ? `Config ${e.index}, type lu dans la liste : ${e.info.name}` : 'Config vide : rien à régler',
+              title: !debug ? (e.info ? null : 'Config vide : rien à régler') : e.info ? `Config ${e.index}, type lu dans la liste : ${e.info.name}` : 'Config vide : rien à régler',
               onclick: () => onSelectConfig(e.index),
             },
             e.info ? icon(e.info.key) : h('span', { class: 'icon' }),
@@ -67,11 +70,23 @@ function configList({ entries, configIndex, changed, onSelectConfig }) {
   );
 }
 
-function resetButton({ row, cfg, disabled, onReset }) {
+/** Mode normal : « valeur combinée » se dit « action des deux sens » (une action pour l'axe entier). */
+const COMBINED = { debug: 'Valeur combinée', plain: 'Action des deux sens' };
+
+/** Notes de NayaFlow sur les gestes verrouillés, en clair pour le mode normal. */
+const PLAIN_GESTURE_NOTES = {
+  M1: 'clic gauche',
+  M2: 'clic droit',
+  'LED_BRIGHTNESS_UP / LED_BRIGHTNESS_DOWN par défaut': 'luminosité des LED par défaut',
+};
+
+function resetButton({ row, cfg, disabled, onReset, debug }) {
   const read = row.readValue ?? row.readByte;
   const title =
     `Remet la valeur lue sur le clavier (${fmt(row, read)}).` +
-    (row.def.defaultValue !== null ? ` Défaut NayaFlow : ${row.def.control === 'toggle' ? (row.def.defaultValue ? 'activé' : 'désactivé') : fmt(row, row.def.defaultValue)}.` : '');
+    (row.def.defaultValue !== null
+      ? ` ${debug ? 'Défaut NayaFlow' : 'Valeur par défaut'} : ${row.def.control === 'toggle' ? (row.def.defaultValue ? 'activé' : 'désactivé') : fmt(row, row.def.defaultValue)}.`
+      : '');
   return h(
     'button',
     {
@@ -105,7 +120,7 @@ function readNotes(row) {
   return notes;
 }
 
-function sliderSetting({ row, cfg, disabled, handlers }) {
+function sliderSetting({ row, cfg, disabled, handlers, debug }) {
   const isTicks = row.index === TICK_ANGLE_INDEX;
   const id = controlId(cfg, row.index);
   const valueText = (v) => (isTicks ? `${v} crans, angle ${ticksToAngle(v)}°` : String(v));
@@ -165,10 +180,13 @@ function sliderSetting({ row, cfg, disabled, handlers }) {
         'div',
         { class: 'ms-value-col' },
         h('div', { class: 'ms-value-box' }, numberBox, row.def.unit ? h('span', { class: 'ms-unit' }, row.def.unit) : null, angleOut),
-        resetButton({ row, cfg, disabled, onReset: handlers.onReset }),
+        resetButton({ row, cfg, disabled, onReset: handlers.onReset, debug }),
       ),
     ),
-    isTicks
+    isTicks && !debug
+      ? h('p', { class: 'ms-note' }, 'Le clavier ne garde que l’angle entre deux crans : relu, le nombre de crans peut s’afficher un peu autrement.')
+      : null,
+    isTicks && debug
       ? h(
           'p',
           { class: 'ms-note' },
@@ -179,7 +197,7 @@ function sliderSetting({ row, cfg, disabled, handlers }) {
   );
 }
 
-function toggleSetting({ row, cfg, disabled, handlers }) {
+function toggleSetting({ row, cfg, disabled, handlers, debug }) {
   const on = row.byte === 1;
   const id = controlId(cfg, row.index);
   return h(
@@ -209,7 +227,7 @@ function toggleSetting({ row, cfg, disabled, handlers }) {
           h('span', { class: 'ms-switch-thumb', 'aria-hidden': 'true' }),
         ),
         h('span', { class: 'ms-switch-state', 'aria-hidden': 'true' }, row.byte === null ? '?' : on ? 'activé' : row.byte === 0 ? 'désactivé' : `valeur ${row.byte}`),
-        resetButton({ row, cfg, disabled, onReset: handlers.onReset }),
+        resetButton({ row, cfg, disabled, onReset: handlers.onReset, debug }),
       ),
     ),
     readNotes(row),
@@ -225,7 +243,7 @@ function readonlySetting({ row }) {
   );
 }
 
-function settingsPanel({ rows, cfg, info, disabled, handlers }) {
+function settingsPanel({ rows, cfg, info, disabled, handlers, debug }) {
   return h(
     'div',
     { class: 'nf-group' },
@@ -233,46 +251,51 @@ function settingsPanel({ rows, cfg, info, disabled, handlers }) {
     h(
       'p',
       { class: 'hint' },
-      'Bornes et valeurs par défaut : celles de l’interface NayaFlow 1.25.1, pas celles du firmware (inconnues). « Reset » remet la valeur lue sur le clavier ; le défaut NayaFlow est indiqué dans l’info-bulle.',
+      debug
+        ? 'Bornes et valeurs par défaut : celles de l’interface NayaFlow 1.25.1, pas celles du firmware (inconnues). « Reset » remet la valeur lue sur le clavier ; le défaut NayaFlow est indiqué dans l’info-bulle.'
+        : '« Reset » remet la valeur lue sur le clavier.',
     ),
     h(
       'div',
       { class: 'nf-group-body' },
       rows.map((row) =>
         row.control === 'slider'
-          ? sliderSetting({ row, cfg, disabled, handlers })
+          ? sliderSetting({ row, cfg, disabled, handlers, debug })
           : row.control === 'toggle'
-            ? toggleSetting({ row, cfg, disabled, handlers })
-            : readonlySetting({ row }),
+            ? toggleSetting({ row, cfg, disabled, handlers, debug })
+            : debug
+              ? readonlySetting({ row })
+              : null, // réglage non modifiable (MODE…) : mode debug seulement
       ),
     ),
   );
 }
 
-function combinedControls({ g, cfg, slotKey, disabled, handlers }) {
+function combinedControls({ g, cfg, slotKey, disabled, handlers, debug }) {
   const id = `ges-${cfg}-${slotKey}-combined`;
+  const name = debug ? COMBINED.debug : COMBINED.plain;
   return h(
     'div',
     { class: 'toolbar gesture-combined' },
-    h('label', { for: id }, 'Valeur combinée'),
+    h('label', { for: id }, name),
     h(
       'select',
       {
         id,
         disabled,
-        'aria-label': `Valeur combinée — ${g.label}`,
+        'aria-label': `${name} — ${g.label}`,
         'data-slots': g.halves.map((x) => x.slot).join(' '),
         onchange: (e) => {
           if (e.target.value) handlers.onCombined(cfg, g.key, e.target.value);
         },
       },
-      h('option', { value: '', disabled: true, selected: g.combinedSelected === null }, '— moitiés séparées —'),
+      h('option', { value: '', disabled: true, selected: g.combinedSelected === null }, debug ? '— moitiés séparées —' : '— un sens à la fois —'),
       combinedOptions().map((o) => h('option', { value: o.key, selected: o.key === g.combinedSelected }, o.label)),
     ),
   );
 }
 
-function gestureBlock({ g, cfg, edit, disabled, handlers }) {
+function gestureBlock({ g, cfg, edit, disabled, handlers, debug }) {
   const slotKey = g.halves[0]?.slot ?? 'x';
   const modified = g.halves.some((x) => x.modified);
   const editing = edit && g.halves.some((x) => x.slot === edit.slot) ? edit : null;
@@ -287,15 +310,29 @@ function gestureBlock({ g, cfg, edit, disabled, handlers }) {
         'span',
         {},
         g.readonly ? h('span', { class: 'badge' }, 'lecture seule') : null,
-        g.combined ? h('span', { class: 'badge ok' }, `valeur combinée : ${g.combined.label}${g.combined.inverted ? ' (inversée)' : ''}`) : null,
+        g.combined
+          ? h('span', { class: 'badge ok' }, `${debug ? 'valeur combinée' : 'deux sens'} : ${g.combined.label}${g.combined.inverted ? ' (inversée)' : ''}`)
+          : null,
         modified ? h('span', { class: 'badge warn' }, 'modifié') : null,
       ),
     ),
     g.readonly
-      ? h('p', { class: 'ms-note' }, `Lecture seule : ${g.readonly}.${g.nayaflow ? ` NayaFlow affiche : ${g.nayaflow}.` : ''}`)
+      ? h(
+          'p',
+          { class: 'ms-note' },
+          debug ? `Lecture seule : ${g.readonly}.${g.nayaflow ? ` NayaFlow affiche : ${g.nayaflow}.` : ''}` : `Non modifiable${g.nayaflow ? ` : ${PLAIN_GESTURE_NOTES[g.nayaflow] ?? g.nayaflow}` : ''}.`,
+        )
       : null,
-    g.combinable ? combinedControls({ g, cfg, slotKey, disabled, handlers }) : null,
-    g.problems.length ? h('p', { class: 'ms-note warn', role: 'alert' }, `Non inscriptible : ${g.problems.join(' ; ')}. Choisissez une valeur combinée, ou modifiez les deux moitiés.`) : null,
+    g.combinable ? combinedControls({ g, cfg, slotKey, disabled, handlers, debug }) : null,
+    g.problems.length
+      ? h(
+          'p',
+          { class: 'ms-note warn', role: 'alert' },
+          debug
+            ? `Non inscriptible : ${g.problems.join(' ; ')}. Choisissez une valeur combinée, ou modifiez les deux moitiés.`
+            : `Ne peut pas être écrit tel quel : ${g.problems.join(' ; ')}. Choisissez une action des deux sens, ou modifiez les deux sens.`,
+        )
+      : null,
     g.halves.length
       ? h(
           'div',
@@ -303,7 +340,7 @@ function gestureBlock({ g, cfg, edit, disabled, handlers }) {
           h(
             'table',
             { class: 'gesture-table' },
-            h('thead', {}, h('tr', {}, ['Emplacement', g.kind === 'axis' ? 'Moitié' : null, 'Action', ''].filter(Boolean).map((x) => h('th', { scope: 'col' }, x)))),
+            h('thead', {}, h('tr', {}, [debug ? 'Emplacement' : null, g.kind === 'axis' ? (debug ? 'Moitié' : 'Sens') : null, 'Action', ''].filter(Boolean).map((x) => h('th', { scope: 'col' }, x)))),
             h(
               'tbody',
               {},
@@ -311,15 +348,17 @@ function gestureBlock({ g, cfg, edit, disabled, handlers }) {
                 h(
                   'tr',
                   { class: x.modified ? 'modified' : null },
-                  h('td', { class: 'mono', title: x.hex }, `${hexIndex(x.slot)} ${x.name ?? ''}`),
+                  debug ? h('td', { class: 'mono', title: x.hex }, `${hexIndex(x.slot)} ${x.name ?? ''}`) : null,
                   g.kind === 'axis' ? h('td', {}, x.label) : null,
                   h(
                     'td',
                     {},
-                    x.action,
-                    x.modified ? h('div', { class: 'ms-note' }, `Lu sur le clavier : ${x.readAction}`) : null,
-                    x.readonly && !g.readonly ? h('div', { class: 'ms-note' }, `Lecture seule : ${x.readonly}.`) : null,
-                    x.combinedOnly ? h('div', { class: 'ms-note' }, 'Modifiable seulement par la valeur combinée (comme NayaFlow).') : null,
+                    debug ? x.action : x.plainAction,
+                    x.modified ? h('div', { class: 'ms-note' }, `Lu sur le clavier : ${debug ? x.readAction : x.readPlainAction}`) : null,
+                    x.readonly && !g.readonly ? h('div', { class: 'ms-note' }, debug ? `Lecture seule : ${x.readonly}.` : 'Non modifiable.') : null,
+                    x.combinedOnly
+                      ? h('div', { class: 'ms-note' }, debug ? 'Modifiable seulement par la valeur combinée (comme NayaFlow).' : 'Se change avec « Action des deux sens ».')
+                      : null,
                   ),
                   h(
                     'td',
@@ -359,7 +398,7 @@ function gestureBlock({ g, cfg, edit, disabled, handlers }) {
                             type: 'button',
                             class: 'ms-reset',
                             id: `ges-${cfg}-${x.slot}-reset`,
-                            title: `Remet l’action lue sur le clavier : ${x.readAction} (${x.readHex}).`,
+                            title: debug ? `Remet l’action lue sur le clavier : ${x.readAction} (${x.readHex}).` : `Remet l’action lue sur le clavier : ${x.readPlainAction}.`,
                             'aria-label': `Réinitialiser ${g.label}${x.label ? `, ${x.label}` : ''}`,
                             disabled,
                             onclick: () => handlers.onReset(cfg, x.slot),
@@ -383,26 +422,31 @@ function gestureBlock({ g, cfg, edit, disabled, handlers }) {
           error: editing.error,
           notice: editing.notice,
           formId: `ged-${cfg}-${editing.slot}-form`,
-          unsupportedText: `Action actuelle (${g.halves.find((x) => x.slot === editing.slot)?.action}) non représentable dans l’éditeur : choisissez un type pour la remplacer${g.combinable ? ', ou choisissez une valeur combinée' : ''}.`,
+          unsupportedText: debug
+            ? `Action actuelle (${g.halves.find((x) => x.slot === editing.slot)?.action}) non représentable dans l’éditeur : choisissez un type pour la remplacer${g.combinable ? ', ou choisissez une valeur combinée' : ''}.`
+            : `L’action actuelle ne se modifie pas ici : choisissez un type pour la remplacer${g.combinable ? ', ou une action des deux sens' : ''}.`,
           idPrefix: `ged-${cfg}-${editing.slot}`,
-          title: `${g.label}${g.halves.find((x) => x.slot === editing.slot)?.label ? `, ${g.halves.find((x) => x.slot === editing.slot).label}` : ''} (${hexIndex(editing.slot)})`,
+          title: `${g.label}${g.halves.find((x) => x.slot === editing.slot)?.label ? `, ${g.halves.find((x) => x.slot === editing.slot).label}` : ''}${debug ? ` (${hexIndex(editing.slot)})` : ''}`,
           ariaLabel: `Éditeur du geste ${g.label}`,
           submitLabel: 'Appliquer',
           footnote:
-            g.kind === 'axis'
-              ? `Une moitié prend une touche, une combinaison ou un bouton de souris${g.combinable ? ' ; un déplacement, un défilement ou une action LED s’écrit en valeur combinée sur les deux moitiés' : ''}.`
-              : null,
+            g.kind !== 'axis'
+              ? null
+              : debug
+                ? `Une moitié prend une touche, une combinaison ou un bouton de souris${g.combinable ? ' ; un déplacement, un défilement ou une action LED s’écrit en valeur combinée sur les deux moitiés' : ''}.`
+                : `Un sens prend une touche, une combinaison ou un bouton de souris${g.combinable ? ' ; pour un déplacement, un défilement ou les LED, choisissez une « Action des deux sens »' : ''}.`,
           onUpdate: handlers.onGestureEditorUpdate,
           onPatch: handlers.onGestureEditorPatch,
           onQuery: handlers.onGestureEditorQuery,
           onSubmit: handlers.onGestureApply,
           extra: h('button', { type: 'button', id: `ged-${cfg}-${editing.slot}-cancel`, onclick: handlers.onGestureClose }, 'Fermer'),
+          debug,
         })
       : null,
   );
 }
 
-function gesturesPanel({ reference, target, cfg, group, edit, disabled, handlers }) {
+function gesturesPanel({ reference, target, cfg, group, edit, disabled, handlers, debug }) {
   const { groups, hidden } = gestureModel({ reference, target, configIndex: cfg });
   const current = groups.find((g) => g.key === group) ?? groups[0];
   if (!current) return h('p', { class: 'hint' }, 'Aucun geste pour ce module.');
@@ -412,7 +456,9 @@ function gesturesPanel({ reference, target, cfg, group, edit, disabled, handlers
     h(
       'p',
       { class: 'hint' },
-      'Un geste s’écrit comme une touche. « Effacer » écrit « aucune action » (07 00). Les gestes verrouillés ou non confirmés dans NayaFlow restent en lecture seule ; un emplacement que vous ne modifiez pas n’est jamais réécrit.',
+      debug
+        ? 'Un geste s’écrit comme une touche. « Effacer » écrit « aucune action » (07 00). Les gestes verrouillés ou non confirmés dans NayaFlow restent en lecture seule ; un emplacement que vous ne modifiez pas n’est jamais réécrit.'
+        : '« Effacer » retire l’action du geste. Les gestes marqués « lecture seule » ne se modifient pas.',
     ),
     h(
       'div',
@@ -437,9 +483,9 @@ function gesturesPanel({ reference, target, cfg, group, edit, disabled, handlers
     h(
       'div',
       { id: 'module-gesture-panel', role: 'tabpanel', 'aria-labelledby': `module-gesture-tab-${current.key}`, class: 'nf-group-body' },
-      current.gestures.map((g) => gestureBlock({ g, cfg, edit, disabled, handlers })),
+      current.gestures.map((g) => gestureBlock({ g, cfg, edit, disabled, handlers, debug })),
     ),
-    hidden.length
+    hidden.length && debug
       ? h('p', { class: 'hint' }, `${hidden.length} emplacement(s) masqué(s) comme dans NayaFlow (doubles appuis, relâchements, emplacements vides ou sans nom) : visibles dans les données brutes.`)
       : null,
   );
@@ -460,6 +506,7 @@ export function moduleScreenView({
   gestureGroup,
   gestureEdit,
   handlers,
+  debug = true,
 }) {
   const entries = moduleConfigEntries(reference);
   const entry = entries.find((e) => e.index === configIndex) ?? null;
@@ -500,11 +547,19 @@ export function moduleScreenView({
         { id: panelId, role: 'tabpanel', 'aria-labelledby': `module-tab-${tab}` },
         error ? h('p', { class: 'error', role: 'alert' }, error) : null,
         !editable
-          ? h('p', { class: 'notice' }, busy ? 'Opération en cours…' : 'Édition indisponible : l’écriture n’est pas autorisée sur ce clavier (voir « Appareil »). Tout reste consultable.')
+          ? h(
+              'p',
+              { class: 'notice' },
+              busy
+                ? 'Opération en cours…'
+                : debug
+                  ? 'Édition indisponible : l’écriture n’est pas autorisée sur ce clavier (voir « Appareil »). Tout reste consultable.'
+                  : 'Édition indisponible : ce clavier est en lecture seule (voir le badge en haut).',
+            )
           : null,
         tab === 'gestures'
-          ? gesturesPanel({ reference, target, cfg: configIndex, group: gestureGroup, edit: gestureEdit, disabled, handlers })
-          : settingsPanel({ rows: settingRows({ reference, target, configIndex, chosenTicks }), cfg: configIndex, info, disabled, handlers }),
+          ? gesturesPanel({ reference, target, cfg: configIndex, group: gestureGroup, edit: gestureEdit, disabled, handlers, debug })
+          : settingsPanel({ rows: settingRows({ reference, target, configIndex, chosenTicks }), cfg: configIndex, info, disabled, handlers, debug }),
       ),
     ];
   }
@@ -514,12 +569,14 @@ export function moduleScreenView({
     h(
       'p',
       { class: 'hint' },
-      'Le type de chaque configuration (Touch, Track, Tune) vient de son entrée dans la liste des configs lue sur le clavier. Les réglages et gestes modifiés passent par « Modifications à écrire » (aperçu, puis écriture et relecture vérifiée), comme les touches.',
+      debug
+        ? 'Le type de chaque configuration (Touch, Track, Tune) vient de son entrée dans la liste des configs lue sur le clavier. Les réglages et gestes modifiés passent par « Modifications à écrire » (aperçu, puis écriture et relecture vérifiée), comme les touches.'
+        : 'Les réglages et gestes modifiés s’écrivent sur le clavier depuis « Modifications », comme les touches.',
     ),
     h(
       'div',
       { class: 'module-layout' },
-      configList({ entries, configIndex, changed, onSelectConfig: handlers.onSelectConfig }),
+      configList({ entries, configIndex, changed, onSelectConfig: handlers.onSelectConfig, debug }),
       h('section', { class: 'module-editor', 'aria-label': 'Éditeur de module' }, editor),
     ),
     rawView
