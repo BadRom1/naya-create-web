@@ -2490,7 +2490,8 @@ button.tile.wide:hover:not([aria-disabled='true']) .action-icon,
 .key.cat-none .k-icon {
   color: var(--muted);
 }
-.key .k-hold .ai-layer {
+.key .k-hold .ai-layer,
+.key .k-hold .ai-side {
   vertical-align: middle;
 }
 .key .k-hold .action-icon {

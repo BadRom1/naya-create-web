@@ -45,6 +45,7 @@ Les adresses BLE et les identifiants d'appareils (numéros de série USB, noms) 
 | **Écriture (flash) des données de couche, de config de module et de carte LED** | **Confirmé (C+J+B)** : 23 écritures capturées (15 flashs : 5 le 25/11, 10 le 26/11). Une commande par élément modifié, **différentielle** (seulement les enregistrements changés), un seul paquet `ID=00 STATUS=00`, accusé de même CMD avec `STATUS=00`, DATA = `[index]`. Format des enregistrements **identique** à la lecture. Puis relecture complète et SET ACTIVITY TIMEOUTS |
 | Écriture en plusieurs paquets (> 242 octets) | **Confirmé (C+J)** le 30/11 : trois cartes LED entières, chacune en **une** commande 0x100E de 3 paquets (ID 02, 01, 00). STATUS hôte `00` dans chaque paquet ; accusés intermédiaires `STATUS=01`, DATA `[carte]` ; accusé final `STATUS=00`. Le flux est coupé au milieu d'un enregistrement (§10.7) |
 | Écriture de la liste des couches (WRITE LAYER LIST) | **Confirmé (C+J+G)** le 30/11 : une seule entrée, celle de la couche modifiée, accusé DATA `00` (§9.1, §10.7) |
+| Hold-tap avec un maintien key_press (mod-tap : maintien = une touche modificatrice) | **Confirmé (C+G)** le 30/11, écrit par naya-create-web (NayaCore FUN_140372350 : le côté maintien accepte toute liaison) : l'appui court donne la touche, l'appui long le modificateur, modificateurs gauches et droits, relu identique (§9.3). Écrit seulement sous la forme du §9.3 |
 | Double tap : enveloppe TYPE 0x10 sur la touche k et sur son enregistrement du second jeu 0x52 + k | **Confirmé (C+G)** le 30/11, écrit par naya-create-web sur la couche 0 : tap après le délai, double tap sur deux appuis rapides, relu identique (§9.2, §9.3). Le côté tap_hold du second jeu reste **(G)** seulement |
 | Effet LED d'une couche (3e octet de l'entrée de liste) | **Confirmé (C+G+U)** : 0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl ; relu identique ; effet vu au clavier (§9.1) |
 | Écriture de la liste des configs, CLEAR ALL DATA, réponses d'erreur à une écriture | **Non capturé.** Connu par (G) seulement |
@@ -400,7 +401,7 @@ Ce sont les « behaviours » ZMK de NayaCore (G : initialiseur de la table et fo
 | 0x00 | bluetooth | 8 | p1 = sous-commande, p2 = argument : `3,n` = BT_DEVICE_n (n = 1 à 4), `0,0` = BT_CLEAR | `bluetooth` | C+B (valeurs en capture, noms par la base), G (behaviour) |
 | 0x01 | key_press | 4 | usage HID LE16, page HID (0x07 clavier, 0x0C consumer), masque de modificateurs | `key`, `modifier` (usages 0xE0 à 0xE7), `shortcut_alias`, `combo` | C, G |
 | 0x02 | macro | | Jamais émis : NayaCore le remplace par 0x07 | `macro` | G |
-| 0x03 | hold_tap (« mod_tap ») | 21 | Voir ci-dessous | `layer_polite_hold` en hold avec une touche en tap | C, G |
+| 0x03 | hold_tap (« mod_tap ») | 21 | Voir ci-dessous | `layer_polite_hold` en hold avec une touche en tap ; toute liaison en hold (G), par exemple `modifier` | C, G ; hold key_press : C (30/11/2026, écrit par naya-create-web), G |
 | 0x04 | grave_escape | | Jamais émis | | G |
 | 0x05 | mo | 4 | p1 = index de couche | `layer_polite_hold` en press (MO_LAYER_<uuid>) | C, G |
 | 0x06 | naya_integrations | 4 | p1 : `0x191` = MODULE_FORCE_CHARGING | `naya` | C+B (valeur en capture, nom par la base), G (behaviour) |
@@ -442,6 +443,8 @@ Ce sont les « behaviours » ZMK de NayaCore (G : initialiseur de la table et fo
 | 13-20 | p1 et p2 de l'action tap |
 
 Exemple (C), touche 7 de la couche 0 : `05 01 00 c8 00 | 02 00 00 00 00 00 00 00 | 28 00 07 00 00 00 00 00`. Cela se lit : hold = MO couche 2 (« System »), tap = RETURN, 200 ms.
+
+**Hold-tap avec un maintien key_press (« mod-tap »)** (C, G). NayaCore sérialise le côté hold d'un hold-tap comme n'importe quelle liaison (FUN_140372350) : une liaison `modifier` (une touche modificatrice seule) donne un TYPE de hold 0x01 et, en p1, les 4 octets key_press de la touche modificatrice elle-même, `[usage E0..E7] 00 07 00` (LCTRL E0, LSHIFT E1, LALT E2, LGUI E3, RCTRL E4, RSHIFT E5, RALT E6, RGUI E7 ; page 0x07, masque 0x00), p2 = 0. C'est la représentation d'une touche modificatrice simple (par exemple `01 04 e1 00 07 00` pour LSHIFT, tableau ci-dessus). Exemple, tap A avec hold LSHIFT, hold-preferred, 200 ms : `01 01 00 c8 00 | e1 00 07 00 00 00 00 00 | 04 00 07 00 00 00 00 00`. Jamais vu dans une capture de NayaFlow. **Vérifié sur le clavier le 30/11/2026** (C, écrit par naya-create-web, firmware 0.3.41.0) : l'appui court donne la touche, l'appui long le modificateur, avec les modificateurs gauches et droits ; relu identique. naya-create-web l'écrit sous cette seule forme (usage du hold E0..E7, page 07, masque 00, p2 = 0 ; flavour 0, 200 ms, tap = une touche sans modificateur).
 
 **LED (TYPE 0x09)** : p1 = opération, p2 = argument. Table complète des actions LED de NayaCore (G : table lue dans le binaire). Les lignes marquées ✔ ont aussi été relevées en capture contre la base (C+B), sur des touches ou dans des valeurs combinées de modules.
 
@@ -485,7 +488,7 @@ Exemple (C), touche 7 de la couche 0 : `05 01 00 c8 00 | 02 00 00 00 00 00 00 00
   - enregistrement k quand la touche n'a qu'un double tap : `k 10 03 c8 00 07` (none interne) ;
   - hold_tap interne : LEN 0x18 (2 + 1 + 21).
 - naya-create-web n'écrit que ces formes :
-  - enregistrement k : enveloppe d'une action permise sur une touche simple, de none, de trans (pas sur la couche 0) ou du hold_tap permis ;
+  - enregistrement k : enveloppe d'une action permise sur une touche simple, de none, de trans (pas sur la couche 0) ou d'un hold_tap permis (hold MO, ou hold d'une touche modificatrice) ;
   - enregistrement 0x52 + k : enveloppe d'une action permise sur une touche simple, ou de none, ou `07 00` pour vider. Pas de hold_tap ici : le côté tap_hold n'est pas pris en charge. Pas de trans non plus.
   - Les deux enregistrements sont enveloppés, ou aucun.
   - Le délai doit valoir 1 à 5000 ms (200 par défaut). Un délai existant est conservé, pour chaque enregistrement séparément.

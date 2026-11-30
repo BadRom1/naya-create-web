@@ -37,7 +37,8 @@ function ledOff(profile, map, index) {
 function keyText(profile, layer, index) {
   const rec = profile?.layer(layer)?.records.find((r) => r.index === index);
   if (!rec) return t('changes.missing');
-  const p = plainActionLabel(decodeAction(actionOf(rec)));
+  const d = decodeAction(actionOf(rec));
+  const p = plainActionLabel(d);
   return p.hold ? t('changes.withHold', { main: p.main, hold: p.hold }) : p.main || p.full;
 }
 

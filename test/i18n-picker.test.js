@@ -119,6 +119,7 @@ test('English: action editor (key, gesture) without French', () => {
   const eds = [
     { kind: 'combo', page: 7, usage: 4, mods: ['LCTRL'], layer: 1, supported: true },
     { kind: 'holdtap', page: 7, usage: 4, mods: [], layer: 1, supported: false },
+    { kind: 'modtap', page: 7, usage: 4, mods: [], layer: 1, holdMod: 'RSHIFT', supported: true },
     { kind: 'mo', page: 7, usage: 4, mods: [], layer: 1, supported: true },
     { kind: 'mouse', page: 7, usage: 4, mods: [], layer: 1, button: 2, supported: true },
     { kind: null, page: 7, usage: 4, mods: [], layer: 1, supported: false },

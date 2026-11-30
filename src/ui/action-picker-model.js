@@ -18,15 +18,17 @@
  * - right modifiers (RCTRL, RSHIFT, RALT, RGUI) are offered as chips (standard
  *   HID bits, on a key only); the right Ctrl, right Shift, AltGr and right Win
  *   keys also stay standalone tiles;
- * - the hold only accepts a momentary layer (MO), and only on a key tap without
- *   modifier (only verified hold-tap form);
+ * - the hold accepts a momentary layer (MO) or one modifier key
+ *   (mod-tap) (the « Basic »
+ *   modifier tiles, 0xE0..0xE7); only on a key tap without modifier;
  * - reassigning the read value reuses the read record as is (empty plan).
  *
  * Picker state: `{ supported, tap, mods, hold }` with
  * `tap` = `{ type: 'usage', page, usage }` | `{ type: 'layer', layer, action }` |
  * `{ type: 'trans' }` | `{ type: 'none' }` | null (non-representable action),
  * `action` = `'mo'` | `'sticky'` | `'to'` | `'toggle'` (`LAYER_KINDS`),
- * `mods` = modifiers (`KEY_MODIFIERS`), `hold` = hold layer (MO) or null.
+ * `mods` = modifiers (`KEY_MODIFIERS`), `hold` = hold layer (MO, a number), hold
+ * modifier (mod-tap, a `KEY_MODIFIERS` name such as `'LSHIFT'`) or null.
  *
  * Public API:
  * - `PICKER_TABS`: tabs `[{ key, label }]`.
@@ -38,7 +40,8 @@
  * - `pickerFromAction(action, ctx) → picker`; `pickerToEditorState(picker)`;
  *   `pickerAction(picker, ctx) → Uint8Array` (via `buildAction`).
  * - `tileStatus(picker, tile, slot, ctx) → { ok, reason }`; `applyTile(picker, tile, slot, ctx) → picker`.
- * - `holdAvailable(picker)`: the « Hold » slot is offered.
+ * - `holdAvailable(picker)`: the « Hold » slot is offered; `isModTapPicker(picker)`:
+ *   the hold is a modifier (mod-tap).
  * - `modifierStatus(picker, mod) → { ok, pressed, reason }`; `toggleModifier(picker, mod) → picker`.
  * - `clearSlot(picker, slot) → picker`; `specialStatus(kind, ctx)`; `setSpecial(picker, kind, ctx) → picker`.
  * - `slotView(picker, slot, { debug }) → { label, title, empty }`: displayed content of a slot.
@@ -83,7 +86,7 @@ import {
 } from '../protocol/records.js';
 import { bytesEqual } from '../protocol/bytes.js';
 import { secondSlotIndex, setKeyPair } from '../model/profile.js';
-import { KEY_MODIFIERS, LAYER_KINDS, buildAction, editorStateFromAction, isLayerKind, sameEditorState, usageOptions } from './editor-model.js';
+import { KEY_MODIFIERS, LAYER_KINDS, buildAction, editorStateFromAction, isLayerKind, modifierOfUsage, sameEditorState, usageOptions } from './editor-model.js';
 import { plainUsageName } from './format.js';
 import { KEY_LAYOUT } from './layout.js';
 import { getLocale, hasKey, localizedError, t } from '../i18n/index.js';
@@ -383,6 +386,8 @@ export function pickerFromAction(action, ctx) {
       return { supported: true, tap: { type: 'layer', layer: ed.layer, action: ed.kind }, mods: [], hold: null };
     case 'holdtap':
       return { supported: true, tap: { type: 'usage', page: ed.page, usage: ed.usage }, mods: [], hold: ed.layer };
+    case 'modtap':
+      return { supported: true, tap: { type: 'usage', page: ed.page, usage: ed.usage }, mods: [], hold: ed.holdMod };
     case 'trans':
       return { supported: true, tap: { type: 'trans' }, mods: [], hold: null };
     case 'none':
@@ -398,6 +403,7 @@ export function pickerToEditorState(p) {
   if (!tap) return null;
   switch (tap.type) {
     case 'usage':
+      if (isModTapPicker(p)) return { kind: 'modtap', page: tap.page, usage: tap.usage, mods: [], holdMod: p.hold };
       if (p.hold !== null && p.hold !== undefined) return { kind: 'holdtap', page: tap.page, usage: tap.usage, mods: [], layer: p.hold };
       if (p.mods.length) return { kind: 'combo', page: tap.page, usage: tap.usage, mods: KEY_MODIFIERS.filter((m) => p.mods.includes(m)) };
       return { kind: 'key', page: tap.page, usage: tap.usage, mods: [] };
@@ -424,6 +430,12 @@ export const holdAvailable = (p) => p?.tap?.type === 'usage';
 
 const hasHold = (p) => p?.hold !== null && p?.hold !== undefined;
 
+/** The hold is a modifier (mod-tap), not a layer. */
+export const isModTapPicker = (p) => typeof p?.hold === 'string';
+
+/** Hold modifier of a library tile: a modifier key tile (keyboard page, 0xE0..0xE7), else null. */
+const holdModifierOf = (tile) => (tile?.type === 'usage' ? modifierOfUsage(tile.page, tile.usage) : null);
+
 const ok = { ok: true, reason: null };
 // Translated reason (displayed text) and code, to throw a translatable error.
 const no = (code, params = {}) => ({ ok: false, reason: t(code, params), code, params });
@@ -434,9 +446,9 @@ export function tileStatus(p, tile, slot, ctx = {}) {
   if (tile.type === 'layer' && ctx.layerIndices && !ctx.layerIndices.includes(tile.layer)) return no('picker.reasons.layerMissing', { layer: tile.layer });
   if (slot === 'hold') {
     if (!holdAvailable(p)) return no('picker.reasons.chooseTapFirst');
-    if (tile.type !== 'layer') return no('picker.reasons.holdLayerOnly');
-    // The hold-tap encoder only writes MO as the hold (only verified form).
-    if ((tile.action ?? 'mo') !== 'mo') return no('picker.reasons.holdMoOnly');
+    // Hold: MO (verified) or a single modifier key (mod-tap, verified).
+    if (tile.type !== 'layer' && !holdModifierOf(tile)) return no('picker.reasons.holdLayerOnly');
+    if (tile.type === 'layer' && (tile.action ?? 'mo') !== 'mo') return no('picker.reasons.holdMoOnly');
     if (p.mods.length) return no('picker.reasons.holdNoModifiers');
     return ok;
   }
@@ -452,7 +464,7 @@ export function applyTile(p, tile, slot, ctx = {}) {
   const s = tileStatus(p, tile, slot, ctx);
   if (!s.ok) throw fail(s);
   const base = p?.supported ? p : { ...EMPTY };
-  if (slot === 'hold') return { ...base, supported: true, hold: tile.layer };
+  if (slot === 'hold') return { ...base, supported: true, hold: tile.type === 'layer' ? tile.layer : holdModifierOf(tile) };
   switch (tile.type) {
     case 'usage': {
       // Keep the modifiers (keyboard page) and the hold: only the key changes.
@@ -512,6 +524,10 @@ export function setSpecial(_p, kind, ctx = {}) {
 export function slotView(p, slot, { debug = false } = {}) {
   if (slot === 'hold') {
     if (!hasHold(p)) return { label: '', title: t('picker.slot.holdEmpty'), empty: true };
+    if (isModTapPicker(p)) {
+      const label = plainUsageName(p.hold);
+      return { label: debug ? p.hold : label, title: t('picker.slot.modTitle', { mod: label }), empty: false };
+    }
     return { label: t('picker.layerTile.label', { layer: p.hold }), title: t('picker.slot.layerTitle', { layer: p.hold }), empty: false };
   }
   const tap = p?.tap;

@@ -20,7 +20,7 @@
 
 import { PAGE } from '../protocol/hid.js';
 import { h, replace } from './dom.js';
-import { EDITOR_MODIFIERS, MOUSE_BUTTONS, filterUsages, isLayerKind, parseUsageValue, usageOptions, usageValue } from './editor-model.js';
+import { EDITOR_MODIFIERS, KEY_MODIFIERS, MOUSE_BUTTONS, filterUsages, isLayerKind, parseUsageValue, usageOptions, usageValue } from './editor-model.js';
 import { plainUsageName } from './format.js';
 import { t } from '../i18n/index.js';
 import { withIcon } from './button-icons.js';
@@ -29,7 +29,7 @@ import { withIcon } from './button-icons.js';
 const USAGE_OPTIONS = usageOptions();
 
 /** Normal-mode labels (debug mode keeps those of `editor-model.js`). */
-const PLAIN_KINDS = new Set(['combo', 'mo', 'sticky', 'to', 'toggle', 'holdtap']);
+const PLAIN_KINDS = new Set(['combo', 'mo', 'sticky', 'to', 'toggle', 'holdtap', 'modtap']);
 const kindLabel = (k, debug) => (!debug && PLAIN_KINDS.has(k.kind) ? t(`editor.plainKinds.${k.kind}`) : k.label);
 const groupLabel = (o, debug) => (!debug && o.groupKey === 'consumer' ? t('editor.usageGroups.consumerPlain') : o.group);
 
@@ -77,7 +77,8 @@ export function actionEditorView({
 }) {
   if (!ed) return null;
   const id = (s) => `${idPrefix}-${s}`;
-  const needsKey = ['key', 'combo', 'holdtap'].includes(ed.kind);
+  const needsKey = ['key', 'combo', 'holdtap', 'modtap'].includes(ed.kind);
+  const dual = ed.kind === 'holdtap' || ed.kind === 'modtap';
   const needsLayer = isLayerKind(ed.kind) || ed.kind === 'holdtap';
   const currentValue = usageValue(ed.page, ed.usage);
   let currentQuery = query;
@@ -127,11 +128,24 @@ export function actionEditorView({
           ),
         )
       : null,
+    // Mod-tap: the modifier key held.
+    ed.kind === 'modtap'
+      ? h(
+          'label',
+          {},
+          debug ? t('editor.form.holdModDebug') : t('editor.form.holdMod'),
+          h(
+            'select',
+            { id: id('hold-mod'), onchange: (e) => onPatch({ holdMod: e.target.value }) },
+            KEY_MODIFIERS.map((m) => h('option', { value: m, selected: m === ed.holdMod }, debug ? m : plainUsageName(m))),
+          ),
+        )
+      : null,
     needsKey
       ? h(
           'fieldset',
           {},
-          h('legend', {}, ed.kind === 'holdtap' ? (debug ? t('editor.form.tapKeyDebug') : t('editor.form.tapKey')) : t('editor.form.usage')),
+          h('legend', {}, dual ? (debug ? t('editor.form.tapKeyDebug') : t('editor.form.tapKey')) : t('editor.form.usage')),
           h(
             'label',
             {},
@@ -203,6 +217,7 @@ export function actionEditorView({
             : t('editor.form.holdtapHint'),
         )
       : null,
+    ed.kind === 'modtap' ? h('p', { class: 'hint' }, debug ? t('editor.form.modtapHintDebug') : t('editor.form.modtapHint')) : null,
     error ? h('p', { class: 'error', role: 'alert' }, error) : null,
     notice ? h('p', { class: 'status', role: 'status' }, notice) : null,
     h(

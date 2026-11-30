@@ -82,6 +82,7 @@ test('catalog: covers everything the old picker offered', () => {
   reached.add(pickerToEditorState(applyTile(p0, tile('l-2'), 'tap', ctx(1))).kind); // mo
   for (const a of ['sticky', 'to', 'toggle']) reached.add(pickerToEditorState(applyTile(p0, tile(`l-${a}-2`), 'tap', ctx(1))).kind);
   reached.add(pickerToEditorState(applyTile(applyTile(p0, key(0x06), 'tap', ctx(1)), tile('l-2'), 'hold', ctx(1))).kind); // holdtap
+  reached.add(pickerToEditorState(applyTile(applyTile(p0, key(0x06), 'tap', ctx(1)), key(0xe1), 'hold', ctx(1))).kind); // modtap
   reached.add(pickerToEditorState(setSpecial(p0, 'trans', ctx(1))).kind);
   reached.add(pickerToEditorState(setSpecial(p0, 'none', ctx(1))).kind);
   assert.deepEqual(reached, new Set(EDITOR_KINDS.map((k) => k.kind)));
@@ -146,11 +147,11 @@ test('transformations: momentary layer, hold = layer, ✕', () => {
   assert.equal(hexOf(p), toHex(encodeMo(2)));
   assert.equal(holdAvailable(p), false);
   assert.equal(modifierStatus(p, 'LCTRL').ok, false);
-  // Hold: a layer only, once the tap slot holds a key.
+  // Hold: a layer (or a modifier key, mod-tap), once the tap slot holds a key.
   p = start(encodeKey({ usage: 0x28 }));
   assert.equal(holdAvailable(p), true);
   assert.equal(tileStatus(p, key(0x04), 'hold', ctx(0)).ok, false);
-  assert.match(tileStatus(p, key(0x04), 'hold', ctx(0)).reason, /qu’une couche/);
+  assert.match(tileStatus(p, key(0x04), 'hold', ctx(0)).reason, /une couche \(MO\) ou un modificateur/);
   assert.equal(tileStatus(p, tile('s-copy'), 'hold', ctx(0)).ok, false);
   p = applyTile(p, tile('l-2'), 'hold', ctx(0));
   assert.equal(hexOf(p), toHex(encodeHoldTap({ layer: 2, tap: { usage: 0x28 } })));

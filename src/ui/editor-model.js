@@ -16,12 +16,15 @@
  *   same rules as `mo`;
  * - `holdtap`: hold = MO(layer), tap = key without modifier;
  *   fixed flavour 0 and 200 ms (only captured form);
+ * - `modtap` (keys only): hold = one modifier key (`holdMod`,
+ *   a `KEY_MODIFIERS` name), tap = key without modifier; same flavour and term
+ *   (`encodeModTap`, verified on the keyboard);
  * - `trans`: transparent (never on layer 0);
  * - `none`: no action;
  * - `mouse` (module gestures only): mouse button M1 to M4.
  */
 
-import { CONSUMER_USAGES, KEYBOARD_USAGES, MODIFIER_BITS, PAGE } from '../protocol/hid.js';
+import { CONSUMER_USAGES, KEYBOARD_USAGES, MODIFIER_BITS, PAGE, usageName } from '../protocol/hid.js';
 import {
   BEHAVIOUR,
   HOLD_TAP_FLAVOUR,
@@ -30,7 +33,9 @@ import {
   decodeAction,
   encodeHoldTap,
   encodeKey,
+  encodeModTap,
   encodeMo,
+  isModTapAction,
   encodeMouse,
   encodeNone,
   encodeStickyLayer,
@@ -66,6 +71,7 @@ export const EDITOR_KINDS = Object.freeze([
   kindEntry('to'),
   kindEntry('toggle'),
   kindEntry('holdtap'),
+  kindEntry('modtap'),
   kindEntry('trans'),
   kindEntry('none'),
 ]);
@@ -94,6 +100,19 @@ export const KEY_MODIFIERS = Object.freeze([...EDITOR_MODIFIERS, ...RIGHT_MODIFI
 export const modifiersFor = ({ gesture = false } = {}) => (gesture ? EDITOR_MODIFIERS : KEY_MODIFIERS);
 
 export { HOLD_TAP_FLAVOUR, HOLD_TAP_TERM_MS };
+
+/** Modifier name (`KEY_MODIFIERS`) of a modifier key usage (0xE0..0xE7), or null. */
+export function modifierOfUsage(page, usage) {
+  if (page !== PAGE.KEYBOARD) return null;
+  const name = usageName(PAGE.KEYBOARD, usage);
+  return KEY_MODIFIERS.includes(name) ? name : null;
+}
+
+/** Modifier key usage (0xE0..0xE7) of a modifier name, or null. */
+export function usageOfModifier(name) {
+  const entry = Object.entries(KEYBOARD_USAGES).find(([, n]) => n === name && KEY_MODIFIERS.includes(n));
+  return entry ? Number(entry[0]) : null;
+}
 
 /** No transparent on layer 0. */
 export function kindsForLayer(layer) {
@@ -161,7 +180,7 @@ function modsToList(mask) {
 
 /**
  * Initial form state for an existing action.
- * `{ kind, page, usage, mods: string[], layer, button, supported }`; `supported`
+ * `{ kind, page, usage, mods: string[], layer, button, holdMod, supported }`; `supported`
  * is false if the current action cannot be represented in the v1 editor. For a
  * gesture (`gesture`), a non-representable action gives `kind: null` (no
  * selection): the form cannot be applied as is.
@@ -174,7 +193,7 @@ export function editorStateFromAction(action, { layer = 0, layerIndices = [], ge
 function stateFromAction(action, { layer, layerIndices, gesture }) {
   const d = decodeAction(action);
   const otherLayer = layerIndices.find((l) => l !== layer) ?? layerIndices[0] ?? 0;
-  const base = { kind: 'key', page: PAGE.KEYBOARD, usage: 0x04, mods: [], layer: otherLayer, button: 1, supported: true };
+  const base = { kind: 'key', page: PAGE.KEYBOARD, usage: 0x04, mods: [], layer: otherLayer, button: 1, holdMod: 'LCTRL', supported: true };
   if (!d.known) return { ...base, supported: false };
   switch (d.type) {
     case BEHAVIOUR.KEY_PRESS: {
@@ -200,6 +219,18 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
       return gesture ? { ...base, supported: false } : { ...base, kind: LAYER_KIND_BY_TYPE.get(d.type), layer: d.params.layer };
     case BEHAVIOUR.HOLD_TAP: {
       const p = d.params;
+      if (isModTapAction(d)) {
+        // Mod-tap (keys only): same flavour, term and tap rules as `holdtap`.
+        return {
+          ...base,
+          kind: 'modtap',
+          holdMod: modifierOfUsage(PAGE.KEYBOARD, p.hold.params.usage),
+          page: p.tap.params.page,
+          usage: p.tap.params.usage,
+          mods: [],
+          supported: !gesture && p.flavour === HOLD_TAP_FLAVOUR && p.termMs === HOLD_TAP_TERM_MS && p.tap.params.mods === 0,
+        };
+      }
       if (p.holdType !== BEHAVIOUR.MO || p.tapType !== BEHAVIOUR.KEY_PRESS) return { ...base, kind: 'holdtap', supported: false };
       return {
         ...base,
@@ -243,6 +274,8 @@ export function sameEditorState(a, b) {
       return a.layer === b.layer;
     case 'holdtap':
       return a.layer === b.layer && a.page === b.page && a.usage === b.usage;
+    case 'modtap':
+      return a.holdMod === b.holdMod && a.page === b.page && a.usage === b.usage;
     default:
       return true;
   }
@@ -286,6 +319,11 @@ export function buildAction(state, { layer = 0, layerIndices = [], gesture = fal
         termMs: HOLD_TAP_TERM_MS,
         flavour: HOLD_TAP_FLAVOUR,
       });
+    case 'modtap': {
+      const modifier = KEY_MODIFIERS.includes(state.holdMod) ? usageOfModifier(state.holdMod) : null;
+      if (modifier === null) throw localizedError(RangeError, 'editor.errors.holdModNotOffered', { name: String(state.holdMod) });
+      return encodeModTap({ modifier, tap: { usage: state.usage, page: state.page, mods: 0 }, termMs: HOLD_TAP_TERM_MS, flavour: HOLD_TAP_FLAVOUR });
+    }
     case 'trans':
       if (layer === 0) throw localizedError(RangeError, 'editor.errors.transOnBaseLayer');
       return encodeTrans();

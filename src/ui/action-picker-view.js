@@ -33,6 +33,9 @@
  * shortcut and the panel buttons show the icon left of the label. In debug
  * mode, no icon replaces a text.
  *
+ * Mod-tap (hold = a modifier): the « Hold » slot hint says so and, in debug
+ * mode, a note gives the encoding.
+ *
  * Accessibility: tiles use roving tabindex (a single one in the Tab order,
  * arrows to move, Home/End); incompatible tiles are `aria-disabled`
  * (focusable, reason in the name and tooltip).
@@ -40,6 +43,7 @@
 
 import { h } from './dom.js';
 import { usageName } from '../protocol/hid.js';
+import { toHex } from '../protocol/bytes.js';
 import { EDITOR_MODIFIERS, KEY_MODIFIERS } from './editor-model.js';
 import { SPECIAL_ICONS, actionIcon, actionIconContent, comboParts, comboView, pickerSlotIcon, tileIcon } from './action-icons.js';
 import {
@@ -49,7 +53,9 @@ import {
   doubleModifierStatus,
   doubleTapAvailable,
   holdAvailable,
+  isModTapPicker,
   modifierStatus,
+  pickerAction,
   searchTiles,
   slotView,
   specialStatus,
@@ -148,7 +154,7 @@ export function slotCardView({ slotKey, id, name, active, tile, ariaDesc, titleD
   );
 }
 
-function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSelectSlot, onClearSlot, children = null }) {
+function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSelectSlot, onClearSlot, children = null, badge = null }) {
   const view = slotView(picker, slot, { debug });
   const active = slot === activeSlot;
   const unsupported = slot === 'tap' && !picker.supported;
@@ -167,6 +173,7 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
     ariaDesc: !unsupported && view.empty ? t('picker.view.slotEmpty') : described,
     titleDesc: described,
     onSelect: () => onSelectSlot(slot),
+    badge,
     clear:
       view.empty || unsupported
         ? null
@@ -273,6 +280,26 @@ export function modifierPillsView({ idPrefix, statusOf, ariaLabel, locked, onTog
   );
 }
 
+/** « Hold » slot: a layer (MO) or a modifier (mod-tap: hint, debug encoding note). */
+function holdBlock(common) {
+  const { picker, debug } = common;
+  const modTap = isModTapPicker(picker);
+  const hint = picker.hold === null || picker.hold === undefined ? t('picker.view.holdHintEmpty') : modTap ? t('picker.view.holdHintMod') : t('picker.view.holdHint');
+  let note = null;
+  if (modTap && debug) {
+    try {
+      note = h('p', { class: 'slot-hint debug-only mono' }, t('picker.view.modTapNote', { hex: toHex(pickerAction(picker, {})) }));
+    } catch {
+      note = null;
+    }
+  }
+  return slotBlock({
+    ...common,
+    slot: 'hold',
+    children: [h('p', { class: 'slot-hint' }, hint), note],
+  });
+}
+
 export function keyPickerView({
   picker,
   activeSlot,
@@ -304,13 +331,7 @@ export function keyPickerView({
         slot: 'tap',
         children: modifierPillsView({ idPrefix: 'kp', statusOf: (m) => modifierStatus(picker, m), ariaLabel: t('picker.view.modifiersAria'), locked, onToggleModifier, modifiers: KEY_MODIFIERS }),
       }),
-      holdAvailable(picker)
-        ? slotBlock({
-            ...common,
-            slot: 'hold',
-            children: h('p', { class: 'slot-hint' }, picker.hold === null ? t('picker.view.holdHintEmpty') : t('picker.view.holdHint')),
-          })
-        : null,
+      holdAvailable(picker) ? holdBlock(common) : null,
       doubleTap ? doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot, onToggleDoubleModifier }) : null,
     ),
     error ? h('p', { class: 'error', role: 'alert' }, error) : null,
@@ -354,7 +375,10 @@ export function keyPickerView({
 function sameTap(picker, activeSlot, t) {
   // « Double tap » slot: `picker` is then the double-tap picker (tap only).
   if (activeSlot === 'double') return sameTap(picker, 'tap', t);
-  if (activeSlot === 'hold') return t.type === 'layer' && (t.action ?? 'mo') === 'mo' && picker.hold === t.layer;
+  if (activeSlot === 'hold') {
+    if (t.type === 'usage') return isModTapPicker(picker) && usageName(t.page, t.usage) === picker.hold;
+    return t.type === 'layer' && (t.action ?? 'mo') === 'mo' && picker.hold === t.layer;
+  }
   const tap = picker?.tap;
   if (!tap) return false;
   if (t.type === 'usage') return tap.type === 'usage' && tap.page === t.page && tap.usage === t.usage && (picker.hold === null || picker.hold === undefined);

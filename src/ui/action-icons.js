@@ -22,7 +22,8 @@
  *
  * Icon info: `{ id, layer, shortcut }`; `layer` = layer number (or null),
  * `shortcut` = recognised `SHORTCUTS` entry (or null), whose name goes into
- * the tooltip and the accessible name (e.g. "Copy (Ctrl+C)").
+ * the tooltip and the accessible name (e.g. "Copy (Ctrl+C)"); plus `side`
+ * (right-hand tag) only for a right-hand modifier hold.
  *
  * Public API:
  * - `ACTION_ICON_SHAPES`: id → shapes `[tag, attributes]`; `ACTION_ICON_IDS`.
@@ -40,7 +41,8 @@
  *   one-shot / switch to layer, toggle layer), or the tap of a hold-tap.
  * - `LAYER_ACTION_ICONS` (layer action kind → id), `RIGHT_MODIFIER_ICONS`
  *   (right modifier → the left one's id, drawn with a side tag).
- * - `holdIconInfo(decoded, { debug }) → info | null`: hold (layer) of a hold-tap.
+ * - `holdIconInfo(decoded, { debug }) → info | null`: hold of a hold-tap (layer, or
+ *   the modifier of a mod-tap, with `side` for a right-hand one).
  * - `pickerSlotIcon(picker, slot, { debug }) → info | null`: panel slot (a
  *   gesture's mouse button included).
  * - `actionIconSpec(id, { className? }) → { attrs, shapes } | null`: pure SVG description.
@@ -51,7 +53,7 @@
  */
 
 import { PAGE, usageName } from '../protocol/hid.js';
-import { BEHAVIOUR } from '../protocol/records.js';
+import { BEHAVIOUR, isModTapAction } from '../protocol/records.js';
 import { h } from './dom.js';
 import { DOT, REVERT_SHAPES, circle, iconSvg, path as p, rect, strokeIconSpec } from './icons.js';
 import { SHORTCUTS } from './action-picker-model.js';
@@ -407,11 +409,21 @@ export function actionIconInfo(decoded, { debug = false } = {}) {
   }
 }
 
-/** Icon of a hold-tap's hold when it is a layer (MO); null otherwise, and in debug mode. */
+/** Icon info of a modifier key name held (mod-tap): the modifier icon, `side` tag for a right-hand one. */
+function holdModifierIcon(name) {
+  const part = Object.hasOwn(MODIFIER_ICONS, name) || Object.hasOwn(RIGHT_MODIFIER_ICONS, name) ? modifierPart(name) : null;
+  if (!part) return null;
+  return part.side ? { ...info(part.icon), side: part.side } : info(part.icon);
+}
+
+/**
+ * Icon of a hold-tap's hold: a layer (MO), or the modifier of a mod-tap; null otherwise, and in debug mode.
+ */
 export function holdIconInfo(decoded, { debug = false } = {}) {
-  if (!debug && decoded?.known && decoded.behaviour === 'double_tap') return holdIconInfo(decoded.params.inner);
+  if (!debug && decoded?.known && decoded.behaviour === 'double_tap') return holdIconInfo(decoded.params.inner, { debug });
   if (debug || !decoded?.known || decoded.type !== BEHAVIOUR.HOLD_TAP) return null;
   const hold = decoded.params?.hold;
+  if (isModTapAction(decoded)) return holdModifierIcon(usageName(PAGE.KEYBOARD, hold.params.usage));
   return hold?.known && hold.type === BEHAVIOUR.MO ? info(LAYER_ICON, hold.params.layer) : null;
 }
 
@@ -421,7 +433,10 @@ export function holdIconInfo(decoded, { debug = false } = {}) {
  */
 export function pickerSlotIcon(picker, slot, { debug = false } = {}) {
   if (debug) return null;
-  if (slot === 'hold') return picker?.hold === null || picker?.hold === undefined ? null : info(LAYER_ICON, picker.hold);
+  if (slot === 'hold') {
+    if (picker?.hold === null || picker?.hold === undefined) return null;
+    return typeof picker.hold === 'string' ? holdModifierIcon(picker.hold) : info(LAYER_ICON, picker.hold);
+  }
   const tap = picker?.tap;
   switch (tap?.type) {
     case 'usage':

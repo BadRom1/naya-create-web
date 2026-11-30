@@ -45,6 +45,7 @@ State established from the five captures (three from 2026-11-25, two from 2026-1
 | **Write (flash) of layer data, module config and LED map** | **Confirmed (C+J+B)**: 23 writes captured (15 flashes: 5 on 2026-11-25, 10 on 2026-11-26). One command per modified item, **differential** (only the changed records), a single packet `ID=00 STATUS=00`, acknowledgement with the same CMD and `STATUS=00`, DATA = `[index]`. Record format **identical** to the read format. Then a full read-back and SET ACTIVITY TIMEOUTS |
 | Multi-packet write (> 242 bytes) | **Confirmed (C+J)** on 2026-11-30: three full LED maps, each in **one** 0x100E command of 3 packets (ID 02, 01, 00). Host STATUS `00` in each packet; intermediate acknowledgements `STATUS=01`, DATA `[map]`; final acknowledgement `STATUS=00`. The stream is cut in the middle of a record (§10.7) |
 | Write of the layer list (WRITE LAYER LIST) | **Confirmed (C+J+G)** on 2026-11-30: a single entry, the one of the modified layer, acknowledgement DATA `00` (§9.1, §10.7) |
+| Hold-tap with a key_press hold (mod-tap: hold = a modifier key) | **Confirmed (C+G)** on 2026-11-30, written by naya-create-web (NayaCore FUN_140372350: the hold side takes any binding): tap gives the key, hold gives the modifier, left and right modifiers, read back identical (§9.3). Written only in the form of §9.3 |
 | Double tap: TYPE 0x10 wrapper on key k and on its second-set record 0x52 + k | **Confirmed (C+G)** on 2026-11-30, written by naya-create-web on layer 0: tap after the term, double tap on two quick presses, read back identical (§9.2, §9.3). The tap_hold side of the second set remains **(G)** only |
 | LED effect of a layer (3rd byte of the list entry) | **Confirmed (C+G+U)**: 0 Solid, 1 Breathe, 2 Spectrum, 3 Swirl; read back identical; effect seen on the keyboard (§9.1) |
 | Write of the config list, CLEAR ALL DATA, error responses to a write | **Not captured.** Known through (G) only |
@@ -400,7 +401,7 @@ These are the NayaCore ZMK "behaviours" (G: table initialiser and serialisation 
 | 0x00 | bluetooth | 8 | p1 = sub-command, p2 = argument: `3,n` = BT_DEVICE_n (n = 1 to 4), `0,0` = BT_CLEAR | `bluetooth` | C+B (values in the capture, names from the database), G (behaviour) |
 | 0x01 | key_press | 4 | HID usage LE16, HID page (0x07 keyboard, 0x0C consumer), modifier mask | `key`, `modifier` (usages 0xE0 to 0xE7), `shortcut_alias`, `combo` | C, G |
 | 0x02 | macro | | Never sent: NayaCore replaces it with 0x07 | `macro` | G |
-| 0x03 | hold_tap ("mod_tap") | 21 | See below | `layer_polite_hold` as hold with a key as tap | C, G |
+| 0x03 | hold_tap ("mod_tap") | 21 | See below | `layer_polite_hold` as hold with a key as tap; any binding as hold (G), e.g. `modifier` | C, G; key_press hold: C (2026-11-30, written by naya-create-web), G |
 | 0x04 | grave_escape | | Never sent | | G |
 | 0x05 | mo | 4 | p1 = layer index | `layer_polite_hold` as press (MO_LAYER_<uuid>) | C, G |
 | 0x06 | naya_integrations | 4 | p1: `0x191` = MODULE_FORCE_CHARGING | `naya` | C+B (value in the capture, name from the database), G (behaviour) |
@@ -442,6 +443,8 @@ These are the NayaCore ZMK "behaviours" (G: table initialiser and serialisation 
 | 13-20 | p1 and p2 of the tap action |
 
 Example (C), key 7 of layer 0: `05 01 00 c8 00 | 02 00 00 00 00 00 00 00 | 28 00 07 00 00 00 00 00`. This reads: hold = MO layer 2 ("System"), tap = RETURN, 200 ms.
+
+**Hold-tap with a key_press hold ("mod-tap")** (C, G). NayaCore serialises the hold side of a hold-tap like any binding (FUN_140372350): a `modifier` binding (a single modifier key) gives hold TYPE 0x01 and, as p1, the 4-byte key_press payload of the modifier key itself, `[usage E0..E7] 00 07 00` (LCTRL E0, LSHIFT E1, LALT E2, LGUI E3, RCTRL E4, RSHIFT E5, RALT E6, RGUI E7; page 0x07, mask 0x00), p2 = 0. This is the representation of a plain modifier key (e.g. `01 04 e1 00 07 00` for LSHIFT, table above). Example, tap A with hold LSHIFT, hold-preferred, 200 ms: `01 01 00 c8 00 | e1 00 07 00 00 00 00 00 | 04 00 07 00 00 00 00 00`. Never seen in a NayaFlow capture. **Verified on the keyboard on 2026-11-30** (C, written by naya-create-web, firmware 0.3.41.0): tap gives the key, hold gives the modifier, with left and right modifiers; read back identical. naya-create-web writes it only in this exact form (hold usage E0..E7, page 07, mask 00, p2 = 0; flavour 0, 200 ms, tap = a key without modifier).
 
 **LED (TYPE 0x09)**: p1 = operation, p2 = argument. Full table of the NayaCore LED actions (G: table read from the binary). Rows marked ✔ were also seen in a capture against the database (C+B), on keys or in module combined values.
 
@@ -485,7 +488,7 @@ Example (C), key 7 of layer 0: `05 01 00 c8 00 | 02 00 00 00 00 00 00 00 | 28 00
   - record k when the key only has a double tap: `k 10 03 c8 00 07` (inner none);
   - inner hold_tap: LEN 0x18 (2 + 1 + 21).
 - naya-create-web writes these forms only:
-  - record k: a wrapper of an action allowed on a plain key, of none, of trans (not on layer 0), or of the allowed hold_tap;
+  - record k: a wrapper of an action allowed on a plain key, of none, of trans (not on layer 0), or of an allowed hold_tap (MO hold, or a modifier key hold);
   - record 0x52 + k: a wrapper of an action allowed on a plain key, or of none, or `07 00` to clear. No hold_tap here: the tap_hold side is not supported. No trans either.
   - Both records are wrapped, or neither.
   - The term must be 1 to 5000 ms (default 200). An existing term is kept, for each record separately.

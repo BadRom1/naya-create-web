@@ -2028,7 +2028,7 @@ function setText(el, text) {
  */
 function setIcon(el, info) {
   // The locale is part of the key: the icon (texts included) is redrawn on locale change.
-  const key = info ? `${getLocale()}:${info.id}:${info.layer ?? ''}` : null;
+  const key = info ? `${getLocale()}:${info.id}:${info.layer ?? ''}:${info.side ?? ''}` : null;
   if ((el.dataset.icon ?? null) === key) return;
   if (key === null) {
     delete el.dataset.icon;
