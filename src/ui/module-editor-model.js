@@ -190,7 +190,8 @@ function actionInfo(rec) {
 /**
  * Gestures of a config, grouped as in NayaFlow. Each half:
  * `{ slot, name, label, editable, readonly, combinedOnly, action, plainAction, hex, readAction,
- * readPlainAction, readHex, modified }` (`plain…`: normal-mode labels, without jargon).
+ * readPlainAction, readHex, actionBytes, readActionBytes, modified }` (`plain…`: normal-mode
+ * labels, without jargon). `readCombined`: combined value of the read halves.
  * A gesture carries `combined` (combined value recognised in the target, possibly
  * inverted, else null), `combinable` (the selector offers `combinedOptions()`)
  * and `combinedSelected`: choice to preselect (catalogue key if both halves
@@ -239,15 +240,22 @@ export function gestureModel({ reference, target, configIndex }) {
           readAction: read.action,
           readPlainAction: read.plain,
           readHex: read.hex,
+          // Action bytes `[TYPE][LEN][data]` (icons, short labels), null if the record is missing.
+          actionBytes: rec ? actionOf(rec) : null,
+          readActionBytes: refRec ? actionOf(refRec) : null,
           modified: Boolean(rec && refRec) && now.hex !== read.hex,
         };
       });
       let combined = null;
+      let readCombined = null;
       let bothNone = false;
       if (g.kind === 'axis') {
         const a = recordOf(target, configIndex, g.first);
         const b = recordOf(target, configIndex, g.second);
         combined = a && b ? combinedValueOf(actionOf(a), actionOf(b)) : null;
+        const ra = recordOf(reference, configIndex, g.first);
+        const rb = recordOf(reference, configIndex, g.second);
+        readCombined = ra && rb ? combinedValueOf(actionOf(ra), actionOf(rb)) : null;
         bothNone = Boolean(a && b) && isNoneAction(actionOf(a)) && isNoneAction(actionOf(b));
       }
       const combinable = g.combinable && !g.readonly;
@@ -258,6 +266,7 @@ export function gestureModel({ reference, target, configIndex }) {
         readonly: g.readonly,
         nayaflow: g.nayaflow,
         combined,
+        readCombined,
         combinable,
         combinedSelected: !combinable ? null : combined && !combined.inverted ? combined.key : bothNone ? COMBINED_NONE : null,
         problems: problemsOf(g),

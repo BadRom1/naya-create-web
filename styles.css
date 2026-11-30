@@ -1855,14 +1855,194 @@ dialog::backdrop {
 .gesture-combined {
   font-size: 0.85rem;
 }
-.gesture-table td.gesture-actions {
-  white-space: nowrap;
-  text-align: right;
+/* Gesture rows: selected like a key of the Keymap board; the panel of the
+   selected half comes under its gesture, the action library on the right
+   (below on a narrower view). */
+.gesture-select {
+  display: inline-block;
+  width: calc(100% - 1.3rem);
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 0.2rem 0.4rem;
+  font: inherit;
+  color: inherit;
 }
-.gesture-actions button {
-  padding: 0.15rem 0.5rem;
-  margin-left: 0.25rem;
-  font-size: 0.85rem;
+.gesture-table tbody tr {
+  cursor: pointer;
+}
+/* The whole row is the target: hover on the row, not only on its button. */
+.gesture-table tbody tr:hover td {
+  background: var(--nf-hover-raised);
+}
+.gesture-table tbody tr:hover .gesture-select {
+  border-color: var(--border);
+}
+.gesture-select[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--nf-selected);
+  font-weight: 600;
+}
+.gesture-table tr.selected td,
+.gesture-table tbody tr.selected:hover td {
+  background: var(--nf-selected);
+}
+.gesture-block.selected {
+  border-left-color: var(--accent);
+}
+.gesture-details {
+  margin-top: 1rem;
+}
+.gesture-details .key-picker {
+  margin-top: 0.6rem;
+}
+.facts-badges .badge {
+  margin-left: 0.3rem;
+  font-size: 0.8rem;
+  vertical-align: middle;
+}
+.facts-action {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.facts-icon {
+  display: inline-flex;
+}
+.gesture-panel .slot {
+  min-width: 11rem;
+}
+.gesture-panel .detailed-editor {
+  margin-top: 0.6rem;
+}
+#view-modules {
+  container: modules / inline-size;
+}
+/* Gesture illustration (drawn for the project): base in the secondary text
+   colour, zones in the text colour, accent when hovered, focused or
+   selected; locked zones greyed; modified marker as in the table. */
+.gesture-art {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 0.8rem;
+}
+.gesture-art-svg {
+  /* Width of the column (up to 40 rem, about 18 to 26 rem high): the labels stay readable. */
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+  overflow: visible;
+}
+.gesture-art-base {
+  color: var(--muted);
+}
+.gz {
+  color: var(--text);
+  cursor: pointer;
+  outline: none;
+}
+.gz.locked {
+  color: var(--muted);
+  opacity: 0.55;
+}
+.gz[data-hot],
+.gz:hover,
+.gz.selected {
+  color: var(--accent);
+  opacity: 1;
+}
+.gz[data-hot] .gz-hit,
+.gz:hover .gz-hit {
+  fill-opacity: 0.1;
+}
+.gz.selected .gz-hit {
+  fill-opacity: 0.16;
+}
+.gz:focus-visible .gz-hit {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+.gz-mod {
+  fill: var(--modified);
+}
+/* Other Track buttons (dashed): they lead to their sub-tab. */
+.gz.nav {
+  color: var(--muted);
+}
+.gz.nav:hover,
+.gz.nav[data-hot],
+.gz.nav:focus-visible {
+  color: var(--accent);
+}
+/* Zone labels (legend around the drawing): combination icons, then the short text. */
+.gz-label-bg {
+  fill: var(--panel);
+  stroke: currentColor;
+  stroke-width: 0.8;
+}
+.gz-leader {
+  stroke: currentColor;
+  stroke-width: 0.8;
+  stroke-dasharray: 2 2;
+  opacity: 0.7;
+}
+.gz-label-text,
+.gz-label-key,
+.gz-label-plus {
+  fill: currentColor;
+  font-size: 10px;
+}
+.gz-label-key {
+  font-weight: 600;
+}
+.gz-label-plus {
+  opacity: 0.7;
+}
+/* Action in the gestures table: icon then short label (Keymap board rule). */
+.gesture-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.gesture-read {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.gesture-read > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.gesture-table tbody tr[data-hot] td {
+  background: var(--nf-hover-raised);
+}
+.gesture-table tbody tr.selected[data-hot] td {
+  background: var(--nf-selected);
+}
+.module-layout.with-library > .gesture-library {
+  grid-column: 1 / -1;
+}
+.library-note {
+  margin: 0 0 0.3rem;
+  cursor: help;
+}
+@container modules (max-width: 1239px) {
+  .gesture-library .library-body {
+    max-height: 26rem;
+  }
+}
+@container modules (min-width: 1240px) {
+  .module-layout.with-library {
+    grid-template-columns: minmax(12rem, 14rem) minmax(0, 1fr) minmax(17rem, 22rem);
+  }
+  .module-layout.with-library > .gesture-library {
+    grid-column: auto;
+    position: sticky;
+    top: 0.5rem;
+    max-height: calc(100vh - 1rem);
+  }
 }
 .gesture-block .editor {
   border: 1px solid var(--nf-element-outline-variant);
@@ -2319,4 +2499,34 @@ button.tile.wide:hover:not([aria-disabled='true']) .action-icon,
   background: var(--nf-selected);
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* Combination rendering (comboView): modifier icons, thin « + », key icon or text. */
+.combo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  vertical-align: middle;
+}
+.combo .action-icon {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.combo-plus {
+  color: var(--muted);
+  font-size: 0.75em;
+}
+.combo-text {
+  font-weight: 600;
+  font-size: 0.85em;
+}
+.slot-tile.has-combo {
+  width: auto;
+  min-width: 3.2rem;
+  padding: 0 0.35rem;
+}
+
+/* Single slot (module gesture): same look as the Keymap slot button, not clickable. */
+.slot-select.static {
+  cursor: default;
 }

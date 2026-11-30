@@ -22,6 +22,8 @@ import {
   settingRows,
 } from '../src/ui/module-editor-model.js';
 import { applyLayerEffect, applyLedColor, ledMapModel, resetLayerEffect, resetLeds } from '../src/ui/led-editor-model.js';
+import { GESTURE_PICKER_TABS, gestureContext, gesturePickerCatalog, gesturePickerOf, gestureTileStatus, isCurrentGestureTile } from '../src/ui/gesture-picker-model.js';
+import { actionLibraryView } from '../src/ui/action-picker-view.js';
 
 installFakeDom();
 
@@ -166,6 +168,80 @@ test('modules in English: no French text on screen', () => {
   setLocale('en');
   try {
     assert.deepEqual(frenchLeft(moduleScreens()), []);
+  } finally {
+    setLocale('fr');
+  }
+});
+
+/** Gestures tab with the graphical picker: every half selected in turn, panel, old form (debug) and library. */
+function gesturePickerScreens() {
+  const { target } = modifiedModules();
+  const out = [];
+  for (const debug of [true, false]) {
+    for (const c of configs) {
+      for (const group of gestureModel({ reference, target, configIndex: c }).groups) {
+        for (const half of group.gestures.flatMap((g) => g.halves)) {
+          const ctx = gestureContext({ reference, target, configIndex: c, slot: half.slot });
+          const picker = gesturePickerOf(target, c, half.slot);
+          const pick = { ctx, picker, error: null };
+          for (const [tab, query] of [...GESTURE_PICKER_TABS.map((k) => [k, '']), ['basic', 'click'], ['basic', 'zzzz']]) {
+            const libraryView = actionLibraryView({
+              catalog: gesturePickerCatalog(),
+              idPrefix: 'glib',
+              tab,
+              query,
+              closed: new Set(),
+              picker,
+              activeSlot: 'tap',
+              ctx: null,
+              disabledReason: null,
+              statusOf: (tile) => gestureTileStatus(picker, tile, ctx),
+              isCurrent: (tile) => isCurrentGestureTile(picker, tile, ctx),
+              targetHint: 'x',
+              note: { text: 'x', title: 'x' },
+              debug,
+              onTab: () => {},
+              onQuery: () => {},
+              onTile: () => {},
+              onToggleGroup: () => {},
+            });
+            out.push(libraryView);
+          }
+          out.push(
+            moduleScreenView({
+              reference,
+              target,
+              configIndex: c,
+              tab: 'gestures',
+              editable: true,
+              busy: false,
+              chosenTicks: null,
+              error: null,
+              changed: new Map(),
+              rawView: null,
+              rawOpen: false,
+              gestureGroup: group.key,
+              gesturePick: pick,
+              gestureEdit: half.editable && debug ? openGestureEditor(target, c, half.slot) : null,
+              gestureDetailOpen: true,
+              libraryView: null,
+              handlers,
+              debug,
+            }),
+          );
+        }
+      }
+    }
+  }
+  return out;
+}
+
+test('gesture picker in English: panel, rows and library without French', () => {
+  setLocale('en');
+  try {
+    const screens = gesturePickerScreens();
+    assert.ok(screens.length > 100);
+    assert.deepEqual(frenchLeft(screens), []);
   } finally {
     setLocale('fr');
   }

@@ -173,8 +173,9 @@ test('app.js: icons set at startup, on layer tabs, the write button and "Revert"
     assert.match(app, new RegExp(`function ${fn}\\(e\\) \\{[^}]*?if \\(hasCommandModifier\\(e\\)\\) return;`), fn);
   }
   assert.match(app, /id: 'ed-revert-key', class: 'with-icon'[^\n]*withIcon\('revert'/);
-  const modules = read('src/ui/module-view.js');
-  for (const icon of ['edit', 'erase', 'close']) assert.match(modules, new RegExp(`withIcon\\('${icon}', `), icon);
+  // Gesture panel (Modules tab): « No action » and « Restore the read value » with the Keymap panel icons.
+  const gesturePanel = read('src/ui/gesture-picker-view.js');
+  for (const icon of ['none', 'revert']) assert.match(gesturePanel, new RegExp(`iconLabelView\\(SPECIAL_ICONS\\.${icon}, `), icon);
   assert.match(read('src/ui/action-editor.js'), /withIcon\('apply', submitLabel\)/);
 });
 

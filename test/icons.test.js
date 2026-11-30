@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 import { installFakeDom } from './helpers/fake-dom.js';
 import { ICON_IDS, REVERT_SHAPES, icon, iconSpec } from '../src/ui/icons.js';
 import { ACTION_ICON_SHAPES } from '../src/ui/action-icons.js';
+import { gestureIllustrationSpec } from '../src/ui/gesture-illustration.js';
+import { MODULE_TYPE, gestureGroups } from '../src/model/module-settings.js';
 
 installFakeDom();
 
@@ -97,7 +99,16 @@ test('guard: no path of icons.js matches a path taken from NayaFlow before 75ac2
   const rendered = ICON_IDS.flatMap((id) => iconSpec(id).shapes.map(([, a]) => a.d).filter(Boolean));
   const literals = stringLiterals(source);
   const actions = Object.values(ACTION_ICON_SHAPES).flatMap((shapes) => shapes.map(([, a]) => a.d).filter(Boolean));
-  for (const d of [...rendered, ...literals, ...actions]) {
+  // Gesture illustrations (Modules tab), every module and every sub-tab, and their source literals.
+  const illustrations = [MODULE_TYPE.TOUCH, MODULE_TYPE.TRACK, MODULE_TYPE.TUNE].flatMap((typeByte) =>
+    gestureGroups(typeByte).flatMap((group) => {
+      const spec = gestureIllustrationSpec({ typeByte, group: { key: group.key, gestures: group.gestures.map((g) => ({ ...g, halves: g.halves.map((x) => ({ ...x, modified: false })) })) } });
+      return [...spec.base, ...spec.zones.flatMap((z) => z.shapes)].map(([, a]) => a.d).filter(Boolean);
+    }),
+  );
+  assert.ok(illustrations.length > 50);
+  const illustrationLiterals = stringLiterals(readFileSync(new URL('../src/ui/gesture-illustration.js', import.meta.url), 'utf8'));
+  for (const d of [...rendered, ...literals, ...actions, ...illustrations, ...illustrationLiterals]) {
     assert.ok(!OLD_NAYAFLOW_PATH_HASHES.has(fingerprint(d)), `path still taken from NayaFlow: ${d.slice(0, 24)}…`);
   }
   assert.doesNotMatch(source, /taken from NayaFlow/);

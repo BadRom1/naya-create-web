@@ -77,7 +77,7 @@ import {
   toggleModifier,
 } from './action-picker-model.js';
 import { actionLibraryView, keyPickerView, libraryBodyView } from './action-picker-view.js';
-import { actionIconContent, actionIconInfo, holdIconInfo } from './action-icons.js';
+import { actionIconContent, actionIconInfo, actionParts, comboView, holdIconInfo } from './action-icons.js';
 import { decorateButtonIcons, setIconLabel, withIcon } from './button-icons.js';
 import { BOARD, KEY_LAYOUT, MODULE_ROWS, MODULE_SLOTS, SIDE_NAMES, describePlace, describePosition, neighborKey } from './layout.js';
 import { findKeyPositions, findMessage, shouldInterceptFindKey, usageForCode, usagesForCode } from './keycodes.js';
@@ -86,13 +86,29 @@ import {
   applyCombinedValue,
   applyGestureEditor,
   applySetting,
-  clearGesture,
   defaultModuleConfig,
+  gestureModel,
   openGestureEditor,
   moduleConfigEntries,
   resetRecord,
 } from './module-editor-model.js';
 import { moduleScreenView } from './module-view.js';
+import { restoreGestureHover } from './gesture-illustration.js';
+import {
+  applyGestureTile,
+  clearGestureSlot,
+  gestureContext,
+  gestureEditStep,
+  gestureHalfName,
+  gestureNavigation,
+  resolveGestureSelection,
+  gesturePickerCatalog,
+  gesturePickerOf,
+  gestureTileStatus,
+  isCurrentGestureTile,
+  NO_GESTURE_PICKER,
+  toggleGestureModifier,
+} from './gesture-picker-model.js';
 import { moduleTypeInfo } from '../model/module-settings.js';
 import { allLedIndices, applyLayerEffect, applyLedColor, applyLedColorToAllMaps, applyLedOff, applyLedOffToAllMaps, resetLayerEffect, resetLeds } from './led-editor-model.js';
 import { DEFAULT_LED_COLOR, ledScreenView } from './led-view.js';
@@ -147,7 +163,14 @@ const state = {
   moduleError: null,
   moduleRawOpen: false,
   moduleGestureGroup: null, // displayed gestures tab (group key)
-  gestureEdit: null, // { config, slot, ed, query, error }: open gesture editor
+  gestureEdit: null, // { config, slot, ed, query, error }: old gesture form (« Detailed editor », debug mode)
+  gestureSelected: null, // { config, slot }: selected gesture half (Modules tab)
+  gestureByGroup: new Map(), // 'config:group' → slot chosen by the user in that gestures group
+  gestureError: null,
+  gestureDetailOpen: false, // gesture « Detailed editor » block (debug mode)
+  gestureLibraryTab: 'basic',
+  gestureLibraryQuery: '',
+  gestureLibraryClosed: new Set(), // collapsed groups of the gesture library ('tab:group')
   ledMap: null, // displayed LED map (layer index)
   ledSelected: null, // LED selected in the LED tab (index) or null
   ledError: null,
@@ -272,6 +295,7 @@ function stepHistory(direction) {
   state.simulation = null;
   // Open forms describe the previous target: closed, errors cleared.
   state.gestureEdit = null;
+  state.gestureError = null;
   state.editorError = null;
   state.pickerError = null;
   state.ledError = null;
@@ -460,6 +484,9 @@ async function detectAndRead() {
   state.moduleConfig = defaultModuleConfig(state.target);
   state.moduleTicks = new Map();
   state.gestureEdit = null;
+  state.gestureSelected = null;
+  state.gestureByGroup = new Map();
+  state.gestureError = null;
   state.moduleError = null;
   state.ledMap = state.target.ledMaps[0]?.index ?? null;
   state.ledSelected = null;
@@ -501,6 +528,9 @@ async function teardown() {
     moduleTicks: new Map(),
     moduleError: null,
     gestureEdit: null,
+    gestureSelected: null,
+    gestureByGroup: new Map(),
+    gestureError: null,
   });
   resetHistory();
 }
@@ -1447,6 +1477,7 @@ const MODULE_HANDLERS = {
     state.moduleConfig = index;
     state.moduleError = null;
     state.gestureEdit = null;
+    state.gestureError = null;
     renderModules();
     document.querySelector('.module-list-item.selected')?.focus();
   },
@@ -1454,6 +1485,7 @@ const MODULE_HANDLERS = {
     state.moduleTab = tab;
     state.moduleError = null;
     state.gestureEdit = null;
+    state.gestureError = null;
     renderModules();
     $(`#module-tab-${tab}`)?.focus();
   },
@@ -1477,40 +1509,55 @@ const MODULE_HANDLERS = {
     if (index === TICK_ANGLE_INDEX) state.moduleTicks.delete(config);
     state.moduleError = null;
     state.gestureEdit = null;
+    state.gestureError = null;
     renderAll();
-    // The Reset button disappears or gets disabled once the read value is restored: focus goes to the control.
-    // Half editable only through the combined value (Tune 0x14): no Edit button, focus goes to the selector.
-    (
-      document.getElementById(`ms-${config}-${index}`) ??
-      document.getElementById(`ges-${config}-${index}-edit`) ??
-      document.getElementById(`ges-${config}-${index}-reset`) ??
-      document.querySelector(`[id^="ges-${config}-"][id$="-combined"][data-slots~="${index}"]`)
-    )?.focus();
+    // The Reset button gets disabled once the read value is restored: focus goes to the control
+    // (setting) or to the gesture row.
+    (document.getElementById(`ms-${config}-${index}`) ?? document.getElementById(`ges-${config}-${index}-select`))?.focus();
+    if (state.gestureSelected?.config === config && state.gestureSelected.slot === index) announceGesture(config, index);
   },
   onGestureGroup(key) {
     state.moduleGestureGroup = key;
     state.gestureEdit = null;
+    state.gestureError = null;
     state.moduleError = null;
     renderModules();
     $(`#module-gesture-tab-${key}`)?.focus();
   },
-  onGestureEdit(config, slot) {
-    if (!canEdit()) return;
-    if (state.gestureEdit?.config === config && state.gestureEdit.slot === slot) {
-      MODULE_HANDLERS.onGestureClose();
-      return;
-    }
-    // `initial`: state at opening; applying without any change writes nothing.
-    state.gestureEdit = openGestureEditor(state.target, config, slot);
+  /** Selects a gesture half (table row or illustration zone): the library then applies to it. */
+  onGestureSelect(config, slot, { from = 'row' } = {}) {
+    state.gestureSelected = { config, slot };
+    // Kept for this group: coming back to it selects it again.
+    const ctx = gestureContext({ reference: reference(), target: state.target, configIndex: config, slot });
+    if (ctx) state.gestureByGroup.set(`${config}:${ctx.group.key}`, slot);
+    state.gestureEdit = null;
+    state.gestureError = null;
     state.moduleError = null;
     renderModules();
-    document.getElementById(`ged-${config}-${slot}-kind`)?.focus();
+    // Focus stays where the selection was made: the row, or the illustration zone.
+    document.getElementById(from === 'zone' ? `gz-${config}-${slot}` : `ges-${config}-${slot}-select`)?.focus();
   },
-  onGestureClose() {
-    const edit = state.gestureEdit;
+  /** Another Track button on the illustration: its sub-tab, then its gesture, as a click on the tab then on the row. */
+  onGestureNavigate(config, groupKey, slot) {
+    const nav = gestureNavigation({ reference: reference(), target: state.target, configIndex: config, groupKey, slot });
+    if (!nav) return;
+    state.moduleGestureGroup = nav.group;
+    state.gestureSelected = nav.selection;
+    state.gestureByGroup.set(`${config}:${nav.group}`, nav.selection.slot);
     state.gestureEdit = null;
+    state.gestureError = null;
+    state.moduleError = null;
     renderModules();
-    if (edit) document.getElementById(`ges-${edit.config}-${edit.slot}-edit`)?.focus();
+    document.getElementById(nav.focusId)?.focus();
+  },
+  onGestureModifier(config, slot, mod) {
+    gestureChange(config, slot, (ref, target) => toggleGestureModifier(ref, target, config, slot, mod), { focus: `gp-${config}-${slot}-mod-${mod}` });
+  },
+  onGestureClear(config, slot) {
+    gestureChange(config, slot, (ref, target) => clearGestureSlot(ref, target, config, slot), { focus: `ges-${config}-${slot}-select` });
+  },
+  onGestureDetailToggle(open) {
+    state.gestureDetailOpen = open;
   },
   onGestureEditorUpdate(patch) {
     if (!state.gestureEdit) return;
@@ -1528,6 +1575,7 @@ const MODULE_HANDLERS = {
   onGestureEditorQuery(query) {
     if (state.gestureEdit) state.gestureEdit.query = query;
   },
+  /** « Detailed editor » (debug mode): the old gesture form, applied with its button. */
   onGestureApply() {
     const edit = state.gestureEdit;
     if (!edit || !canEdit()) return;
@@ -1542,16 +1590,13 @@ const MODULE_HANDLERS = {
       state.gestureEdit = null;
       state.moduleError = null;
       renderAll();
-      document.getElementById(`ges-${edit.config}-${edit.slot}-edit`)?.focus();
+      document.getElementById(`ged-${edit.config}-${edit.slot}-apply`)?.focus();
     } catch (e) {
       edit.error = errorLabel(e);
       renderModules();
     }
   },
-  onGestureClear(config, slot) {
-    if (!canEdit()) return;
-    MODULE_HANDLERS._change(() => clearGesture(reference(), state.target, config, slot));
-  },
+  /** Combined value selector of the « Detailed editor » (debug mode). */
   onCombined(config, gestureKey, valueKey) {
     if (!canEdit()) return;
     MODULE_HANDLERS._change(() => applyCombinedValue(reference(), state.target, config, gestureKey, valueKey));
@@ -1573,9 +1618,139 @@ const MODULE_HANDLERS = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Modules: graphical gesture picker (selected row, panel and action library)
+// ---------------------------------------------------------------------------
+
+/**
+ * Selected gesture half (`{ ctx, picker, error }`), derived from the target:
+ * only if it belongs to the displayed config and gestures tab, else null.
+ */
+function currentGesturePick() {
+  const ref = reference();
+  if (!ref || !state.target || state.moduleTab !== 'gestures') return null;
+  const config = state.moduleConfig;
+  const groups = gestureModel({ reference: ref, target: state.target, configIndex: config }).groups;
+  const displayed = groups.find((g) => g.key === state.moduleGestureGroup) ?? groups[0];
+  // Always a gesture selected (panel filled): the current one, the one chosen before in this group, else the first editable one.
+  const resolved = resolveGestureSelection({
+    groups,
+    displayedGroup: state.moduleGestureGroup,
+    config,
+    selection: state.gestureSelected,
+    remembered: displayed ? state.gestureByGroup.get(`${config}:${displayed.key}`) : null,
+  });
+  if (!resolved) return null;
+  if (state.gestureSelected?.config !== config || state.gestureSelected.slot !== resolved.slot) state.gestureSelected = { config, slot: resolved.slot };
+  const ctx = gestureContext({ reference: ref, target: state.target, configIndex: config, slot: resolved.slot });
+  if (!ctx) return null;
+  return { ctx, picker: gesturePickerOf(state.target, config, resolved.slot), error: state.gestureError };
+}
+
+/** Announces the action of a gesture half in the global `role=status` region (Restore). */
+function announceGesture(config, slot) {
+  const step = gestureEditStep({
+    reference: reference(),
+    target: state.target,
+    selection: { config, slot },
+    displayedGroup: state.moduleGestureGroup,
+    editable: true,
+    edit: (_r, t2) => t2,
+    moduleName: moduleNameOf,
+    debug: () => state.debug,
+  });
+  if (step.status !== 'skipped') announceHistory(step.announce);
+}
+
+/**
+ * Gesture edit applied at once (no draft): the pure step of the gesture model
+ * (`gestureEditStep`: displayed group, editable, translated label and
+ * announcement), then `commitTarget`. Nothing changes: nothing recorded.
+ */
+function gestureChange(config, slot, edit, { tileId = null, focus = null } = {}) {
+  const step = gestureEditStep({
+    reference: reference(),
+    target: state.target,
+    selection: { config, slot },
+    displayedGroup: state.moduleGestureGroup,
+    editable: canEdit() && state.moduleConfig === config && state.moduleTab === 'gestures',
+    edit,
+    tileId,
+    moduleName: moduleNameOf,
+    debug: () => state.debug,
+  });
+  if (step.status === 'skipped') return;
+  if (step.status === 'error') {
+    state.gestureError = errorLabel(step.error);
+    renderModules();
+    return;
+  }
+  state.gestureError = null;
+  state.moduleError = null;
+  if (step.status === 'changed') {
+    commitTarget(step.next, lazy(step.label));
+    state.gestureEdit = null;
+  }
+  renderAll();
+  if (focus) document.getElementById(focus)?.focus();
+  announceHistory(step.announce);
+}
+
+function onGestureTile(tile) {
+  const sel = state.gestureSelected;
+  if (!sel) return;
+  gestureChange(sel.config, sel.slot, (ref, target, config, slot) => applyGestureTile(ref, target, config, slot, tile), { tileId: tile.id });
+}
+
+/** Why no gesture tile is usable (or null). */
+function gestureLibraryDisabledReason(pick) {
+  if (!state.target) return t('app.library.noProfile');
+  if (state.busy) return t('app.library.busy');
+  if (!canEdit()) return t('app.library.readOnly');
+  if (!pick) return t('gesturePicker.reasons.chooseGesture');
+  return null;
+}
+
+function gestureLibraryProps(pick = currentGesturePick()) {
+  return {
+    catalog: gesturePickerCatalog(),
+    idPrefix: 'glib',
+    tab: state.gestureLibraryTab,
+    query: state.gestureLibraryQuery,
+    closed: state.gestureLibraryClosed,
+    picker: pick?.picker ?? NO_GESTURE_PICKER,
+    activeSlot: 'tap',
+    ctx: null,
+    disabledReason: gestureLibraryDisabledReason(pick),
+    statusOf: (tile) => gestureTileStatus(pick?.picker, tile, pick?.ctx),
+    isCurrent: (tile) => isCurrentGestureTile(pick?.picker, tile, pick?.ctx),
+    targetHint: pick ? t('gesturePicker.view.target', { name: gestureHalfName(pick.ctx) }) : t('gesturePicker.view.targetNone'),
+    note: { text: t('gesturePicker.view.unavailableNote'), title: t('gesturePicker.view.unavailableTitle') },
+    debug: state.debug,
+    onTab: (key, { focus }) => {
+      state.gestureLibraryTab = key;
+      state.gestureLibraryQuery = '';
+      renderModules();
+      if (focus) $(`#glib-tab-${key}`)?.focus();
+    },
+    onQuery: (q) => {
+      state.gestureLibraryQuery = q;
+      // Only the body is redrawn: the field keeps focus and caret.
+      $('#glib-panel')?.replaceWith(libraryBodyView(gestureLibraryProps()));
+      for (const tab of document.querySelectorAll('#gesture-library [role="tab"]')) tab.setAttribute('aria-selected', String(!q.trim() && tab.id === `glib-tab-${state.gestureLibraryTab}`));
+    },
+    onTile: onGestureTile,
+    onToggleGroup: (key, open) => {
+      if (open) state.gestureLibraryClosed.delete(key);
+      else state.gestureLibraryClosed.add(key);
+    },
+  };
+}
+
 /**
  * Modules tab, rebuilt on every render: focus is given back to the element
- * with the same id (slider, checkbox, button) so the place is not lost.
+ * with the same id (slider, checkbox, button) or to the same library tile, so
+ * the place is not lost; the library keeps its scroll position.
  */
 function renderModules() {
   const container = $('#view-modules');
@@ -1585,7 +1760,18 @@ function renderModules() {
   if (!usable) state.moduleConfig = defaultModuleConfig(ref);
   const active = document.activeElement;
   const focusedId = active && container.contains(active) ? active.id : null;
+  const tileId = active && container.contains(active) ? active.dataset?.tile ?? null : null;
+  const scroll = $('#glib-panel')?.scrollTop ?? 0;
   const changed = changedRecordsByArea(differences(), 'moduleConfig');
+  const pick = currentGesturePick();
+  // « Detailed editor » (debug mode): old form opened on the selected half.
+  if (state.debug && pick?.ctx.half.editable) {
+    if (state.gestureEdit?.config !== pick.ctx.config || state.gestureEdit.slot !== pick.ctx.slot) state.gestureEdit = openGestureEditor(state.target, pick.ctx.config, pick.ctx.slot);
+  } else state.gestureEdit = null;
+  const showLibrary = state.moduleTab === 'gestures' && gestureModel({ reference: ref, target: state.target, configIndex: state.moduleConfig }).groups.length > 0;
+  const libraryView = showLibrary
+    ? h('aside', { id: 'gesture-library', class: 'action-library gesture-library', 'aria-labelledby': 'glib-title' }, actionLibraryView(gestureLibraryProps(pick)))
+    : null;
   replace(
     container,
     moduleScreenView({
@@ -1601,7 +1787,10 @@ function renderModules() {
       rawView: state.debug ? modulesView({ profile: state.target, changed }) : null,
       rawOpen: state.moduleRawOpen,
       gestureGroup: state.moduleGestureGroup,
-      gestureEdit: state.gestureEdit?.config === state.moduleConfig ? state.gestureEdit : null,
+      gesturePick: pick,
+      gestureEdit: state.gestureEdit,
+      gestureDetailOpen: state.gestureDetailOpen,
+      libraryView,
       handlers: MODULE_HANDLERS,
       debug: state.debug,
     }),
@@ -1610,7 +1799,18 @@ function renderModules() {
     const tabs = $(sel);
     if (tabs) setupTabsKeyboard(tabs);
   }
-  if (focusedId) document.getElementById(focusedId)?.focus();
+  // Hover link between rows and illustration zones: kept across the redraw.
+  const panel = $('#module-gesture-panel');
+  if (panel) restoreGestureHover(panel);
+  const body = $('#glib-panel');
+  if (body) body.scrollTop = scroll;
+  if (tileId && libraryView) {
+    const tile = libraryView.querySelector(`[data-tile="${CSS.escape(tileId)}"]`);
+    if (tile) {
+      for (const b of libraryView.querySelectorAll('button.tile[data-tile]')) b.setAttribute('tabindex', b === tile ? '0' : '-1');
+      tile.focus();
+    }
+  } else if (focusedId) document.getElementById(focusedId)?.focus();
 }
 
 function renderLayerTabs() {
@@ -1947,7 +2147,15 @@ function renderDetails() {
   const d = decodeAction(actionOf(rec));
   replace(
     el,
-    keyFactsView({ layer: state.layer, record: rec, refRecord: refRec, debug: state.debug }),
+    keyFactsView({
+      layer: state.layer,
+      record: rec,
+      refRecord: refRec,
+      debug: state.debug,
+      // Normal mode: the action rendering (modifier icons + key, shortcut, layer…), as for a gesture.
+      icon: state.debug ? null : comboView(actionParts(d)),
+      refIcon: state.debug || !refRec ? null : comboView(actionParts(decodeAction(actionOf(refRec)))),
+    }),
     canEdit()
       ? [
           keyPickerView({

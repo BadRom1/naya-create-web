@@ -15,7 +15,13 @@
  *   field) with `props = { catalog, tab, query, closed: Set<'tab:group'>,
  *   picker, activeSlot, ctx, disabledReason, debug, onTab(key, { focus }), onQuery(text),
  *   onTile(tile), onToggleGroup(key, open) }`. Non-null `disabledReason`:
- *   every tile is disabled with this reason.
+ *   every tile is disabled with this reason. Optional props, for another
+ *   context than a key (module gestures): `idPrefix` (ids `<prefix>-panel`,
+ *   `<prefix>-search`, `<prefix>-tab-<key>`, `<prefix>-title`; `lib` by
+ *   default), `statusOf(tile) → { ok, reason }` and `isCurrent(tile)`
+ *   (default: the key rules), `targetHint` (text under the search field) and
+ *   `note` (`{ text, title }`: extra hint under the tabs).
+ *   A tile with `wide: true` (or a shortcut) is drawn wide, icon then label.
  *
  * Icons (`action-icons.js`): a square tile shows the icon instead of the text
  * when there is one (the label stays as tooltip and accessible name); a
@@ -30,7 +36,7 @@
 import { h } from './dom.js';
 import { usageName } from '../protocol/hid.js';
 import { EDITOR_MODIFIERS } from './editor-model.js';
-import { SPECIAL_ICONS, actionIcon, actionIconContent, pickerSlotIcon, tileIcon } from './action-icons.js';
+import { SPECIAL_ICONS, actionIcon, actionIconContent, comboParts, comboView, pickerSlotIcon, tileIcon } from './action-icons.js';
 import { MODIFIER_LABELS, SLOT_NAMES, comboLabel, holdAvailable, modifierStatus, searchTiles, slotView, specialStatus, tileStatus } from './action-picker-model.js';
 import { t } from '../i18n/index.js';
 
@@ -41,9 +47,81 @@ import { t } from '../i18n/index.js';
 /** HID name of the tap key (for a combination label). */
 const usageNameOfTap = (picker) => usageName(picker.tap.page, picker.tap.usage);
 
-/** Panel text button: icon on the left, then the label. */
-function iconLabel(iconId, label) {
+/** Panel text button: icon on the left, then the label. Shared with the gesture panel. */
+export function iconLabelView(iconId, label) {
   return [actionIcon(iconId), h('span', {}, label)];
+}
+const iconLabel = iconLabelView;
+
+/**
+ * Description of a slot content for the tooltip and the accessible name: a
+ * recognised shortcut (Ctrl+C…) gives e.g. "Copy (Ctrl+C)", else `fallback`.
+ * Shared with the gesture panel (`gesture-picker-view.js`).
+ */
+export function slotDescription(icon, picker, fallback) {
+  return icon?.shortcut ? t('picker.view.shortcutDescribed', { label: icon.shortcut.label, combo: comboLabel(icon.shortcut.mods, usageNameOfTap(picker)) }) : fallback;
+}
+
+/**
+ * Tile shown in a slot: a combination (`parts` of more than one part:
+ * modifier icons + key, `comboView`), else the icon, else the text (`shown`),
+ * « + » when empty. Shared with the gesture panel.
+ */
+export function slotTileView({ icon, shown, empty = false, parts = null }) {
+  if (!empty && parts?.length > 1) {
+    return h('span', { class: 'tile slot-tile has-combo', 'aria-hidden': 'true' }, h('span', { class: 'tile-main' }, comboView(parts)));
+  }
+  const length = [...(shown ?? '')].length;
+  const size = icon ? ' has-icon' : length > 9 ? ' tile-long2' : length > 4 ? ' tile-long' : '';
+  return h('span', { class: `tile slot-tile${empty ? ' empty' : ''}${size}`, 'aria-hidden': 'true' }, h('span', { class: 'tile-main' }, icon ? actionIconContent(icon) : empty ? '+' : shown));
+}
+
+/**
+ * Slot card of a panel (Keymap « Tap » / « Hold », gesture « Action »): the
+ * select button (name and tile), the ✕ (`clear`: `{ id, aria, title, disabled,
+ * onClick }` or null) and `children` (chips, hint). Shared with the gesture panel
+ * so both panels have the same structure.
+ */
+export function slotCardView({ slotKey, id, name, active, tile, ariaDesc, titleDesc, onSelect = null, clear = null, children = null }) {
+  // Without `onSelect` (a single slot, e.g. a gesture): same look, but not a button (no click, no aria-pressed).
+  const select = onSelect
+    ? h(
+        'button',
+        {
+          type: 'button',
+          id,
+          class: 'slot-select',
+          'aria-pressed': String(active),
+          'aria-label': t(active ? 'picker.view.slotAriaActive' : 'picker.view.slotAria', { name, desc: ariaDesc }),
+          title: t(active ? 'picker.view.slotTitleActive' : 'picker.view.slotTitle', { name, desc: titleDesc }),
+          onclick: onSelect,
+        },
+        h('span', { class: 'slot-name' }, name),
+        tile,
+      )
+    : h(
+        'div',
+        { id, class: 'slot-select static', role: 'group', 'aria-label': t('picker.view.slotAria', { name, desc: ariaDesc }), title: t('picker.view.slotAria', { name, desc: titleDesc }) },
+        h('span', { class: 'slot-name' }, name),
+        tile,
+      );
+  return h(
+    'div',
+    { class: `slot${active ? ' active' : ''}`, dataset: { slot: slotKey } },
+    h(
+      'div',
+      { class: 'slot-row' },
+      select,
+      clear
+        ? h(
+            'button',
+            { type: 'button', id: clear.id, class: 'slot-clear', 'aria-label': clear.aria, title: clear.title, disabled: clear.disabled, onclick: clear.onClick },
+            actionIcon(SPECIAL_ICONS.clear),
+          )
+        : null,
+    ),
+    children,
+  );
 }
 
 function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSelectSlot, onClearSlot, children = null }) {
@@ -53,63 +131,50 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
   const shown = unsupported ? currentLabel : view.label;
   const name = SLOT_NAMES[slot];
   const icon = view.empty || unsupported ? null : pickerSlotIcon(picker, slot, { debug });
-  // Recognised shortcut (Ctrl+C…): its name goes into the tooltip and the accessible name, e.g. "Copy (Ctrl+C)".
-  const described = icon?.shortcut ? t('picker.view.shortcutDescribed', { label: icon.shortcut.label, combo: comboLabel(icon.shortcut.mods, usageNameOfTap(picker)) }) : unsupported ? currentLabel : view.title;
-  const length = [...(shown ?? '')].length;
-  const size = icon ? ' has-icon' : length > 9 ? ' tile-long2' : length > 4 ? ' tile-long' : '';
-  return h(
-    'div',
-    { class: `slot${active ? ' active' : ''}`, dataset: { slot } },
-    h(
-      'div',
-      { class: 'slot-row' },
-      h(
-        'button',
-        {
-          type: 'button',
-          id: `kp-slot-${slot}`,
-          class: 'slot-select',
-          'aria-pressed': String(active),
-          'aria-label': t(active ? 'picker.view.slotAriaActive' : 'picker.view.slotAria', { name, desc: !unsupported && view.empty ? t('picker.view.slotEmpty') : described }),
-          title: t(active ? 'picker.view.slotTitleActive' : 'picker.view.slotTitle', { name, desc: described }),
-          onclick: () => onSelectSlot(slot),
-        },
-        h('span', { class: 'slot-name' }, name),
-        h('span', { class: `tile slot-tile${view.empty && !unsupported ? ' empty' : ''}${size}`, 'aria-hidden': 'true' }, h('span', { class: 'tile-main' }, icon ? actionIconContent(icon) : view.empty && !unsupported ? '+' : shown)),
-      ),
+  // Combination without a recognised shortcut: modifier icons + key (normal mode).
+  const parts = !debug && !icon && slot === 'tap' && picker.tap?.type === 'usage' && picker.mods.length ? comboParts(picker.tap.page, picker.tap.usage, picker.mods) : null;
+  const described = slotDescription(icon, picker, unsupported ? currentLabel : view.title);
+  return slotCardView({
+    slotKey: slot,
+    id: `kp-slot-${slot}`,
+    name,
+    active,
+    tile: slotTileView({ icon, shown, empty: view.empty && !unsupported, parts }),
+    ariaDesc: !unsupported && view.empty ? t('picker.view.slotEmpty') : described,
+    titleDesc: described,
+    onSelect: () => onSelectSlot(slot),
+    clear:
       view.empty || unsupported
         ? null
-        : h(
-            'button',
-            {
-              type: 'button',
-              id: `kp-clear-${slot}`,
-              class: 'slot-clear',
-              'aria-label': slot === 'tap' ? t('picker.view.clearTapAria') : t('picker.view.clearHoldAria'),
-              title: slot === 'tap' ? t('picker.view.clearTapTitle') : t('picker.view.clearHoldTitle'),
-              disabled: locked,
-              onclick: () => onClearSlot(slot),
-            },
-            actionIcon(SPECIAL_ICONS.clear),
-          ),
-    ),
+        : {
+            id: `kp-clear-${slot}`,
+            aria: slot === 'tap' ? t('picker.view.clearTapAria') : t('picker.view.clearHoldAria'),
+            title: slot === 'tap' ? t('picker.view.clearTapTitle') : t('picker.view.clearHoldTitle'),
+            disabled: locked,
+            onClick: () => onClearSlot(slot),
+          },
     children,
-  );
+  });
 }
 
-function modifierPills({ picker, locked, onToggleModifier }) {
+/**
+ * Ctrl, Shift, Alt and Win chips. Shared with the gesture panel:
+ * `idPrefix` (ids `<prefix>-mod-<name>`), `statusOf(mod) → { ok, pressed, reason }`,
+ * `ariaLabel` (group name), `locked` (operation in progress, read-only).
+ */
+export function modifierPillsView({ idPrefix, statusOf, ariaLabel, locked, onToggleModifier }) {
   return h(
     'div',
-    { class: 'mod-pills', role: 'group', 'aria-label': t('picker.view.modifiersAria') },
+    { class: 'mod-pills', role: 'group', 'aria-label': ariaLabel },
     h('span', { class: 'mod-plus', 'aria-hidden': 'true' }, '+'),
     EDITOR_MODIFIERS.map((m) => {
-      const s = modifierStatus(picker, m);
+      const s = statusOf(m);
       const usable = s.ok && !locked;
       return h(
         'button',
         {
           type: 'button',
-          id: `kp-mod-${m}`,
+          id: `${idPrefix}-mod-${m}`,
           class: 'pill',
           'aria-pressed': String(s.pressed),
           'aria-disabled': usable ? null : 'true',
@@ -149,7 +214,11 @@ export function keyPickerView({
     h(
       'div',
       { class: 'slots', role: 'group', 'aria-label': t('picker.view.slotsAria') },
-      slotBlock({ ...common, slot: 'tap', children: modifierPills({ picker, locked, onToggleModifier }) }),
+      slotBlock({
+        ...common,
+        slot: 'tap',
+        children: modifierPillsView({ idPrefix: 'kp', statusOf: (m) => modifierStatus(picker, m), ariaLabel: t('picker.view.modifiersAria'), locked, onToggleModifier }),
+      }),
       holdAvailable(picker)
         ? slotBlock({
             ...common,
@@ -206,20 +275,21 @@ function sameTap(picker, activeSlot, t) {
   return false;
 }
 
-function tileButton(tile, { picker, activeSlot, ctx, disabledReason, debug, onTile, groupLabel = null }) {
-  const s = disabledReason ? { ok: false, reason: disabledReason } : tileStatus(picker, tile, activeSlot, ctx);
-  const current = !disabledReason && sameTap(picker, activeSlot, tile);
+function tileButton(tile, { picker, activeSlot, ctx, disabledReason, debug, onTile, statusOf = null, isCurrent = null, groupLabel = null }) {
+  const s = disabledReason ? { ok: false, reason: disabledReason } : statusOf ? statusOf(tile) : tileStatus(picker, tile, activeSlot, ctx);
+  const current = !disabledReason && (isCurrent ? isCurrent(tile) : sameTap(picker, activeSlot, tile));
+  const wide = tile.type === 'shortcut' || Boolean(tile.wide);
   // Square tile: the icon replaces the text (the label stays as tooltip and accessible name);
   // shortcut (wide tile): icon on the left, then the label and the combination.
   const icon = tileIcon(tile, { debug });
   const length = [...tile.label].length;
-  const size = tile.type === 'shortcut' ? '' : icon ? ' has-icon' : length > 11 ? ' tile-long3' : length > 6 ? ' tile-long2' : length > 3 ? ' tile-long' : '';
+  const size = wide ? '' : icon ? ' has-icon' : length > 11 ? ' tile-long3' : length > 6 ? ' tile-long2' : length > 3 ? ' tile-long' : '';
   const title = [`${tile.title}${groupLabel ? ` · ${groupLabel}` : ''}`, debug ? tile.code : null, s.ok ? null : s.reason].filter(Boolean).join('\n');
   return h(
     'button',
     {
       type: 'button',
-      class: `tile${tile.type === 'shortcut' ? ' wide' : ''}${size}${current ? ' current' : ''}`,
+      class: `tile${wide ? ' wide' : ''}${size}${current ? ' current' : ''}`,
       dataset: { tile: tile.id },
       tabindex: '-1',
       'aria-disabled': s.ok ? null : 'true',
@@ -230,7 +300,7 @@ function tileButton(tile, { picker, activeSlot, ctx, disabledReason, debug, onTi
         if (s.ok) onTile(tile);
       },
     },
-    tile.type === 'shortcut'
+    wide
       ? [
           icon ? actionIconContent(icon) : null,
           h('span', { class: 'tile-text' }, h('span', { class: 'tile-main' }, tile.label), tile.sub ? h('span', { class: 'tile-sub' }, tile.sub) : null),
@@ -294,13 +364,13 @@ function grid(tiles, opts, extra = {}) {
 
 /** Library body: the tab's groups, or the search results. */
 export function libraryBodyView(props) {
-  const { catalog, tab, query, closed, onToggleGroup } = props;
+  const { catalog, tab, query, closed, onToggleGroup, idPrefix = 'lib' } = props;
   const results = searchTiles(catalog, query);
   const groupLabels = new Map(catalog.tabs.flatMap((t) => t.groups.map((g) => [`${t.key}:${g.key}`, g.label])));
   const groupOf = (t) => groupLabels.get(`${t.tab}:${t.group}`);
   const body = h(
     'div',
-    { id: 'lib-panel', class: 'library-body', role: query.trim() ? 'region' : 'tabpanel', 'aria-labelledby': query.trim() ? null : `lib-tab-${tab}`, 'aria-label': query.trim() ? t('picker.view.searchResults') : null },
+    { id: `${idPrefix}-panel`, class: 'library-body', role: query.trim() ? 'region' : 'tabpanel', 'aria-labelledby': query.trim() ? null : `${idPrefix}-tab-${tab}`, 'aria-label': query.trim() ? t('picker.view.searchResults') : null },
     query.trim()
       ? [
           h('p', { class: 'hint library-count', role: 'status' }, results.length ? t('picker.view.resultCount', { count: results.length }) : t('picker.view.noResult')),
@@ -326,7 +396,7 @@ export function libraryBodyView(props) {
 }
 
 export function actionLibraryView(props) {
-  const { catalog, tab, query, onTab, onQuery, debug, activeSlot } = props;
+  const { catalog, tab, query, onTab, onQuery, debug, activeSlot, idPrefix = 'lib', targetHint = null, note = null } = props;
   const tabs = catalog.tabs;
   const onTabKeydown = (e) => {
     const keys = tabs.map((t) => t.key);
@@ -346,10 +416,10 @@ export function actionLibraryView(props) {
     h(
       'div',
       { class: 'library-head' },
-      h('h3', { id: 'lib-title' }, t('picker.view.libraryTitle')),
+      h('h3', { id: `${idPrefix}-title` }, t('picker.view.libraryTitle')),
       h('input', {
         type: 'search',
-        id: 'lib-search',
+        id: `${idPrefix}-search`,
         value: query,
         placeholder: t('picker.view.searchPlaceholder'),
         autocomplete: 'off',
@@ -360,7 +430,7 @@ export function actionLibraryView(props) {
     h(
       'p',
       { class: 'hint library-target' },
-      activeSlot === 'hold' ? t('picker.view.targetHold') : t('picker.view.targetTap'),
+      targetHint ?? (activeSlot === 'hold' ? t('picker.view.targetHold') : t('picker.view.targetTap')),
     ),
     h(
       'div',
@@ -371,9 +441,9 @@ export function actionLibraryView(props) {
           {
             type: 'button',
             role: 'tab',
-            id: `lib-tab-${tb.key}`,
+            id: `${idPrefix}-tab-${tb.key}`,
             'aria-selected': String(!query.trim() && tb.key === tab),
-            'aria-controls': 'lib-panel',
+            'aria-controls': `${idPrefix}-panel`,
             tabindex: tb.key === tab ? '0' : '-1',
             onclick: () => onTab(tb.key, { focus: false }),
           },
@@ -381,6 +451,7 @@ export function actionLibraryView(props) {
         ),
       ),
     ),
+    note ? h('p', { class: 'hint library-note', title: note.title ?? null }, note.text) : null,
     libraryBodyView(props),
     tab === 'shortcuts' && !query.trim()
       ? h('p', { class: 'hint' }, t('picker.view.shortcutsHint'))

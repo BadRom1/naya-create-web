@@ -214,40 +214,47 @@ export function keymapExtraView({ layerRecords, changed }) {
   );
 }
 
-/** Details of a key record (without the editor). */
-export function keyFactsView({ layer, record, refRecord, debug = true }) {
+/**
+ * Facts of a key (Keymap) or of a module gesture half: title, action, value
+ * read from the keyboard. Optional, for a gesture: `title` (replaces the key
+ * title), `badge` (element after the title), `icon` (element before the
+ * action text), `refIcon` (the same, before the value read) and `extra` (`[[term, value], …]` rows after the action).
+ */
+export function keyFactsView({ layer, record, refRecord, debug = true, title = null, badge = null, icon = null, refIcon = null, extra = [] }) {
   const d = decodeAction(actionOf(record));
   const modifiedRef = refRecord && toHex(refRecord.raw) !== toHex(record.raw);
+  const extraRows = extra.map(([term, value]) => [h('dt', {}, term), h('dd', {}, value)]);
   if (!debug) {
     return h(
       'div',
       {},
-      h('h3', {}, t('views.facts.titlePlain', { layer, place: describePlace(record.index) })),
+      h('h3', {}, title ?? t('views.facts.titlePlain', { layer, place: describePlace(record.index) }), badge ? [' ', badge] : null),
       h(
         'dl',
         { class: 'facts' },
         h('dt', {}, t('views.facts.action')),
-        h('dd', {}, plainActionLabel(d).full),
-        modifiedRef ? [h('dt', {}, t('views.facts.readFromKeyboard')), h('dd', {}, plainActionLabel(decodeAction(actionOf(refRecord))).full)] : null,
+        h('dd', { class: icon ? 'facts-action' : null }, icon, plainActionLabel(d).full),
+        extraRows,
+        modifiedRef ? [h('dt', {}, t('views.facts.readFromKeyboard')), h('dd', { class: refIcon ? 'facts-action' : null }, refIcon, plainActionLabel(decodeAction(actionOf(refRecord))).full)] : null,
       ),
     );
   }
   const cat = actionCategory(d);
-  const modified = refRecord && toHex(refRecord.raw) !== toHex(record.raw);
   return h(
     'div',
     {},
-    h('h3', {}, t('views.facts.title', { layer, key: hexIndex(record.index), id: record.index })),
+    h('h3', {}, title ?? t('views.facts.title', { layer, key: hexIndex(record.index), id: record.index }), badge ? [' ', badge] : null),
     h(
       'dl',
       { class: 'facts' },
       h('dt', {}, t('views.facts.action')),
-      h('dd', {}, d.label),
+      h('dd', { class: icon ? 'facts-action' : null }, icon, d.label),
+      extraRows,
       h('dt', {}, t('views.facts.category')),
       h('dd', {}, CATEGORY_NAMES[cat] ?? cat),
       h('dt', {}, t('views.facts.bytes')),
       h('dd', { class: 'mono' }, toHex(record.raw)),
-      modified ? [h('dt', {}, t('views.facts.readFromKeyboard')), h('dd', { class: 'mono' }, `${toHex(refRecord.raw)} · ${decodeAction(actionOf(refRecord)).label}`)] : null,
+      modifiedRef ? [h('dt', {}, t('views.facts.readFromKeyboard')), h('dd', { class: 'mono' }, `${toHex(refRecord.raw)} · ${decodeAction(actionOf(refRecord)).label}`)] : null,
     ),
   );
 }

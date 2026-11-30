@@ -1,7 +1,9 @@
 /**
  * Minimal DOM to test under Node the views built with `dom.js` (`h`, `svg`):
  * elements, attributes, `dataset`, classes, listeners recorded but never fired,
- * and `querySelectorAll` for simple `tag.class[data-x]` selectors.
+ * `querySelectorAll` for simple `tag.class[data-x]` selectors, and
+ * `parentNode`, `matches`, `closest`, `contains`, `focus` (sets
+ * `document.activeElement`).
  * `installFakeDom()` defines `globalThis.document` and `globalThis.Node`.
  */
 
@@ -34,13 +36,34 @@ export class FakeNode {
     this.listeners.push([type, fn]);
   }
   append(...nodes) {
+    for (const n of nodes) n.parentNode = this;
     this.children.push(...nodes);
   }
   prepend(...nodes) {
+    for (const n of nodes) n.parentNode = this;
     this.children.unshift(...nodes);
   }
   replaceChildren(...nodes) {
     this.children = nodes.map((n) => (typeof n === 'string' ? Object.assign(new FakeNode('#text'), { text: n }) : n));
+    for (const n of this.children) n.parentNode = this;
+  }
+  /** Same selector forms as `querySelectorAll` (comma lists included). */
+  matches(selector) {
+    // `:hover`: the `hovered` flag set by a test.
+    if (selector === ':hover') return Boolean(this.hovered);
+    return this.tagName !== '#text' && selector.split(',').some((s) => matches(this, s.trim()));
+  }
+  /** Nearest ancestor (or itself) matching the selector, through `parentNode`. */
+  closest(selector) {
+    for (let n = this; n; n = n.parentNode ?? null) if (n.matches?.(selector)) return n;
+    return null;
+  }
+  contains(node) {
+    for (let n = node; n; n = n.parentNode ?? null) if (n === this) return true;
+    return false;
+  }
+  focus() {
+    if (globalThis.document) globalThis.document.activeElement = this;
   }
   set className(v) {
     this.setAttribute('class', v);

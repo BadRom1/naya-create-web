@@ -27,19 +27,25 @@
  * Public API:
  * - `ACTION_ICON_SHAPES`: id → shapes `[tag, attributes]`; `ACTION_ICON_IDS`.
  * - `USAGE_ICONS` (raw HID name → id), `SHORTCUT_ICONS` (shortcut key → id),
- *   `SPECIAL_ICONS` (transparent, no action, revert, clear).
+ *   `SPECIAL_ICONS` (transparent, no action, revert, clear), `MOUSE_ICONS`
+ *   (mouse button mask → id) and `COMBINED_ICONS` (combined value key of a
+ *   module gesture → id).
  * - `usageIconId(hidName) → id | null`.
  * - `shortcutFor(page, usage, modifiers) → shortcut | null`: combination
  *   exactly equal to a shortcut (same usage, same modifiers).
- * - `tileIcon(tile, { debug }) → info | null`: library tile.
+ * - `tileIcon(tile, { debug }) → info | null`: library tile (keys, shortcuts,
+ *   layers; mouse buttons and combined values of the gesture library).
  * - `actionIconInfo(decoded, { debug }) → info | null`: decoded action
  *   (`decodeAction`); plain key, exact shortcut, momentary layer (MO), or the
  *   tap of a hold-tap.
  * - `holdIconInfo(decoded, { debug }) → info | null`: hold (layer) of a hold-tap.
- * - `pickerSlotIcon(picker, slot, { debug }) → info | null`: panel slot.
+ * - `pickerSlotIcon(picker, slot, { debug }) → info | null`: panel slot (a
+ *   gesture's mouse button included).
  * - `actionIconSpec(id, { className? }) → { attrs, shapes } | null`: pure SVG description.
  * - `actionIcon(id, { className? }) → SVGElement | null`.
  * - `actionIconContent({ id, layer }) → Node`: the icon, followed by the number for a layer.
+ * - `MODIFIER_ICONS`, `comboParts(page, usage, modifiers) → parts`, `comboView(parts) → Node`:
+ *   combination rendering (modifier icons + key icon or text, or a shortcut's icon).
  */
 
 import { PAGE, usageName } from '../protocol/hid.js';
@@ -47,11 +53,19 @@ import { BEHAVIOUR } from '../protocol/records.js';
 import { h } from './dom.js';
 import { DOT, REVERT_SHAPES, circle, iconSvg, path as p, rect, strokeIconSpec } from './icons.js';
 import { SHORTCUTS } from './action-picker-model.js';
+import { plainUsageName } from './format.js';
 
 
 // Speaker (volume, mute) and tab window, reused.
 const SPEAKER = p('M4 9.5h3.2L11.5 6v12l-4.3-3.5H4Z');
 const TAB_WINDOW = [rect(3, 5, 18, 14, 2), p('M3 9h18M9 5v4')];
+// Mouse body (mouse buttons, pointer movements) and the divider between its buttons.
+const MOUSE_BODY = p('M12 3.5a5.5 5.5 0 0 0-5.5 5.5v6a5.5 5.5 0 0 0 11 0V9A5.5 5.5 0 0 0 12 3.5Z');
+const MOUSE_SPLIT = p('M6.5 10h11M12 3.5V10');
+// Pointer arrow, top left (pointer movements).
+const POINTER = p('M4.5 3.5v11l2.9-2.7 1.9 4.3 1.8-.8-1.9-4.2H13Z');
+// LED: the diode with its two legs (LED combined values).
+const LED = [p('M8.5 13.5V10a3.5 3.5 0 0 1 7 0v3.5Z'), p('M7 13.5h10M10.5 13.5v6M13.5 13.5v4.5')];
 // Brightness sun, offset to the top left to leave room for the + or −.
 const SUN = { x: 9.5, y: 10 };
 const SUN_CORE = circle(SUN.x, SUN.y, 3);
@@ -110,6 +124,28 @@ export const ACTION_ICON_SHAPES = Object.freeze({
   enter: [p('M19.5 5v7a2 2 0 0 1-2 2H5'), p('M9 10l-4 4 4 4')],
   // Tab: an arrow stopping against a vertical bar.
   tab: [p('M3.5 12h13M12.5 8l4 4-4 4'), p('M20 6v12')],
+  // Left modifiers (combinations): Ctrl ⌃ in a keycap, Shift ⇧ (hollow arrow), Alt ⌥, and for
+  // Win / Super a neutral diamond (no brand logo).
+  'mod-ctrl': [rect(3.5, 3.5, 17, 17, 3), p('M8 13.5l4-4.5 4 4.5')],
+  'mod-shift': [p('M12 3.5l8 8.5h-4.5v8h-7v-8H4Z')],
+  'mod-alt': [p('M3.5 7h5.5l6 10h5.5M14.5 7h6')],
+  'mod-win': [p('M12 3.5 20.5 12 12 20.5 3.5 12Z'), p('M12 8.5 15.5 12 12 15.5 8.5 12Z')],
+  // Mouse buttons (module gestures): the pressed button is filled.
+  'mouse-left': [MOUSE_BODY, MOUSE_SPLIT, p('M11.1 4.5A4.6 4.6 0 0 0 7.4 9v.1h3.7Z', DOT)],
+  'mouse-right': [MOUSE_BODY, MOUSE_SPLIT, p('M12.9 4.5A4.6 4.6 0 0 1 16.6 9v.1h-3.7Z', DOT)],
+  'mouse-middle': [MOUSE_BODY, p('M6.5 10h11'), rect(10.75, 5, 2.5, 4, 1.25, DOT)],
+  'mouse-side': [MOUSE_BODY, MOUSE_SPLIT, rect(3, 12, 2, 4.5, 1, DOT)],
+  // Combined values of a two-way gesture (both directions at once).
+  'scroll-vertical': [rect(6, 3.5, 12, 17, 2), p('M12 7.5v9M9.5 10 12 7.5l2.5 2.5M9.5 14l2.5 2.5 2.5-2.5')],
+  'scroll-horizontal': [rect(3.5, 6, 17, 12, 2), p('M7.5 12h9M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5')],
+  'pointer-vertical': [POINTER, p('M18.5 5v14M16.5 7l2-2 2 2M16.5 17l2 2 2-2')],
+  'pointer-horizontal': [POINTER, p('M4 20h16M6 18l-2 2 2 2M18 18l2 2-2 2')],
+  'volume-both': [SPEAKER, p('M15.5 8.5h5M18 6v5M15.5 16h5')],
+  'brightness-both': [SUN_CORE, sunRays(5, 6.5), p('M15.5 16.5h5M18 14v5M15.5 21h5')],
+  'arrows-vertical': [p('M12 3.5v17M7 8.5l5-5 5 5M7 15.5l5 5 5-5')],
+  'arrows-horizontal': [p('M3.5 12h17M8.5 7l-5 5 5 5M15.5 7l5 5-5 5')],
+  'led-brightness': [...LED, p('M12 2.5V4M5.6 5.1l1.1 1.1M18.4 5.1l-1.1 1.1M3.5 10.5H5M19 10.5h1.5')],
+  'led-speed': [...LED, p('M2.5 8h3M2 11h3.5M2.5 14h3M18.5 8h3M18.5 11h3.5M18.5 14h3')],
   // Layers
   layers: [p('M12 3.5 3 8l9 4.5L21 8Z'), p('M3 12l9 4.5 9-4.5'), p('M3 16l9 4.5 9-4.5')],
   // Key panel buttons
@@ -189,7 +225,92 @@ export const SPECIAL_ICONS = Object.freeze({
   clear: 'clear',
 });
 
+/** Left modifiers (`EDITOR_MODIFIERS` names) → icon. */
+export const MODIFIER_ICONS = Object.freeze({ LCTRL: 'mod-ctrl', LSHIFT: 'mod-shift', LALT: 'mod-alt', LGUI: 'mod-win' });
+const MODIFIER_ORDER = ['LCTRL', 'LSHIFT', 'LALT', 'LGUI'];
+
+/**
+ * Parts of a key or combination, for `comboView`: a recognised shortcut gives
+ * its own icon (`[{ icon, shortcut }]`); otherwise one icon per modifier
+ * (Ctrl, Shift, Alt, Win order), then the key icon, or its short text
+ * (`{ text }`) when it has none. No debug rule here: callers decide.
+ */
+export function comboParts(page, usage, modifiers = []) {
+  const s = shortcutFor(page, usage, modifiers);
+  if (s && SHORTCUT_ICONS[s.key]) return [{ icon: SHORTCUT_ICONS[s.key], shortcut: s }];
+  const parts = MODIFIER_ORDER.filter((m) => modifiers.includes(m)).map((m) => ({ icon: MODIFIER_ICONS[m] }));
+  // Right modifiers (read from the keyboard, never written here): their short name.
+  for (const m of modifiers.filter((x) => !MODIFIER_ORDER.includes(x))) parts.push({ text: plainUsageName(m) });
+  const name = usageName(page, usage);
+  const id = usageIconId(name);
+  parts.push(id ? { icon: id } : { text: plainUsageName(name) });
+  return parts;
+}
+
+/**
+ * Parts of a decoded action (`decodeAction`) for `comboView`, or null (text
+ * only): key or combination, momentary layer, tap of a hold-tap, transparent,
+ * no action, mouse button.
+ */
+export function actionParts(decoded) {
+  if (!decoded?.known) return null;
+  const params = decoded.params ?? {};
+  switch (decoded.type) {
+    case BEHAVIOUR.KEY_PRESS:
+      if (params.page !== PAGE.KEYBOARD && params.page !== PAGE.CONSUMER) return null;
+      return comboParts(params.page, params.usage, params.modifiers ?? []);
+    case BEHAVIOUR.MO:
+      return [{ icon: LAYER_ICON, layer: params.layer ?? null }];
+    case BEHAVIOUR.HOLD_TAP:
+      return params.tap ? actionParts(params.tap) : null;
+    case BEHAVIOUR.TRANS:
+      return [{ icon: SPECIAL_ICONS.trans }];
+    case BEHAVIOUR.NONE:
+      return [{ icon: SPECIAL_ICONS.none }];
+    case BEHAVIOUR.MOUSE:
+      return params.subtype === 3 && Object.hasOwn(MOUSE_ICONS, params.value) ? [{ icon: MOUSE_ICONS[params.value] }] : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Combination rendering (decorative, `aria-hidden`: the text label stays next
+ * to it or in the accessible name): icons of the modifiers, then the key icon
+ * or its short text, separated by thin « + ». Shared by the Keymap panel and
+ * slot, and by every view of a module gesture.
+ */
+export function comboView(parts, { className = '' } = {}) {
+  // Nothing to draw for a lone key without an icon: its text already follows.
+  if (!parts?.length || (parts.length === 1 && !parts[0].icon)) return null;
+  const nodes = [];
+  parts.forEach((part, i) => {
+    if (i) nodes.push(h('span', { class: 'combo-plus' }, '+'));
+    nodes.push(part.icon ? h('span', { class: 'combo-key combo-icon', 'data-part': part.icon }, actionIconContent({ id: part.icon, layer: part.layer ?? null })) : h('span', { class: 'combo-key combo-text' }, part.text));
+  });
+  return h('span', { class: `combo${className ? ` ${className}` : ''}`, 'aria-hidden': 'true' }, nodes);
+}
+
+/** Mouse buttons of a gesture (`MOUSE_BUTTONS` masks of `editor-model.js`). */
+export const MOUSE_ICONS = Object.freeze({ 1: 'mouse-left', 2: 'mouse-right', 4: 'mouse-middle', 8: 'mouse-side' });
+
+/** Combined values of a gesture (`COMBINED_VALUES` keys, plus `none` = no action on both directions). */
+export const COMBINED_ICONS = Object.freeze({
+  none: 'no-action',
+  scroll_vertical: 'scroll-vertical',
+  scroll_horizontal: 'scroll-horizontal',
+  pointer_vertical: 'pointer-vertical',
+  pointer_horizontal: 'pointer-horizontal',
+  volume: 'volume-both',
+  brightness: 'brightness-both',
+  arrows_vertical: 'arrows-vertical',
+  arrows_horizontal: 'arrows-horizontal',
+  led_brightness: 'led-brightness',
+  led_speed: 'led-speed',
+});
+
 export const usageIconId = (name) => USAGE_ICONS[name] ?? null;
+const ownIcon = (table, key) => (Object.hasOwn(table, key) ? table[key] : null);
 
 const LAYER_ICON = 'layers';
 const info = (id, layer = null, shortcut = null) => (id ? { id, layer, shortcut } : null);
@@ -214,6 +335,9 @@ function keyIcon(page, usage, modifiers = []) {
  */
 export function tileIcon(tile, { debug = false } = {}) {
   if (tile?.type === 'shortcut') return info(SHORTCUT_ICONS[tile.key] ?? null);
+  // Wide gesture tiles: icon next to the text, kept in debug mode as for shortcuts.
+  if (tile?.type === 'mouse') return info(ownIcon(MOUSE_ICONS, tile.button));
+  if (tile?.type === 'combined') return info(ownIcon(COMBINED_ICONS, tile.value));
   if (debug) return null;
   switch (tile?.type) {
     case 'usage':
@@ -268,6 +392,8 @@ export function pickerSlotIcon(picker, slot, { debug = false } = {}) {
       return info(SPECIAL_ICONS.trans);
     case 'none':
       return info(SPECIAL_ICONS.none);
+    case 'mouse':
+      return info(ownIcon(MOUSE_ICONS, tap.button));
     default:
       return null;
   }
