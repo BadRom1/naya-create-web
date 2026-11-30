@@ -1,11 +1,14 @@
 /**
  * @module ui/icons
  *
- * Icons of the modules screen, taken from NayaFlow with the user's consent:
- * Touch, Track and Tune module icons (24×24), Material "outlined" setting
- * icons (speed, trending_up, trending_flat, rotate_right, fitness_center,
- * vibration; Material Icons, Apache 2.0) and the Reset button icon. Only the
- * paths are reused; the colour follows the text (`currentColor`).
+ * Icons of the modules screen. Only the paths are reused; the colour follows
+ * the text (`currentColor`).
+ *
+ * - Touch, Track, Tune and Reset: paths taken from NayaFlow (© Naya), with no
+ *   known licence. They will be redrawn before any wide distribution.
+ * - speed, trending_up, trending_flat, rotate_right, fitness_center,
+ *   vibration: Material Icons ("outlined" style) by Google, Apache License 2.0
+ *   (https://www.apache.org/licenses/LICENSE-2.0); see THIRD_PARTY_NOTICES.md.
  *
  * Public API: `icon(name, { label?, className? }) → SVGElement | null`
  * (decorative, `aria-hidden`, unless `label` is given); `iconRootAttrs` and

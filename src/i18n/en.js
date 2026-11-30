@@ -1,5 +1,5 @@
-// Dictionnaire anglais (langue par défaut et de repli). Clés structurées par
-// fonctionnalité ; `{nom}` : paramètre ; `{ one, other }` : forme plurielle.
+// English dictionary (default and fallback locale). Keys are grouped by
+// feature; `{name}`: parameter; `{ one, other }`: plural form.
 export default {
   locale: {
     picker: {
@@ -656,7 +656,9 @@ export default {
     footer: {
       protocol: 'Protocol documented by observation (interoperability): no Naya code or binaries.',
       spec: 'Specification',
+      specHref: 'docs/PROTOCOL.md',
       readme: 'README',
+      readmeHref: 'README.md',
       debug: 'Debug mode',
     },
     dialog: {

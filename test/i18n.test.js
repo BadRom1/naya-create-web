@@ -3,7 +3,7 @@
 // left hard-coded in the code (outside the dictionaries).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 import en from '../src/i18n/en.js';
 import fr from '../src/i18n/fr.js';
@@ -294,6 +294,27 @@ test('data-i18n: translated content and attributes, simple tags only', () => {
   applyStaticTranslations(root);
   assert.equal(p.textContent, 'Dark theme');
   assert.equal(div.getAttribute('aria-label'), 'Language');
+});
+
+test('footer links: README and specification point to the documents of the current language', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<a href="README\.md" data-i18n="page\.footer\.readme" data-i18n-attr="href:page\.footer\.readmeHref">/);
+  assert.match(html, /<a href="docs\/PROTOCOL\.md" data-i18n="page\.footer\.spec" data-i18n-attr="href:page\.footer\.specHref">/);
+  const root = new FakeNode('div');
+  const readme = h('a', { dataset: { i18nAttr: 'href:page.footer.readmeHref' } });
+  const spec = h('a', { dataset: { i18nAttr: 'href:page.footer.specHref' } });
+  root.append(readme, spec);
+  setLocale('fr');
+  applyStaticTranslations(root);
+  assert.equal(readme.getAttribute('href'), 'README.fr.md');
+  assert.equal(spec.getAttribute('href'), 'docs/PROTOCOL.fr.md');
+  setLocale('en');
+  applyStaticTranslations(root);
+  assert.equal(readme.getAttribute('href'), 'README.md');
+  assert.equal(spec.getAttribute('href'), 'docs/PROTOCOL.md');
+  for (const target of ['README.md', 'README.fr.md', 'docs/PROTOCOL.md', 'docs/PROTOCOL.fr.md']) {
+    assert.ok(existsSync(new URL(`../${target}`, import.meta.url)), target);
+  }
 });
 
 // ---------------------------------------------------------------------------

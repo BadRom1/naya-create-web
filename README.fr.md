@@ -1,0 +1,169 @@
+# naya-create-web
+
+[English version](README.md)
+
+Outil libre, dans le navigateur, pour lire, sauvegarder et modifier la configuration des claviers **Naya Create** (clavier split, moitiés Left et Right).
+
+L'éditeur, Naya B.V., a fait faillite, et son outil officiel, NayaFlow, n'existe que sous Windows et macOS. Ce projet permet de garder la main sur son clavier depuis n'importe quel système, Linux compris, avec une page web statique : pas d'installation, pas de serveur applicatif, pas de compte. Il dialogue avec le clavier par **Web Serial**.
+
+> [!WARNING]
+> - **Projet indépendant, non affilié à Naya.** Expérimental : à utiliser à vos risques.
+> - **Une seule version de firmware a été vérifiée : 0.3.41.0.** C'est la seule observée dans les captures qui ont servi à documenter le protocole. Avec tout autre firmware, la page reste en **lecture seule**.
+
+## Prérequis
+
+- Un **navigateur de bureau basé sur Chromium** avec Web Serial : Chrome, Edge ou Chromium. Firefox et Safari ne prennent pas en charge Web Serial. Le mode démo n'en a pas besoin (testé sous Chromium seulement).
+- **NayaFlow fermé**, ainsi que tout autre programme qui utilise le clavier : le port série est exclusif.
+- Web Serial ne fonctionne que dans un contexte sécurisé : la page doit être servie en **https** ou depuis **localhost**. Elle ne fonctionne pas ouverte comme URL `file://`.
+- Sous Linux :
+  - votre utilisateur doit pouvoir ouvrir le port série du clavier (`/dev/ttyACM*`), en général en appartenant au groupe `dialout` : `sudo usermod -aG dialout $USER`, puis fermez la session et rouvrez-la ;
+  - non vérifié : Chromium installé en **snap** peut ne pas avoir accès aux ports série tant qu'une interface adéquate n'est pas connectée (`snap connections chromium`, puis par exemple `sudo snap connect chromium:raw-usb`). Un Chrome ou Chromium installé hors snap évite la question.
+
+## Lancement local
+
+La page est statique (HTML, CSS et modules ES natifs, sans dépendance ni étape de construction). Servez le dossier du dépôt avec n'importe quel serveur statique, par exemple :
+
+```sh
+python3 -m http.server 8000
+```
+
+puis ouvrez http://localhost:8000 dans Chrome, Edge ou Chromium. Les mêmes fichiers peuvent être publiés tels quels sur n'importe quel hébergement statique en https.
+
+## Utilisation pas à pas
+
+**L'écran.** Une barre du haut (connexion, état du clavier, bouton « Modifications (n) »), un rail à gauche pour passer d'une vue à l'autre (**Keymap**, **Modules**, **LED**, **Sauvegarde** ; les flèches haut et bas du clavier passent de l'une à l'autre), la zone principale, et un pied de page avec le lien vers ce document, l'interrupteur **Mode debug**, les boutons-icônes du **thème** (« Thème du système », « Clair », « Sombre ») et celui de la **langue** (EN, FR).
+
+- Le **mode normal** (par défaut) ne montre que ce qui sert à modifier le clavier, avec des libellés lisibles (« Couche 1 », « Maj ») et des icônes dessinées.
+- Le **mode debug** affiche le détail technique : index `0x..`, octets et trames, panneau « Appareil » détaillé, emplacements de modules, données brutes, « Éditeur détaillé », case de simulation et journal des trames.
+- Le mode debug, le thème et la langue sont mémorisés dans le navigateur. Sans choix mémorisé, le thème suit le système et la langue suit les langues préférées du navigateur (anglais si aucune n'est prise en charge).
+
+1. **Essayer sans clavier** : « Mode démo » (barre du haut) charge un profil d'exemple (`demo/demo-profile.json`) dans un faux clavier en mémoire. Toute l'interface fonctionne, écriture comprise ; un bandeau « DÉMO — aucun clavier » le rappelle.
+2. **Connecter** : branchez la moitié Left en USB, cliquez sur « Connecter le Create Left » et choisissez le port. Seule la moitié gauche (USB `37D1:0064`) est proposée ; la moitié Right n'est jamais ouverte.
+3. **Lecture seule d'abord** : la page détecte le clavier et lit tout le profil sans rien écrire. En mode normal, la barre du haut affiche un badge d'état (« prêt », « lecture seule » ou « problème », avec les raisons dans son info-bulle). La version du firmware et le panneau « Appareil » (problèmes de lecture, raisons qui bloquent l'écriture) n'apparaissent qu'en mode debug.
+4. **Exporter une sauvegarde** : dans la vue **Sauvegarde**, « Exporter la sauvegarde JSON » télécharge `naya-create-backup-AAAAMMJJ-HHMMSS.json`. Gardez-la : elle permet de revenir en arrière. « Exporter la version modifiée » enregistre les modifications en attente ; « Importer une sauvegarde… » charge une sauvegarde comme version à écrire (les différences sont toujours calculées par rapport à la lecture du clavier).
+5. **Modifier les touches** (seulement si l'écriture est autorisée, ou en démo) : dans **Keymap**, choisissez une couche, cliquez sur une touche, puis sur une tuile de la **bibliothèque d'actions** (à droite, ou sous le plateau sur un écran étroit). La bibliothèque a les onglets **Basique**, **Étendu**, **Couches** et **Raccourcis**, des groupes repliables et une recherche par nom ou mot-clé (« copier », « volume »). La tuile remplit l'emplacement actif du panneau de la touche :
+   - **Appui**, avec des pastilles Ctrl, Maj, Alt et Win pour en faire une combinaison ;
+   - **Appui long**, qui n'accepte qu'une couche (maintien = couche, appui court = la touche ; 200 ms, fixe) ;
+   - les boutons « Transparente » (pas sur la couche 0), « Aucune action » et « Rétablir la valeur lue ».
+
+   Les raccourcis sont décrits en Ctrl, comme sous Windows et Linux, sur les positions QWERTY. Tout se fait aussi au clavier (Tab entre dans le plateau, les flèches passent d'une touche ou d'une tuile à la voisine). Sur les couches au-dessus de 0, « ⌂ » rappelle la touche de la couche 0 à la même position. **« Trouver une touche »** surligne sur la couche 0 la touche sur laquelle vous appuyez sur le Naya : la détection passe par le navigateur, **rien n'est envoyé au clavier** ; Échap quitte le mode.
+6. **Modifier les modules et les LED** : voir « Modules » et « LED » ci-dessous.
+7. **Revoir les modifications** : « Modifications (n) » (n = nombre de différences avec la lecture) ouvre le tiroir « Modifications à écrire », qui montre un résumé lisible des modifications ; les commandes et leurs trames hexadécimales n'apparaissent qu'en mode debug. Il se ferme par le même bouton, par × ou par Échap. Après une écriture en échec, le bouton passe en rouge (« — échec de l'écriture ») et le tiroir se rouvre. En mode debug seulement, une case « Simulation (n'envoie rien) », décochée par défaut, transforme le bouton en « Simuler l’écriture » ; elle se décoche en quittant le mode debug.
+8. **Écrire** : cliquez sur « Écrire sur le clavier… ». Dans la confirmation, le bloc replié « Options » propose de **télécharger une sauvegarde du clavier avant d'écrire** (la lecture actuelle ; une copie datée est aussi gardée dans le stockage local du navigateur, 5 au plus). L'option est décochée par défaut et mémorisée ; le bloc « Options » s'ouvre de lui-même quand elle est active. Après les écritures, le profil est entièrement relu et comparé octet pour octet ; s'il est identique, la page envoie SET ACTIVITY TIMEOUTS avec les 12 octets lus au départ (comme NayaFlow), puis les relit. La relecture devient alors la nouvelle référence. L'écriture **n'est pas atomique** : les commandes déjà acquittées restent appliquées. Après une erreur ou un écart à la relecture, l'état du clavier est inconnu et l'écriture reste verrouillée jusqu'à la reconnexion ; pour revenir en arrière, reconnectez-vous puis importez votre sauvegarde.
+9. **Journal des trames** (mode debug) : le tiroir « Journal des trames », en bas, montre toutes les trames échangées dans les deux sens ; « Copier le journal » sert à signaler un problème.
+10. **Déconnecter** avant de débrancher le clavier ou de fermer la page. La page vous prévient si une opération est en cours ou si des modifications ne sont pas écrites.
+
+### Modules
+
+La vue **Modules** reprend l'écran de NayaFlow : la liste des configs (Touch, Track, Tune) à gauche, l'éditeur au centre avec les onglets « Gestes » et « Réglages ». Le type de chaque config vient de la liste des configs lue sur le clavier, jamais de son numéro.
+
+| Module | Réglage | Bornes (interface NayaFlow) | Défaut NayaFlow |
+|---|---|---|---|
+| Touch, Track, Tune | Vitesse de défilement | 1–100 | Touch 50, Track et Tune 10 |
+| Touch, Track, Tune | Vitesse du pointeur | 1–100 | 10 |
+| Touch, Track, Tune | Accélération du pointeur | 1–100 | 50 |
+| Touch, Track, Tune | Accélération du pointeur activée | activé / désactivé | activé |
+| Tune | Crans par tour | 5–170 | 72 |
+| Tune | Force des crans | 0–100 | 75 |
+| Tune | Crans activés | activé / désactivé | activé |
+
+- Les bornes sont celles de l'interface NayaFlow ; celles du firmware sont inconnues. Une valeur hors bornes ou non entière est refusée.
+- Les crans sont stockés comme un **angle** (`Math.trunc(360 / crans)`) : l'octet stocké fait foi, et un nombre de crans qui ne change pas l'angle n'écrit rien. NayaFlow peut afficher un autre nombre, gardé dans sa propre base.
+- « Reset » remet la valeur **lue sur le clavier** ; le défaut NayaFlow est indiqué dans l'info-bulle.
+- **Gestes** : sous-onglets par nombre de doigts (Touch), axes et boutons (Track), molette et doigts (Tune), une ligne par emplacement du firmware. Seuls les gestes visibles et non verrouillés dans NayaFlow sont modifiables, avec une touche, un raccourci (modificateurs gauches) ou un bouton de souris M1 à M4. Sur un axe combinable, le sélecteur « Action des deux sens » (« Valeur combinée » en mode debug) propose le catalogue de NayaFlow (défilement, déplacement du pointeur, volume, luminosité de l'écran, flèches, luminosité et vitesse des LED) et écrit les deux moitiés ensemble. Un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée complète. Les gestes masqués ou verrouillés dans NayaFlow restent en lecture seule. L'éditeur de gestes utilise un formulaire, pas la bibliothèque de la vue Keymap, car un geste a ses propres actions.
+- Un emplacement que vous ne modifiez pas garde ses octets lus ; réappliquer la même action n'écrit rien. Les encodages sont dans [`docs/PROTOCOL.fr.md`](docs/PROTOCOL.fr.md) (§9.5).
+- Défauts de NayaFlow vus en capture, non reproduits ici : « maintien du bouton 1 → F15 » sur le Track a été écrit à la place de l'**appui** (le maintien n'a pas d'emplacement propre, il n'est donc pas proposé) ; le pincement seul du Tune n'a jamais été écrit (NayaFlow ne l'écrit qu'en valeur combinée).
+
+### LED
+
+- Une carte LED par couche : le plateau colore chaque touche de la couleur de sa LED. Cliquez une touche (ou choisissez une LED par numéro), puis une couleur. Chacune des deux **barres lumineuses** (LED 0x58–0x6F et 0x70–0x87) prend une seule couleur pour toute la barre, comme dans NayaFlow. « Tout le clavier » donne une couleur à toutes les LED de la couche, ou de toutes les couches.
+- **Effet de la couche** : quatre boutons dessinés choisissent l'effet LED de la couche (Solid, Breathe, Spectrum, Swirl). La vitesse et la luminosité se règlent depuis le clavier, par les actions LED.
+- Chaque LED porte une teinte (0–359) et une saturation (0–100), **tronquées** depuis `#RRGGBB` comme en HSV. **La luminosité n'est pas transmise** : le clavier l'ignore, les couleurs sont donc affichées à pleine luminosité. Il n'existe pas de LED « éteinte » : noir, gris et blanc s'écrivent tous `00 00 00`, ce qui allume la LED en blanc.
+- Seules les LED modifiées sont écrites ; une grosse modification (une barre, une couche entière) est découpée en plusieurs commandes successives.
+
+## Sécurité
+
+- **Liste blanche des commandes** : chaque trame passe par une liste blanche avant d'être envoyée. Seules peuvent partir les lectures, quelques requêtes système, les écritures de données de couche, de config de module et de carte LED, l'effet LED d'une couche existante, et SET ACTIVITY TIMEOUTS avec les octets lus (pendant une écriture seulement). Rien d'autre (mise à jour de firmware, effacement complet, Bluetooth…) ne peut être envoyé. La liste blanche vérifie aussi le contenu des écritures LED et modules (numéros de LED, bornes de teinte et de saturation, type de config, gestes en lecture seule ou masqués, formes d'actions admises, bornes des valeurs).
+- **Écriture refusée** si la lecture n'est pas propre (trame inattendue, octets perdus, paquet manquant, structure anormale), si le firmware n'est pas 0.3.41.0, si le VID/PID USB ou l'écho de détection ne correspondent pas, ou si une écriture série est restée bloquée plus de 3 s.
+- **Écriture différentielle** : seuls les enregistrements modifiés sont envoyés, au format exact observé chez NayaFlow. Seules des formes d'actions déjà vues en capture sont acceptées.
+- **Arrêt à la première réponse inattendue** : toute réponse non conforme arrête l'écriture. L'écriture n'est pas atomique : les commandes déjà acquittées restent appliquées. Après une erreur ou un écart à la relecture, l'écriture reste verrouillée jusqu'à la reconnexion ; pour revenir en arrière, reconnectez-vous puis importez votre sauvegarde.
+- **Relecture** : après l'écriture, le profil est entièrement relu et comparé octet pour octet à la cible.
+- **Sauvegarde** : exportez une sauvegarde à tout moment ; une sauvegarde automatique avant chaque écriture est disponible en option.
+
+## Limites et inconnues
+
+- Pas de mise à jour de firmware, pas d'effacement complet (CLEAR ALL), pas de macros, pas de modification des listes de couches ou de configs autre que l'effet LED d'une couche (ni ajout, ni suppression, ni renommage de couche).
+- **Importer une sauvegarde** permet aussi, avec les mêmes règles que l'éditeur : les réglages et gestes des modules, les couleurs et effets LED, et sur les touches les actions déjà vues en capture (souris : boutons seulement ; hold-tap : maintien = MO, appui court sans modificateur, 200 ms, hold-preferred).
+- Chaque écriture de touches ou de module doit tenir en **un seul paquet de 242 octets au plus** : si une couche ou une config porte trop de modifications, le plan est refusé ; **écrivez en plusieurs fois**. Les couleurs LED sont découpées automatiquement.
+- **Disposition** : la position, la taille et le contour (simplifié en polygone) des touches ont été relevés à l'écran dans NayaFlow 1.25.1, puis arrondis (`src/ui/layout.js`). Restent approchés : la position des emplacements de modules au centre, l'attribution de 0x50 et 0x51 à la rangée « Float » grisée (supposés inutilisés) et la forme des coins. « Trouver une touche » aide à vérifier une position sur son propre clavier.
+- Le sens de certains octets (délais d'activité) est une **hypothèse**, signalée comme telle dans l'interface. Pour la saturation des LED, un écart d'une unité reste possible sur quelques couleurs à la limite d'un entier.
+- Les LED 0x4A–0x57, hors touches, sont listées par numéro ; leur position physique n'est pas vérifiée.
+- « Trouver une touche » ne peut pas trouver les touches de couche (MO), qui n'envoient aucun événement à l'ordinateur, ni Échap, qui quitte le mode ; certains raccourcis du système ou du navigateur ne peuvent pas être bloqués.
+- La moitié **Right** n'est jamais adressée ; tout passe par le Left.
+- Si le Left semble **désynchronisé** (pas de réponse, réponses incohérentes) : déconnectez, **éteignez-le puis rallumez-le**, et reconnectez.
+
+**Vérifié sur un vrai clavier** (un Create Left, firmware 0.3.41.0) ; chaque écriture a été acquittée et relue identique à la cible :
+
+- une lecture complète, identique octet pour octet à l'état relevé dans les captures NayaFlow, et une déconnexion puis reconnexion sans désynchronisation ;
+- l'écriture d'une touche puis son retour (une touche de la couche 2 passée à Mute, puis remise à l'origine), avec les délais d'activité réécrits à l'identique ; les trames sont celles qu'aurait envoyées NayaFlow et sont figées dans `test/real-flash.test.js` ;
+- un réglage de module (vitesse du pointeur du Touch modifiée puis rétablie), figé dans `test/modules.test.js` ;
+- des gestes et des valeurs combinées de modules, et des couleurs LED sur une touche et sur une barre lumineuse, figés dans `test/combined-values.test.js` ;
+- une couche entière d'une seule couleur, envoyée en plusieurs commandes LED successives (journal non conservé ; le découpage est testé dans `test/led-colors.test.js`) ;
+- les effets LED des couches (Breathe, Swirl, Solid, sur plusieurs couches ; journal non conservé ; les trames de NayaFlow sont reproduites dans `test/layer-effects.test.js`).
+
+Vérifiés seulement contre des rejeus de captures et le faux clavier : le hold-tap, les actions de couche (MO) et la restauration d'une sauvegarde.
+
+## Développement
+
+Prérequis : Node (version fixée par `mise.toml`). Aucune dépendance à installer.
+
+```sh
+mise install
+npm test
+```
+
+**Structure du code**
+
+- `src/protocol/`, `src/model/`, `src/device/` : noyau protocole (cadrage, liste blanche, enregistrements, profil, session, faux clavier, transport Web Serial). Le JSDoc en tête de chaque module décrit son API.
+- `src/model/module-settings.js` : la table unique des réglages et gestes des modules (index, bornes, encodage, emplacements modifiables, valeurs combinées), partagée par le modèle, la liste blanche et l'interface.
+- `src/ui/` : interface (modules ES natifs, sans framework). La logique sans DOM (modèles, `format.js`, `layout.js`, `keycodes.js`…) est testée sous Node ; les icônes dessinées sont dans `action-icons.js` et `button-icons.js`.
+- `src/i18n/` : dictionnaires `en.js` et `fr.js` (mêmes clés, vérifiées par les tests).
+- `test/` : `node --test test/*.test.js` (les fichiers de `test/helpers/` ne sont pas des tests), dont des rejeus de trames réelles anonymisées (`test/fixtures/*.json`).
+
+**Fixtures.** Les fixtures sont extraites de captures `strace` de NayaFlow (`strace -f -tt -xx -s 65536`). Les captures brutes ne sont jamais versionnées : seuls les fichiers JSON anonymisés le sont (UUID remplacés, BLE et autres catégories écartés). Pour les régénérer :
+
+```sh
+node tools/extract-fixtures.mjs /chemin/vers/les/captures [lecture ecriture retour modules gestes gestes2 led couleurs effets]
+```
+
+Sans nom, toutes les captures sont traitées. Les noms sont en français et servent à la fois d'arguments et de noms de fichiers : `<nom>` lit `strace-<nom>.txt` et écrit `test/fixtures/<nom>.json`.
+
+| Nom | Contenu gardé |
+|---|---|
+| `lecture` | lecture complète du profil, trames REMAP et SYSTEM |
+| `ecriture` | sessions d'écriture de touches, trames REMAP et SYSTEM |
+| `retour` | relecture de l'état modifié, puis écriture de retour à l'origine |
+| `modules` | écritures de réglages de modules : trames des configs de modules seulement |
+| `gestes` | écritures de gestes de modules : trames des configs de modules seulement |
+| `gestes2` | valeurs combinées choisies dans NayaFlow : trames des configs de modules seulement |
+| `led` | valeurs combinées LED sur des gestes : trames des configs de modules seulement |
+| `couleurs` | écritures de couleurs LED : trames des configs de modules et des cartes LED |
+| `effets` | effets LED des couches : trames de la liste des couches seulement |
+
+**Profil de démonstration.** Régénérez `demo/demo-profile.json` à partir de la fixture `lecture` avec `node tools/make-demo-profile.mjs`.
+
+Voir aussi [`CONTRIBUTING.md`](CONTRIBUTING.md) (en anglais).
+
+## Documentation du protocole
+
+Le protocole série (« ProtocolCDC »), tel qu'observé entre NayaFlow et le clavier, est documenté dans [`docs/PROTOCOL.fr.md`](docs/PROTOCOL.fr.md) : cadrage, commandes, formats de données, séquence d'écriture, et ce qui est confirmé ou reste une hypothèse.
+
+## Licence
+
+GPL-3.0-or-later. Voir [`LICENSE`](LICENSE).
+
+## Marques et interopérabilité
+
+« Naya » et « Naya Create » sont des marques de leurs détenteurs respectifs ; elles sont citées ici uniquement pour désigner le matériel pris en charge. Ce projet vise l'interopérabilité avec du matériel dont l'éditeur a disparu. Le protocole a été documenté par observation des échanges entre NayaFlow et le clavier ; ce dépôt ne contient **aucun code ni binaire de Naya**, en dehors des tracés d'icônes cités ci-dessous.
+
+La disposition du plateau de touches reproduit celle de NayaFlow à partir de positions et de tailles relevées à l'écran ; les contours sont redessinés ici. L'écran des réglages des modules reprend la mise en page de NayaFlow. Les icônes Touch, Track, Tune et Reset (dans `src/ui/icons.js`) sont des tracés repris de NayaFlow (© Naya), sans licence connue ; elles seront redessinées avant toute diffusion large. Les icônes des réglages des modules sont des Material Icons (licence Apache 2.0), voir [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) (en anglais). Toutes les autres icônes sont dessinées pour le projet.

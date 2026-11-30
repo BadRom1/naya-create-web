@@ -1,5 +1,5 @@
-// Dictionnaire français. Mêmes clés et mêmes paramètres que en.js (vérifié par
-// test/i18n.test.js) ; les textes sont ceux de l'interface d'origine.
+// French dictionary. Same keys and same parameters as en.js (checked by
+// test/i18n.test.js); the texts are those of the original interface.
 export default {
   locale: {
     picker: {
@@ -623,7 +623,9 @@ export default {
     footer: {
       protocol: 'Protocole documenté par observation (interopérabilité) : aucun code ni binaire de Naya.',
       spec: 'Spécification',
+      specHref: 'docs/PROTOCOL.fr.md',
       readme: 'Lisez-moi',
+      readmeHref: 'README.fr.md',
       debug: 'Mode debug',
     },
     dialog: {

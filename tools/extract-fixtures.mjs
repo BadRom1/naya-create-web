@@ -41,7 +41,7 @@
  * Rerun (from any directory):
  *
  *   node /path/to/naya-create-web/tools/extract-fixtures.mjs \
- *     "/path/to/Naya flow/analysis" [lecture ecriture retour modules gestes gestes2 led couleurs effets]
+ *     "/path/to/captures" [lecture ecriture retour modules gestes gestes2 led couleurs effets]
  *
  * Without a name, every capture is processed: the directory must contain
  * strace-lecture.txt, strace-ecriture.txt, strace-retour.txt,
@@ -68,6 +68,9 @@ const isColorFrame = (frame) => frame.type === 0x30 && COLOR_CMDS.has(frame.cmd)
 const LAYER_LIST_CMDS = new Set([0x1001, 0x1002]);
 const isLayerListFrame = (frame) => frame.type === 0x30 && LAYER_LIST_CMDS.has(frame.cmd);
 
+// The fixture descriptions below stay in French: they are written verbatim into
+// the committed test/fixtures/*.json, which cannot be regenerated without the
+// original captures.
 const EFFECTS_DESCRIPTION =
   'Trames complètes du port du Left limitées à la liste des couches : READ LAYER LIST (0x1001), WRITE LAYER LIST (0x1002) et leurs réponses, dans l’ordre chronologique. UUID des lectures et des écritures remplacés par des valeurs fictives (CHK recalculé).';
 
@@ -123,7 +126,7 @@ function unescape(s) {
     const n = s[i + 1];
     if (n === 'x') {
       const h = s.slice(i + 2, i + 4);
-      if (!/^[0-9a-fA-F]{2}$/.test(h)) throw new Error(`échappement \\x invalide : ${s.slice(i, i + 4)}`);
+      if (!/^[0-9a-fA-F]{2}$/.test(h)) throw new Error(`invalid \\x escape: ${s.slice(i, i + 4)}`);
       out.push(parseInt(h, 16));
       i += 4;
     } else if (n in esc) {
@@ -135,7 +138,7 @@ function unescape(s) {
       out.push(parseInt(s.slice(i + 1, j), 8) & 0xff);
       i = j;
     } else {
-      throw new Error(`échappement inconnu \\${n}`);
+      throw new Error(`unknown escape \\${n}`);
     }
   }
   return Uint8Array.from(out);
@@ -251,9 +254,9 @@ async function extract(file, keep = () => true) {
     }
     if (ret <= 0) continue;
     const s = STR_RE.exec(full);
-    if (!s) throw new Error(`${file} : ${sc}(${fd}) = ${ret} sans chaîne lisible`);
+    if (!s) throw new Error(`${file}: ${sc}(${fd}) = ${ret} without a readable string`);
     const data = unescape(s[1]);
-    if (data.length < ret) throw new Error(`${file} : chaîne tronquée par strace (${data.length}/${ret})`);
+    if (data.length < ret) throw new Error(`${file}: string truncated by strace (${data.length}/${ret})`);
     const dir = sc === 'write' ? 'H>K' : 'K>H';
     const id = `${fd}/${dir}`;
     if (!streams.has(id)) streams.set(id, new Stream(fd, dir, sink));
@@ -297,22 +300,22 @@ function anonymize(kept, seenUuids) {
         (dir === 'H>K' && frame.cmd === WRITE_LAYER_LIST));
     if (!isList) return { dir, raw: frame.raw };
     const isLayerList = frame.cmd === READ_LAYER_LIST || frame.cmd === WRITE_LAYER_LIST;
-    if (frame.id !== 0 || frame.status !== 0) throw new Error('réponse de liste en plusieurs paquets : non prévue');
+    if (frame.id !== 0 || frame.status !== 0) throw new Error('multi-packet list response: not supported');
     const data = frame.data.slice();
-    if (data[0] !== 0) throw new Error('liste sans octet 00 en tête');
+    if (data[0] !== 0) throw new Error('list without a leading 00 byte');
     let i = 1;
     while (i < data.length) {
-      if (i + 4 > data.length) throw new Error('liste tronquée');
+      if (i + 4 > data.length) throw new Error('truncated list');
       const index = data[i];
       const n = data[i + 3];
-      if (i + 4 + n > data.length) throw new Error('entrée de liste tronquée');
+      if (i + 4 + n > data.length) throw new Error('truncated list entry');
       if (n === 16) {
         let fake;
         if (isLayerList) {
-          if (index > 2) throw new Error(`couche ${index} : pas d'UUID fictif prévu`);
+          if (index > 2) throw new Error(`layer ${index}: no fake UUID defined`);
           fake = index + 1;
         } else {
-          if (index < 1 || index > 3) throw new Error(`config ${index} : pas d'UUID fictif prévu`);
+          if (index < 1 || index > 3) throw new Error(`config ${index}: no fake UUID defined`);
           fake = index + 3;
         }
         seenUuids.add(toHex(data.subarray(i + 4, i + 20), ''));
@@ -322,7 +325,7 @@ function anonymize(kept, seenUuids) {
         uuid[15] = fake;
         data.set(uuid, i + 4);
       } else if (!(frame.cmd === READ_MODULE_CONFIG_LIST && index === 0 && n === 5 && data.subarray(i + 4, i + 9).every((b) => b === 0))) {
-        throw new Error(`entrée de liste inattendue (index ${index}, nom de ${n} octets)`);
+        throw new Error(`unexpected list entry (index ${index}, name of ${n} bytes)`);
       }
       i += 4 + n;
     }
@@ -337,24 +340,24 @@ function postCheck(name, frames, seenUuids) {
   const fakes = new Set([1, 2, 3, 4, 5, 6].map((n) => `000000000000400080000000000000${n.toString(16).padStart(2, '0')}`));
   for (const u of seenUuids) {
     if (fakes.has(u)) continue; // capture already anonymised
-    if (all.includes(u)) throw new Error(`${name} : un UUID d'origine subsiste`);
+    if (all.includes(u)) throw new Error(`${name}: an original UUID remains`);
   }
   for (const f of frames) {
     const fr = decodeFrame(f.raw); // throws on a wrong CHK or EOT
-    if (!KEPT_TYPES.has(fr.type)) throw new Error(`${name} : TYPE 0x${fr.type.toString(16)} inattendu`);
-    for (const a of [fr.src, fr.dst]) if (a !== HOST && a !== LEFT) throw new Error(`${name} : adresse inattendue`);
+    if (!KEPT_TYPES.has(fr.type)) throw new Error(`${name}: unexpected TYPE 0x${fr.type.toString(16)}`);
+    for (const a of [fr.src, fr.dst]) if (a !== HOST && a !== LEFT) throw new Error(`${name}: unexpected address`);
   }
 }
 
 async function main() {
   const [dir, ...names] = process.argv.slice(2);
   if (!dir) {
-    console.error('usage : node tools/extract-fixtures.mjs <dossier des captures strace> [lecture|ecriture|retour|modules|gestes|gestes2|led|couleurs|effets …]');
+    console.error('usage: node tools/extract-fixtures.mjs <strace capture directory> [lecture|ecriture|retour|modules|gestes|gestes2|led|couleurs|effets …]');
     process.exit(2);
   }
   const unknown = names.filter((n) => !CAPTURES.some(([name]) => name === n));
   if (unknown.length) {
-    console.error(`capture inconnue : ${unknown.join(', ')}`);
+    console.error(`unknown capture: ${unknown.join(', ')}`);
     process.exit(2);
   }
   const selected = names.length ? CAPTURES.filter(([name]) => names.includes(name)) : CAPTURES;
@@ -376,9 +379,9 @@ async function main() {
     const out = path.join(outDir, `${name}.json`);
     await writeFile(out, text + '\n');
     console.log(
-      `${name} : ${frames.length} trames gardées, fd du Left ${leftFds.join('/')}, ` +
-        `${discarded.bytes} octets jetés, ${discarded.invalid} trames invalides, ` +
-        `${foreignOnLeft} trames d'autres adresses, ${(text.length / 1024).toFixed(0)} Ko, ${Date.now() - t0} ms`,
+      `${name}: ${frames.length} frames kept, Left fd ${leftFds.join('/')}, ` +
+        `${discarded.bytes} bytes dropped, ${discarded.invalid} invalid frames, ` +
+        `${foreignOnLeft} frames from other addresses, ${(text.length / 1024).toFixed(0)} KB, ${Date.now() - t0} ms`,
     );
   }
 }

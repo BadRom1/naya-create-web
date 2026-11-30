@@ -19,10 +19,11 @@ import { readEpisodes } from '../test/helpers/fixtures.js';
 const OUT = new URL('../demo/demo-profile.json', import.meta.url);
 
 const [first] = readEpisodes('lecture');
-if (!first) throw new Error('aucune lecture complète dans la fixture lecture.json');
+if (!first) throw new Error('no complete read in the fixture lecture.json');
 
 const backup = toBackup(first.profile, {
   createdAt: '2026-11-25T00:00:00.000Z',
+  // Kept as is: written verbatim into the committed demo/demo-profile.json.
   source: 'test/fixtures/lecture.json (première lecture complète)',
   demo: true,
 });
@@ -31,4 +32,4 @@ fromBackup(JSON.parse(JSON.stringify(backup)));
 
 await mkdir(new URL('./', OUT), { recursive: true });
 await writeFile(OUT, `${JSON.stringify(backup, null, 2)}\n`);
-console.log(`écrit : ${fileURLToPath(OUT)}`);
+console.log(`written: ${fileURLToPath(OUT)}`);
