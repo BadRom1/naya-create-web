@@ -115,7 +115,10 @@ test('gate: modifier hold accepted, everything else refused', () => {
   refused('03 15 01 01 00 c8 00 e1 00 07 00 01 00 00 00 04 00 07 00 00 00 00 00', /p2/);
   // Flavour or term other than the captured ones.
   refused('03 15 01 01 01 c8 00 e1 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00', /flavour/);
-  refused('03 15 01 01 00 2c 01 e1 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00', /tapping term/);
+  refused('03 15 01 01 00 e9 03 e1 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00', /tapping term\) 1001 ms outside 100\.\.1000/);
+  refused('03 15 01 01 00 63 00 e1 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00', /99 ms/);
+  // Per-key delay 100..1000 ms (200 by default) accepted.
+  assert.deepEqual(problems('03 15 01 01 00 2c 01 e1 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00'), []);
   // Modifiers on the tap.
   refused('03 15 01 01 00 c8 00 e1 00 07 00 00 00 00 00 04 00 07 01 00 00 00 00', /modifiers on the tap/);
   // Hold TO, TG, OSL (layer actions other than MO) stay refused.

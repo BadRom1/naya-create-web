@@ -157,7 +157,15 @@ test('editor: round trip action → form → action', () => {
   assert.equal(toHex(buildAction(s7, ctx(0))), toHex(actionOf(k7)));
   // Forms outside the v1 editor: flagged.
   assert.equal(editorStateFromAction([0x0f, 8, 3, 0, 0, 0, 2, 0, 0, 0], ctx(0)).supported, false);
-  assert.equal(editorStateFromAction(encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 250 }), ctx(0)).supported, false);
+  assert.equal(editorStateFromAction(encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 1001 }), ctx(0)).supported, false);
+  // Per-key delay 100..1000 ms (200 by default): represented, kept by the round trip.
+  for (const termMs of [100, 250, 1000]) {
+    const held = encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs });
+    const s = editorStateFromAction(held, ctx(0));
+    assert.equal(s.supported, true, String(termMs));
+    assert.equal(s.termMs, termMs);
+    assert.equal(toHex(buildAction(s, ctx(0))), toHex(held));
+  }
 });
 
 test('editor: readable errors', () => {
@@ -186,7 +194,7 @@ test('log and list names', async () => {
   assert.equal(formatListName(new Uint8Array(5)), '00 00 00 00 00');
 });
 
-test('M1: the editor hold-tap has no tap modifier and no other flavour or term', () => {
+test('M1: the editor hold-tap has no tap modifier and no other flavour; term 200 by default, 100..1000 accepted', () => {
   // Even if the form state keeps modifiers (from a combo), the tap carries none.
   const action = buildAction({ kind: 'holdtap', layer: 2, page: 0x07, usage: 0x28, mods: ['LCTRL'] }, ctx(1));
   const d = decodeAction(action);
@@ -196,7 +204,8 @@ test('M1: the editor hold-tap has no tap modifier and no other flavour or term',
   assert.deepEqual(writableKeyActionProblems(action, ctx(1)), []);
   // A hold-tap read in another form is not taken over as is by the editor.
   for (const other of [
-    encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 250 }),
+    encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 99 }),
+    encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 1001 }),
     encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, flavour: 2 }),
     encodeHoldTap({ layer: 2, tap: { usage: 0x28, mods: 0x01 } }),
   ]) {

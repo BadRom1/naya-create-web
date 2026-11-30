@@ -249,8 +249,10 @@ test('M1: mouse limited to buttons, hold-tap limited to the captured form', () =
   const ok = encodeHoldTap({ layer: 2, tap: { usage: 0x28 } });
   assert.equal(toHex(ok.subarray(0, 7)), '03 15 05 01 00 c8 00');
   assert.equal(diffToWritePlan(original, setKey(original, 1, 5, ok)).length, 1);
-  refuses(original, onKey(encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 250 })), /tapping term 250 ms jamais observé/);
+  // Per-key delay: 100..1000 ms accepted (200 by default), outside refused.
+  for (const termMs of [100, 150, 250, 1000]) assert.equal(diffToWritePlan(original, onKey(encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs }))).length, 1, String(termMs));
+  for (const termMs of [0, 99, 1001]) refuses(original, onKey(encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: termMs || 1 }).map((x, i) => (i === 5 ? termMs & 0xff : i === 6 ? termMs >> 8 : x))), new RegExp(`délai \\(tapping term\\) de ${termMs} ms hors de 100\\.\\.1000 ms`));
   refuses(original, onKey(encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, flavour: 1 })), /flavour 1 jamais observée/);
   refuses(original, onKey(encodeHoldTap({ layer: 2, tap: { usage: 0x28, mods: 0x02 } })), /modificateurs sur le tap/);
-  assert.throws(() => setKey(original, 1, 5, encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 150 })), fr(/tapping term 150/));
+  assert.throws(() => setKey(original, 1, 5, encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 1001 })), fr(/tapping term\) de 1001/));
 });

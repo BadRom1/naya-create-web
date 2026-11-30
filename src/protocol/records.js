@@ -44,7 +44,17 @@
  *   `encodeHoldTap({layer, tap: {usage, page, mods}, termMs = 200, flavour = 0})`,
  *   `encodeModTap({modifier, tap: {usage, page, mods}, termMs = 200, flavour = 0})`
  *   (hold = a modifier key, verified on the keyboard, see below).
- * - `HOLD_TAP_FLAVOUR` (0), `HOLD_TAP_TERM_MS` (200): the only writable hold-tap shape.
+ * - `HOLD_TAP_FLAVOUR` (0): the only writable flavour. `DEFAULT_TAPPING_TERM_MS` (200):
+ *   default tapping term (NayaCore's global value). `TAPPING_TERM_MIN` /
+ *   `_MAX` (100..1000 ms): per-key terms accepted when writing a hold-tap or a
+ *   0x10 wrapper (NayaCore only writes one global term; a per-key value was
+ *   verified on the keyboard on 2026-12-01, docs/PROTOCOL.md §9.3);
+ *   `isExperimentalTerm(ms)` (historical name: term other than 200 ms),
+ *   `isWritableTerm(ms)`.
+ * - Per-key term helpers: `holdTapTermOf(action) → ms | null` (a hold-tap, or
+ *   the hold-tap inside a 0x10 wrapper), `withTappingTerm(action, ms)`: the
+ *   same action with every term set to `ms` (wrapper term and inner or bare
+ *   hold-tap term; other actions returned unchanged).
  * - Mod-tap: a hold-tap whose hold is key_press (TYPE 0x01) of a
  *   single modifier key, payload `[E0..E7] 00 07 00`, p2 = 0, as NayaCore
  *   serialises a `modifier` binding on the hold side (G, FUN_140372350); written by
@@ -56,8 +66,9 @@
  *   `params = { termMs, innerType, inner }` (`inner` decoded with the LEN
  *   re-inserted: inner LEN = record LEN − 3); `encodeDoubleTapWrapper(inner, termMs = 200)`,
  *   `unwrapDoubleTap(action) → inner | null`, `isDoubleTapWrapper(action)`,
- *   `doubleTapTermOf(action) → ms | null`, `DOUBLE_TAP_TERM_MS` (200),
- *   `DOUBLE_TAP_TERM_MIN` / `_MAX` (1..5000 ms, accepted when writing).
+ *   `doubleTapTermOf(action) → ms | null`; the wrapper's term follows the
+ *   per-key term rules above (default `DEFAULT_TAPPING_TERM_MS`, 100..1000 ms
+ *   accepted when writing).
  * - `writableSecondSlotActionProblems(action, { layer, layerIndices }) → msg[]`:
  *   gate of a second-set record 0x52+k (double tap of key k): `07 00`, or a
  *   0x10 wrapper of a plain key action or none (no hold-tap, no transparent).
@@ -477,9 +488,30 @@ export function decodeAction(action) {
   }
 }
 
-/** Hold-tap: flavour (hold-preferred) and tapping term of the only captured shape (§9.3). */
+/** Hold-tap flavour (hold-preferred) of the only captured shape (§9.3). */
 export const HOLD_TAP_FLAVOUR = 0;
-export const HOLD_TAP_TERM_MS = 200;
+/** Default tapping term (NayaCore's global value), written in every hold-tap and 0x10 wrapper by default. */
+export const DEFAULT_TAPPING_TERM_MS = 200;
+/**
+ * Per-key tapping term accepted when writing (hold-tap and 0x10 wrapper).
+ * NayaCore writes one global term (default 200 ms) in every term field; the
+ * firmware honours a per-key value (verified on the keyboard on 2026-12-01).
+ */
+export const TAPPING_TERM_MIN = 100;
+export const TAPPING_TERM_MAX = 1000;
+
+/**
+ * True for a term other than the default 200 ms. Historical name: such terms
+ * were marked experimental until verified on the keyboard (2026-12-01).
+ */
+export function isExperimentalTerm(ms) {
+  return ms !== DEFAULT_TAPPING_TERM_MS;
+}
+
+/** True for a per-key term that may be written: an integer in 100..1000 ms. */
+export function isWritableTerm(ms) {
+  return Number.isInteger(ms) && ms >= TAPPING_TERM_MIN && ms <= TAPPING_TERM_MAX;
+}
 
 /** Confirmed modifier mask: LCTRL, LSHIFT, LALT, LGUI. */
 export const ALLOWED_MODS_MASK = 0x0f;
@@ -611,9 +643,10 @@ function holdTapBytes(holdType, holdP1, { tap, termMs, flavour }) {
  * Hold-tap (TYPE 0x03, LEN 21) with hold = MO(layer) and tap = HID key, the
  * only combination seen in captures. The encoder accepts other flavours and
  * terms (decoding, tests); `writableKeyActionProblems` only allows writing
- * flavour 0, 200 ms and a tap without modifier.
+ * flavour 0, a term of 100..1000 ms (200 by default) and a tap without
+ * modifier.
  */
-export function encodeHoldTap({ layer, tap, termMs = HOLD_TAP_TERM_MS, flavour = HOLD_TAP_FLAVOUR }) {
+export function encodeHoldTap({ layer, tap, termMs = DEFAULT_TAPPING_TERM_MS, flavour = HOLD_TAP_FLAVOUR }) {
   checkLayer(layer);
   return holdTapBytes(BEHAVIOUR.MO, u32le(layer), { tap, termMs, flavour });
 }
@@ -642,7 +675,7 @@ export function isModTapHoldParams(holdParams) {
  * (G, FUN_140372350): `03 15 01 01 [flavour] [term] [E0..E7] 00 07 00 00 00 00 00
  * [tap p1] 00 00 00 00`. Same tap, flavour and term rules as `encodeHoldTap`.
  */
-export function encodeModTap({ modifier, tap, termMs = HOLD_TAP_TERM_MS, flavour = HOLD_TAP_FLAVOUR }) {
+export function encodeModTap({ modifier, tap, termMs = DEFAULT_TAPPING_TERM_MS, flavour = HOLD_TAP_FLAVOUR }) {
   if (!MOD_TAP_HOLD_USAGES.includes(modifier)) throw localizedError(RangeError, 'errors.records.modTapHold', { usage: String(modifier?.toString?.(16) ?? modifier) });
   return holdTapBytes(BEHAVIOUR.KEY_PRESS, concatBytes(u16le(modifier), PAGE.KEYBOARD, 0), { tap, termMs, flavour });
 }
@@ -659,18 +692,12 @@ export function isModTapAction(action) {
   return d.type === BEHAVIOUR.HOLD_TAP && d.params.holdType === BEHAVIOUR.KEY_PRESS && d.params.tapType === BEHAVIOUR.KEY_PRESS && isModTapHoldParams(d.params.holdParams);
 }
 
-/** Tapping term of a 0x10 wrapper written by default (NayaCore's global tapping term, G). */
-export const DOUBLE_TAP_TERM_MS = 200;
-/** Accepted range of a 0x10 wrapper's term when writing (0 refused). */
-export const DOUBLE_TAP_TERM_MIN = 1;
-export const DOUBLE_TAP_TERM_MAX = 5000;
-
 /**
  * Double tap (G, NayaCore `Key::serializeBindingData`; verified on the
  * keyboard on 2026-11-30): wraps an action `[TYPE][LEN][data]` in TYPE 0x10:
  * `10 [3 + LEN] [term u16 LE] [TYPE] [data]` (the inner LEN byte is dropped).
  */
-export function encodeDoubleTapWrapper(inner, termMs = DOUBLE_TAP_TERM_MS) {
+export function encodeDoubleTapWrapper(inner, termMs = DEFAULT_TAPPING_TERM_MS) {
   const bytes = inner instanceof Uint8Array ? inner : Uint8Array.from(inner);
   if (bytes.length < 2 || bytes[1] !== bytes.length - 2) throw localizedError(RangeError, 'errors.records.doubleTapInner');
   if (bytes[0] === BEHAVIOUR.DOUBLE_TAP) throw localizedError(RangeError, 'errors.records.doubleTapNested');
@@ -700,11 +727,50 @@ export function doubleTapTermOf(action) {
   return unwrapDoubleTap(action) ? readU16le(action, 2) : null;
 }
 
-/** Problems of the wrapper itself (term), shared by the wire and shadow gates. */
+/** True for a well-formed hold-tap `[03][15][21 bytes]`. */
+const isHoldTapBytes = (bytes) => bytes.length === 23 && bytes[0] === BEHAVIOUR.HOLD_TAP && bytes[1] === 21;
+/** Offset of the term (u16 LE) in a hold-tap action: `03 15 [hold TYPE] [tap TYPE] [flavour] [term]`. */
+const HOLD_TAP_TERM_OFFSET = 5;
+
+/**
+ * Term (ms) of a hold-tap action, or of the hold-tap inside a well-formed
+ * 0x10 wrapper; null otherwise. Never throws.
+ */
+export function holdTapTermOf(action) {
+  const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action ?? []);
+  const inner = unwrapDoubleTap(bytes) ?? bytes;
+  return isHoldTapBytes(inner) ? readU16le(inner, HOLD_TAP_TERM_OFFSET) : null;
+}
+
+/**
+ * `action` with every tapping term set to `termMs`: the term of a 0x10
+ * wrapper and of the hold-tap inside it, or of a bare hold-tap. Other actions
+ * (and malformed wrappers) are returned unchanged. Only the term bytes change.
+ */
+export function withTappingTerm(action, termMs) {
+  const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
+  if (!Number.isInteger(termMs) || termMs < 1 || termMs > 0xffff) throw localizedError(RangeError, 'errors.records.tappingTerm', { term: String(termMs) });
+  const inner = unwrapDoubleTap(bytes);
+  if (inner) return encodeDoubleTapWrapper(withTappingTerm(inner, termMs), termMs);
+  if (!isHoldTapBytes(bytes)) return bytes;
+  const out = bytes.slice();
+  out.set(u16le(termMs), HOLD_TAP_TERM_OFFSET);
+  return out;
+}
+
+/**
+ * Problems of the wrapper itself, shared by the wire and shadow gates: term
+ * in 100..1000 ms, and equal to the term of a hold-tap inside it (NayaCore
+ * writes one value in both places).
+ */
 function wrapperProblems(d) {
   const { termMs } = d.params;
-  if (termMs < DOUBLE_TAP_TERM_MIN || termMs > DOUBLE_TAP_TERM_MAX) {
-    return [msg('protocol.problems.doubleTapTerm', { term: termMs, min: DOUBLE_TAP_TERM_MIN, max: DOUBLE_TAP_TERM_MAX })];
+  if (!isWritableTerm(termMs)) {
+    return [msg('protocol.problems.doubleTapTerm', { term: termMs, min: TAPPING_TERM_MIN, max: TAPPING_TERM_MAX })];
+  }
+  const inner = d.params.inner;
+  if (inner?.type === BEHAVIOUR.HOLD_TAP && inner.known && inner.params.termMs !== termMs) {
+    return [msg('protocol.problems.doubleTapInnerTerm', { term: termMs, hold: inner.params.termMs })];
   }
   return [];
 }
@@ -712,7 +778,7 @@ function wrapperProblems(d) {
 /**
  * Problems that forbid writing `action` to a second-set record
  * 0x52+k (the double tap of key k) of layer `layer`. Allowed: no action
- * (`07 00`, clears the double tap) or a 0x10 wrapper (term 1..5000 ms) whose
+ * (`07 00`, clears the double tap) or a 0x10 wrapper (term 100..1000 ms) whose
  * inner action is one a plain key accepts (`writableKeyActionProblems`),
  * except hold-tap (tap-hold side, not supported) and transparent, or no
  * action. Anything else is refused. Consistency with the wire record k is
@@ -797,11 +863,12 @@ function keyPressProblems(usage, page, mods, options) {
  * right-hand modifiers elsewhere, never-seen
  * sub-codes, mouse actions other than a button (subtype 3) and any hold-tap
  * other than MO + key or single modifier key + key, flavour 0,
- * 200 ms, tap without modifier are refused.
+ * term 100..1000 ms (200 by default), tap without
+ * modifier are refused.
  * Also forbidden: trans on layer 0, and any reference to a layer missing from
- * `layerIndices`. Also allowed: a 0x10 double-tap wrapper (term 1..5000 ms)
- * whose inner action passes these same checks (wire record of a key that has
- * a double tap).
+ * `layerIndices`. Also allowed: a 0x10 double-tap wrapper (term 100..1000 ms,
+ * equal to the term of a hold-tap inside it) whose inner action passes these
+ * same checks (wire record of a key that has a double tap).
  */
 export function writableKeyActionProblems(action, { layer, layerIndices }) {
   const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
@@ -832,9 +899,10 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
         problems.push(msg('protocol.problems.holdTapShape'));
         break;
       }
-      // Only captured shape (C): `05 01 00 c8 00 …` = flavour 0, 200 ms, tap without modifier.
+      // Captured shape (C): `05 01 00 c8 00 …` = flavour 0, 200 ms, tap without modifier.
+      // Per-key term 100..1000 ms (NayaCore writes one global term; per-key values verified on 2026-12-01).
       if (p.flavour !== HOLD_TAP_FLAVOUR) problems.push(msg('protocol.problems.holdTapFlavour', { flavour: p.flavour, allowed: HOLD_TAP_FLAVOUR }));
-      if (p.termMs !== HOLD_TAP_TERM_MS) problems.push(msg('protocol.problems.holdTapTerm', { term: p.termMs, allowed: HOLD_TAP_TERM_MS }));
+      if (p.termMs < TAPPING_TERM_MIN || p.termMs > TAPPING_TERM_MAX) problems.push(msg('protocol.problems.holdTapTerm', { term: p.termMs, min: TAPPING_TERM_MIN, max: TAPPING_TERM_MAX }));
       if (readU32le(p.holdParams, 4) !== 0 || readU32le(p.tapParams, 4) !== 0) problems.push(msg('protocol.problems.holdTapP2'));
       if (p.holdType === BEHAVIOUR.MO) needLayer(readU32le(p.holdParams, 0));
       // Mod-tap hold: exactly `[E0..E7] 00 07 00` (p2 checked above).

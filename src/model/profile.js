@@ -38,7 +38,8 @@
  *   replaces key k and its second-set record 0x52+k in one copy (`shadow`
  *   omitted: unchanged); throws `RangeError` if a gate refuses an action, the
  *   pair is inconsistent (one wrapped, the other not) or 0x52+k is missing
- *   from the layer while needed. `doubleTapPairProblems(records, keyIndex) → msg[]`.
+ *   from the layer while needed. `doubleTapPairProblems(records, keyIndex) → msg[]`
+ *   (also: every term of a wrapped pair is equal, see below).
  * - `setModuleGesture(profile, configIndex, index, action) → Profile`: module
  *   gesture action `[TYPE][LEN][data]`; throws `RangeError` if
  *   `gestureWriteProblems` refuses it.
@@ -109,6 +110,8 @@ import {
   SECOND_SET_LAST,
   serializeRecords,
   isDoubleTapWrapper,
+  doubleTapTermOf,
+  holdTapTermOf,
   writableKeyActionProblems,
   writableSecondSlotActionProblems,
 } from '../protocol/records.js';
@@ -354,6 +357,9 @@ export function secondSlotIndex(keyIndex) {
  * the wire record k is a 0x10 wrapper exactly when the second-set record
  * 0x52+k is one (NayaCore wraps both outputs of a key with a double tap or a
  * tap-hold, never one alone). A wrapped wire needs the 0x52+k record.
+ * When both are wrapped, every term of the pair must be equal: the wire's
+ * wrapper term, the second set's wrapper term and the term of a hold-tap
+ * inside either (NayaCore writes one global value in all these places).
  */
 export function doubleTapPairProblems(records, keyIndex) {
   const wire = records.find((r) => r.index === keyIndex);
@@ -364,6 +370,12 @@ export function doubleTapPairProblems(records, keyIndex) {
   if (wrapped(wire) && !shadow) return [msg('model.plan.doubleTapNoSecond', { key, second })];
   if (wrapped(wire) && !wrapped(shadow)) return [msg('model.plan.doubleTapWireOnly', { key, second })];
   if (!wrapped(wire) && wrapped(shadow)) return [msg('model.plan.doubleTapSecondOnly', { key, second })];
+  if (wrapped(wire) && wrapped(shadow)) {
+    const w = actionOf(wire);
+    const sh = actionOf(shadow);
+    const terms = [doubleTapTermOf(w), holdTapTermOf(w), doubleTapTermOf(sh), holdTapTermOf(sh)].filter((x) => x !== null);
+    if (new Set(terms).size > 1) return [msg('model.plan.doubleTapTerms', { key, second, terms: terms.join(' / ') })];
+  }
   return [];
 }
 
@@ -744,7 +756,8 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
  *   second-set records 0x52+k (double tap of key k) allowed by
  *   `writableSecondSlotActionProblems`, and the pair (k, 0x52+k) of every
  *   changed key must be consistent in the target (`doubleTapPairProblems`:
- *   both 0x10 wrappers, or neither);
+ *   both 0x10 wrappers, or neither; when wrapped, wire term, second-set term
+ *   and any inner hold-tap term all equal);
  * - module configs, according to the type read from the config list:
  *   settings (`[i] 01 01 [v]` both before and after) validated by
  *   `settingWriteProblems` (NayaFlow UI bounds, MODE never written);

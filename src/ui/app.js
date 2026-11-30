@@ -74,6 +74,7 @@ import {
   clearSlot,
   doubleTapAvailable,
   doubleTapOf,
+  keyDelayOf,
   doubleTileStatus,
   holdAvailable,
   keyRecords,
@@ -1058,6 +1059,25 @@ function onPickerDoubleModifier(mod) {
   if (!dt) return;
   try {
     applyPicker(null, { double: toggleDoubleModifier(dt, mod) });
+  } catch (e) {
+    state.pickerError = errorLabel(e);
+    renderDetails();
+  }
+}
+
+/**
+ * « Delay (ms) » control: the same term in every term field of the selected
+ * key (hold-tap, wire and second-set wrappers), through `commitTarget` (undo,
+ * change list); 200 ms by default.
+ */
+function onPickerDelay(ms) {
+  if (!canEdit() || state.selectedKey === null) return;
+  try {
+    commitTarget(assignKeyPair(reference(), state.target, state.layer, state.selectedKey, { delay: ms }));
+    state.pickerError = null;
+    syncEditorWithSelection();
+    renderAll();
+    announcePicker(() => t('app.picker.announceDelay', { ms }));
   } catch (e) {
     state.pickerError = errorLabel(e);
     renderDetails();
@@ -2329,6 +2349,7 @@ function renderDetails() {
   const focusedId = document.activeElement?.id;
   const picker = currentPicker();
   const doubleTap = currentDoubleTap();
+  const delay = keyDelayOf({ reference: reference(), target: state.target, layer: state.layer, index: state.selectedKey });
   fixPickerSlot();
   const d = decodeAction(actionOf(rec));
   replace(
@@ -2360,6 +2381,8 @@ function renderDetails() {
             onRevert: revertKey,
             doubleTap,
             onToggleDoubleModifier: onPickerDoubleModifier,
+            delay,
+            onDelay: onPickerDelay,
           }),
           state.debug
             ? h(

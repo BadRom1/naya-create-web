@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 import { concatBytes, fromHex, toHex } from '../src/protocol/bytes.js';
 import {
-  DOUBLE_TAP_TERM_MS,
+  DEFAULT_TAPPING_TERM_MS,
   decodeAction,
   doubleTapTermOf,
   encodeDoubleTapWrapper,
@@ -84,7 +84,7 @@ test('encoding: examples from the NayaCore serializer', () => {
   const ht = encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 0x04 } }));
   assert.equal(ht[1], 0x18);
   assert.equal(ht.length, 2 + 0x18);
-  assert.equal(DOUBLE_TAP_TERM_MS, 200);
+  assert.equal(DEFAULT_TAPPING_TERM_MS, 200);
   assert.throws(() => encodeDoubleTapWrapper(encodeDoubleTapWrapper(a)), RangeError);
   assert.throws(() => encodeDoubleTapWrapper(Uint8Array.of(0x01, 0x05, 0x04)), RangeError);
   assert.throws(() => encodeDoubleTapWrapper(a, 0), RangeError);
@@ -129,20 +129,28 @@ test('decoding: malformed or unknown inner → not known, never writable', () =>
 // Gates
 // ---------------------------------------------------------------------------
 
-test('wire gate: plain allowed actions, none, trans, hold-tap inside; term 1..5000', () => {
+test('wire gate: plain allowed actions, none, trans, hold-tap inside; term 100..1000, equal to the inner hold-tap term', () => {
   const ok = (a, layer = 2) => assert.deepEqual(writableKeyActionProblems(a, ctx(layer)), [], toHex(a));
   const ko = (a, pattern, layer = 2) => assert.match(writableKeyActionProblems(a, ctx(layer)).map(String).join('\n'), pattern, toHex(a));
   ok(encodeDoubleTapWrapper(encodeKey({ usage: 0x04, mods: 0x22 })));
   ok(encodeDoubleTapWrapper(encodeNone()));
   ok(encodeDoubleTapWrapper(encodeTrans()));
   ok(encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 0x04 } })));
-  ok(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 1));
-  ok(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 5000));
-  ko(fromHex('10 07 00 00 01 04 00 07 00'), /term 0 ms outside 1\.\.5000/);
-  ko(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 5001), /term 5001 ms/);
+  ok(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 100));
+  ok(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 1000));
+  ko(fromHex('10 07 00 00 01 04 00 07 00'), /term 0 ms outside 100\.\.1000/);
+  ko(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 99), /term 99 ms/);
+  ko(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 1001), /term 1001 ms/);
+  // Formerly accepted (1..5000): now refused.
+  ko(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 1), /term 1 ms/);
+  ko(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 5000), /term 5000 ms/);
   ko(encodeDoubleTapWrapper(encodeTrans()), /transparent not allowed on layer 0/, 0);
-  // The inner hold-tap keeps its own rules (200 ms only).
-  ko(encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 0x04 }, termMs: 300 })), /tapping term 300 ms/);
+  // Inner hold-tap: same term as the wrapper (per-key delay, 200 ms by default).
+  ok(encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 0x04 }, termMs: 300 }), 300));
+  ko(encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 0x04 }, termMs: 300 })), /wrapper delay 200 ms differs from the hold delay 300 ms/);
+  ko(encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 0x04 }, termMs: 1001 }), 1001), /term 1001 ms/);
+  // The inner hold-tap keeps its own other rules (flavour 0 only).
+  ko(encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 0x04 }, flavour: 1 })), /flavour 1/);
   ko(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 200).map((x, i) => (i === 5 ? 0xff : x)), /usage|ff/i);
 });
 
@@ -204,29 +212,33 @@ test('plan: clearing restores the plain wire and 07 00; back to the read state w
   assert.equal(toHex(plan[0].data), `02 ${hex(original, 2, KEY)} 62 07 00`);
 });
 
-test('plan: changing the tap keeps both wrapped (and the terms read)', () => {
-  // Keyboard state with a double tap whose terms are 250 (wire) and 300 (second set).
-  const device = setKeyPair(original, 2, KEY, {
-    wire: encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 250),
-    shadow: encodeDoubleTapWrapper(encodeKey({ usage: 0x05 }), 300),
-  });
+test('plan: changing the tap keeps both wrapped; the terms read are aligned on the wire\'s', () => {
+  // Keyboard state with a double tap whose terms differ: 250 (wire) and 300 (second set).
+  const device = withRecord(
+    withRecord(original, 2, KEY, concatBytes(KEY, encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 250))),
+    2,
+    SECOND,
+    concatBytes(SECOND, encodeDoubleTapWrapper(encodeKey({ usage: 0x05 }), 300)),
+  );
   const p = applyTile(pickerFromAction(encodeKey({ usage: 0x04 }), ctx(2)), tile('u-7-6'), 'tap', ctx(2)); // C
   const t = assignKeyPicker(device, device, 2, KEY, p);
   assert.equal(hex(t, 2, KEY), '10 10 07 fa 00 01 06 00 07 00');
-  assert.equal(hex(t, 2, SECOND), '62 10 07 2c 01 01 05 00 07 00');
-  assert.equal(toHex(diffToWritePlan(device, t)[0].data), '02 10 10 07 fa 00 01 06 00 07 00');
+  assert.equal(hex(t, 2, SECOND), '62 10 07 fa 00 01 05 00 07 00');
+  assert.equal(toHex(diffToWritePlan(device, t)[0].data), '02 10 10 07 fa 00 01 06 00 07 00 62 10 07 fa 00 01 05 00 07 00');
   // A hold on top: wrapped hold-tap (LEN 0x18).
   const held = assignKeyPicker(device, t, 2, KEY, applyTile(p, tile('l-1'), 'hold', ctx(2)));
   assert.equal(rec(held, 2, KEY).raw[2], 0x18);
   assert.equal(diffToWritePlan(device, held).length, 1);
-  // Changing the double tap keeps its term.
+  // Changing the double tap: the key's term (the wire's).
   const dt = doubleTapOf({ reference: device, target: device, layer: 2, index: KEY });
   assert.equal(dt.status, 'set');
   const t2 = assignKeyPair(device, device, 2, KEY, { double: applyDoubleTile(dt, tile('u-7-7'), ctx(2)) });
-  assert.equal(hex(t2, 2, SECOND), '62 10 07 2c 01 01 07 00 07 00');
+  assert.equal(hex(t2, 2, SECOND), '62 10 07 fa 00 01 07 00 07 00');
   // Modifiers on the double tap.
   const shifted = toggleDoubleModifier(dt, 'RSHIFT');
-  assert.equal(hex(assignKeyPair(device, device, 2, KEY, { double: shifted }), 2, SECOND), '62 10 07 2c 01 01 05 00 07 20');
+  assert.equal(hex(assignKeyPair(device, device, 2, KEY, { double: shifted }), 2, SECOND), '62 10 07 fa 00 01 05 00 07 20');
+  // The mismatched read pair itself is refused when written (other change on the key).
+  refusedWith(() => diffToWritePlan(original, device), /different delays in its records \(250 \/ 300 ms\)/);
 });
 
 test('plan: inconsistent pairs and other second-set content are refused', () => {
@@ -346,7 +358,7 @@ test('view: « Double tap » slot without experimental marking; disabled with it
   const all = texts(ok).join('\n');
   assert.match(all, /Double tap/);
   assert.doesNotMatch(all, /exp\.|experimental/i);
-  assert.match(all, /about 200 ms/);
+  assert.match(all, /200 ms by default/);
   const set = assignKeyPair(original, original, 2, KEY, { double: B });
   const node = panel(doubleTapOf({ reference: original, target: set, layer: 2, index: KEY }));
   assert.match(texts(node).join('\n'), /Clear the double tap/);
@@ -377,10 +389,10 @@ test('review follow-ups: tap-hold never cleared, shadow term bound, detailed-edi
   // A read-only tap-hold in the second set cannot be cleared by the model.
   const tapHold = withRecord(setKey(original, 2, KEY, wrappedA), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 4 } }))));
   assert.throws(() => assignKeyPair(tapHold, tapHold, 2, KEY, { double: null }), /Read-only/);
-  // Second-set term above 5000 ms: refused by the plan.
-  refusedWith(() => diffToWritePlan(original, withRecord(setKey(original, 2, KEY, wrappedA), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeKey({ usage: 5 }), 5001)))), /term 5001 ms/);
+  // Second-set term above 1000 ms: refused by the plan.
+  refusedWith(() => diffToWritePlan(original, withRecord(setKey(original, 2, KEY, wrappedA), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeKey({ usage: 5 }), 1001)))), /term 1001 ms/);
   // Detailed editor (raw main action): the double tap and its term are kept.
-  const device = setKeyPair(original, 2, KEY, { wire: encodeDoubleTapWrapper(encodeKey({ usage: 4 }), 250), shadow: encodeDoubleTapWrapper(encodeKey({ usage: 5 })) });
+  const device = setKeyPair(original, 2, KEY, { wire: encodeDoubleTapWrapper(encodeKey({ usage: 4 }), 250), shadow: encodeDoubleTapWrapper(encodeKey({ usage: 5 }), 250) });
   const t = assignKeyPair(device, device, 2, KEY, { mainAction: encodeKey({ usage: 6 }) });
   assert.equal(hex(t, 2, KEY), '10 10 07 fa 00 01 06 00 07 00');
   assert.equal(assignKeyPair(device, device, 2, KEY, { mainAction: encodeKey({ usage: 4 }) }), device);

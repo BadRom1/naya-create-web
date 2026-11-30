@@ -67,22 +67,43 @@
  *   the key (`main` picker, or `mainAction` bytes from the detailed editor;
  *   both null = unchanged) and its double tap (`double`:
  *   undefined = unchanged, null = cleared, picker = set) through `setKeyPair`.
- *   The wire is wrapped exactly when the second-set record is; existing terms
- *   are kept (wire and second set separately), 200 ms for a new wrapper.
+ *   The wire is wrapped exactly when the second-set record is.
+ *
+ * Delay (per-key tapping term, 200 ms by default):
+ * - `keyDelayOf({ reference, target, layer, index }) → { available, value,
+ *   readValue, hold, double, terms: { wire, hold, shadow }, consistent,
+ *   editable, reason, outOfRange }`: `available` when the key has a hold
+ *   and/or a double tap; `value` = the wire's term (wrapper, else hold-tap),
+ *   else the second set's; `terms` = each term field read in the target (null
+ *   when absent); `consistent` = they all agree; `outOfRange` = a term field
+ *   lies outside 100..1000 ms (the key's picker stays unsupported until a new
+ *   delay is chosen; the delay itself stays editable when the content is
+ *   otherwise editable).
+ * - `assignKeyPair(…, { delay })` sets `delay` (integer, 100..1000 ms) in every
+ *   term field of the key: hold-tap term (bare or inside the 0x10 wrapper),
+ *   wire wrapper term and second-set wrapper term. Without `delay`, every
+ *   edit uses the key's current term (wire first, then second set, then the
+ *   read key's when it is within 100..1000), 200 ms when there is none: the
+ *   fields end up aligned.
  */
 
 import { PAGE } from '../protocol/hid.js';
 import {
   BEHAVIOUR,
-  DOUBLE_TAP_TERM_MS,
+  DEFAULT_TAPPING_TERM_MS,
+  TAPPING_TERM_MAX,
+  TAPPING_TERM_MIN,
   actionOf,
   decodeAction,
   doubleTapTermOf,
   encodeDoubleTapWrapper,
   encodeNone,
+  holdTapTermOf,
   isDoubleTapWrapper,
   isNoneAction,
+  isWritableTerm,
   unwrapDoubleTap,
+  withTappingTerm,
 } from '../protocol/records.js';
 import { bytesEqual } from '../protocol/bytes.js';
 import { secondSlotIndex, setKeyPair } from '../model/profile.js';
@@ -645,8 +666,79 @@ function innerBytes(picker, ctx, candidates) {
   return buildAction(ed, ctx);
 }
 
+// ---------------------------------------------------------------------------
+// Delay (per-key tapping term)
+// ---------------------------------------------------------------------------
+
+/** Term fields of a key's records: wire wrapper, hold-tap (bare or wrapped), second-set wrapper; null when absent. */
+function termsOf(wire, shadow) {
+  const w = wire ? actionOf(wire) : null;
+  const sh = shadow ? actionOf(shadow) : null;
+  return { wire: w ? doubleTapTermOf(w) : null, hold: w ? holdTapTermOf(w) : null, shadow: sh ? doubleTapTermOf(sh) : null };
+}
+
+/** Term shown for a key: the wire's (wrapper, else hold-tap), else the second set's; null if none. */
+const termValue = (terms) => terms.wire ?? terms.hold ?? terms.shadow;
+
+/**
+ * Profile on which the editability of key `index`'s delay is judged: `target`
+ * itself when every term field is writable, else `target` with the key's term
+ * fields set to the default (a term read outside 100..1000 ms only blocks
+ * until a new delay is chosen), or null when even that is refused.
+ */
+function delayProbe(target, layer, index) {
+  const { wire, shadow } = keyRecords(target, layer, index);
+  const terms = termsOf(wire, shadow);
+  if ([terms.wire, terms.hold, terms.shadow].every((x) => x === null || isWritableTerm(x))) return target;
+  try {
+    const sh = shadow ? actionOf(shadow) : null;
+    return setKeyPair(target, layer, index, {
+      wire: withTappingTerm(actionOf(wire), DEFAULT_TAPPING_TERM_MS),
+      shadow: sh && isDoubleTapWrapper(sh) ? withTappingTerm(sh, DEFAULT_TAPPING_TERM_MS) : null,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Delay of key `index` (see the module header). */
+export function keyDelayOf({ reference, target, layer, index }) {
+  const { wire, shadow } = keyRecords(target, layer, index);
+  const terms = termsOf(wire, shadow);
+  const value = termValue(terms);
+  const ref = keyRecords(reference, layer, index);
+  const readValue = termValue(termsOf(ref.wire, ref.shadow));
+  const present = [terms.wire, terms.hold, terms.shadow].filter((x) => x !== null);
+  const base = {
+    available: value !== null,
+    value,
+    readValue,
+    hold: terms.hold !== null,
+    double: terms.wire !== null || terms.shadow !== null,
+    terms,
+    consistent: new Set(present).size <= 1,
+    outOfRange: present.some((x) => !isWritableTerm(x)),
+  };
+  if (!base.available) return { ...base, editable: false, reason: t('picker.reasons.delayNoHold') };
+  const ctx = { layer, layerIndices: target?.layerIndices ?? [] };
+  // Read-only content (unknown wire, unsupported hold-tap, tap-hold double tap): never re-termed.
+  // An out-of-range term alone does not block: judged with the default term (`delayProbe`).
+  const probe = delayProbe(target, layer, index);
+  if (!probe) return { ...base, editable: false, reason: t('picker.reasons.delayReadOnly') };
+  const probeWire = actionOf(keyRecords(probe, layer, index).wire);
+  const mainOk = pickerFromAction(mainActionOf(probeWire), ctx).supported && (!isDoubleTapWrapper(probeWire) || decodeAction(probeWire).known);
+  const dt = base.double ? doubleTapOf({ reference, target: probe, layer, index }).status : 'set';
+  if (!mainOk || dt !== 'set') return { ...base, editable: false, reason: t('picker.reasons.delayReadOnly') };
+  return { ...base, editable: true, reason: null };
+}
+
 /** Writes key `index` and its double tap (see the module header). */
-export function assignKeyPair(reference, target, layer, index, { main = null, mainAction = null, double = undefined }) {
+export function assignKeyPair(reference, target, layer, index, { main = null, mainAction = null, double = undefined, delay = undefined }) {
+  if (delay !== undefined && !isWritableTerm(delay)) {
+    // Not a number: no value in the message; a decimal: « not a whole number »; else out of range.
+    const key = !Number.isFinite(delay) ? 'delayInvalid' : Number.isInteger(delay) ? 'delayRange' : 'delayWhole';
+    throw localizedError(RangeError, `picker.errors.${key}`, { value: String(delay), min: TAPPING_TERM_MIN, max: TAPPING_TERM_MAX });
+  }
   const ctx = { layer, layerIndices: target.layerIndices };
   const refCtx = { layer, layerIndices: reference?.layerIndices ?? [] };
   const cur = keyRecords(target, layer, index);
@@ -655,11 +747,15 @@ export function assignKeyPair(reference, target, layer, index, { main = null, ma
   const curWire = actionOf(cur.wire);
   const refWire = ref.wire ? actionOf(ref.wire) : null;
   // A malformed or unknown 0x10 wire cannot be re-wrapped: refuse with a clear reason.
-  if (isDoubleTapWrapper(curWire) && !decodeAction(curWire).known && (main || mainAction || double !== undefined)) {
+  if (isDoubleTapWrapper(curWire) && !decodeAction(curWire).known && (main || mainAction || double !== undefined || delay !== undefined)) {
     throw localizedError(RangeError, 'picker.reasons.doubleMainUnsupported');
   }
+  // One term for every term field of the key: the new delay, else the current one (see the module header).
+  // The read key's term only when writable: an out-of-range read value never comes back on a new hold or double tap.
+  const readTerm = termValue(termsOf(ref.wire, ref.shadow));
+  const term = delay ?? termValue(termsOf(cur.wire, cur.shadow)) ?? (isWritableTerm(readTerm) ? readTerm : null) ?? DEFAULT_TAPPING_TERM_MS;
   const option = (action, c) => (action ? { action: mainActionOf(action), ctx: c } : null);
-  const mainInner = mainAction ?? (main ? innerBytes(main, ctx, [option(curWire, ctx), option(refWire, refCtx)]) : mainActionOf(curWire));
+  const mainInner = withTappingTerm(mainAction ?? (main ? innerBytes(main, ctx, [option(curWire, ctx), option(refWire, refCtx)]) : mainActionOf(curWire)), term);
   const curShadow = cur.shadow ? actionOf(cur.shadow) : null;
   const refShadow = ref.shadow ? actionOf(ref.shadow) : null;
   let shadow = curShadow;
@@ -672,11 +768,16 @@ export function assignKeyPair(reference, target, layer, index, { main = null, ma
     if (!cur.shadow || !ref.shadow) throw localizedError(RangeError, 'picker.reasons.doubleUnavailableNowhere');
     const dtOption = (action, c) => (action && isDoubleTapWrapper(action) ? { action: unwrapDoubleTap(action), ctx: c } : null);
     const inner = innerBytes({ ...double, hold: null }, ctx, [dtOption(curShadow, ctx), dtOption(refShadow, refCtx)]);
-    shadow = encodeDoubleTapWrapper(inner, doubleTapTermOf(curShadow) ?? doubleTapTermOf(refShadow) ?? DOUBLE_TAP_TERM_MS);
+    shadow = encodeDoubleTapWrapper(inner, term);
+  } else if (curShadow && doubleTapTermOf(curShadow) !== null && doubleTapTermOf(curShadow) !== term) {
+    // Unchanged double tap: only its term follows the key's, and only when it is editable here
+    // (judged with the default term when the current one is out of range, see `delayProbe`).
+    const probe = delayProbe(target, layer, index);
+    if (probe && doubleTapOf({ reference, target: probe, layer, index }).status === 'set') shadow = withTappingTerm(curShadow, term);
   }
   // NayaCore wraps both outputs of a key with a double tap, never one alone.
   const wrapped = Boolean(shadow) && isDoubleTapWrapper(shadow);
-  const wire = wrapped ? encodeDoubleTapWrapper(mainInner, doubleTapTermOf(curWire) ?? doubleTapTermOf(refWire) ?? DOUBLE_TAP_TERM_MS) : mainInner;
+  const wire = wrapped ? encodeDoubleTapWrapper(mainInner, term) : mainInner;
   const same = (a, b) => Boolean(a) === Boolean(b) && (!a || bytesEqual(a, b));
   if (same(wire, curWire) && same(shadow, curShadow)) return target;
   // Back to the read state: the read records themselves (nothing to write).

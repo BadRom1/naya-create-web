@@ -18,9 +18,29 @@
  * tap of key k (« double tap: A → B »). When key k changes too only because
  * it gets or loses its 0x10 wrapper (same tap action), the double-tap line
  * covers both differences.
+ *
+ * Delay (per-key tapping term), compared per term field (wire wrapper,
+ * hold-tap, second-set wrapper): a field « changes » when the target has a
+ * term there that differs from the read one, a newly created field included.
+ * One line per key with changed fields: « delay 200 → 250 ms » (from: the read
+ * terms of the changed fields that existed, « 250/300 » when they differ),
+ * « delay 300 ms » when every changed field is new; such a line is shown only
+ * when a new field gets a term other than 200 ms (a new field at 200 ms is the
+ * default). The key and
+ * double-tap differences of k whose only change is the term are counted on
+ * that line.
  */
 
-import { SECOND_SET_FIRST, SECOND_SET_LAST, actionOf, decodeAction, isNoneAction } from '../protocol/records.js';
+import {
+  SECOND_SET_FIRST,
+  SECOND_SET_LAST,
+  actionOf,
+  decodeAction,
+  doubleTapTermOf,
+  holdTapTermOf,
+  isExperimentalTerm,
+  isNoneAction,
+} from '../protocol/records.js';
 import { describePlace } from './layout.js';
 import { plainActionLabel } from './format.js';
 import { t } from '../i18n/index.js';
@@ -53,6 +73,32 @@ function doubleTapText(profile, layer, index) {
   return p.main || p.full;
 }
 
+/** Term fields of key `index`: wire wrapper, hold-tap (bare or wrapped), second-set wrapper; null when absent. */
+function keyTerms(profile, layer, index) {
+  const records = profile?.layer(layer)?.records ?? [];
+  const wire = records.find((r) => r.index === index);
+  const shadow = records.find((r) => r.index === SECOND_SET_FIRST + index);
+  const w = wire ? actionOf(wire) : null;
+  const sh = shadow ? actionOf(shadow) : null;
+  return { wire: w ? doubleTapTermOf(w) : null, hold: w ? holdTapTermOf(w) : null, shadow: sh ? doubleTapTermOf(sh) : null };
+}
+
+/**
+ * Delay change of key `index` (see the module header): `{ from, to }`
+ * (`from` null when every changed field is new), or null when nothing to show.
+ */
+function delayChange(reference, target, layer, index) {
+  const before = keyTerms(reference, layer, index);
+  const after = keyTerms(target, layer, index);
+  const changed = Object.keys(after).filter((f) => after[f] !== null && after[f] !== before[f]);
+  if (changed.length === 0) return null;
+  const distinct = (values) => [...new Set(values)].sort((a, b) => a - b).join('/');
+  const old = changed.map((f) => before[f]).filter((x) => x !== null);
+  // Only new fields, all at the default 200 ms: nothing to show.
+  if (old.length === 0 && !changed.some((f) => isExperimentalTerm(after[f]))) return null;
+  return { from: old.length ? distinct(old) : null, to: distinct(changed.map((f) => after[f])) };
+}
+
 // Groups of the drawer, in display order (`rank`, then `sub`).
 const layerGroup = (layer) => ({ key: `layer-${layer}`, rank: 0, sub: layer, title: () => t('changes.group.layer', { layer }) });
 const LED_GROUP = { key: 'led', rank: 1, sub: 0, title: () => t('changes.group.led') };
@@ -79,7 +125,39 @@ function summaryEntries(differences, { reference, target, moduleName = (i) => `c
       .map((d) => `${d.index}:${d.record - SECOND_SET_FIRST}`),
   );
   const absorbed = new Set(); // wire differences counted on their double-tap line
+  // Key k of a layer difference (wire record k or second-set record 0x52+k), else null.
+  const keyOf = (d) => {
+    if (d.area !== 'layer' || d.record === null) return null;
+    if (d.record <= LAST_KEY) return d.record;
+    if (d.record >= SECOND_SET_FIRST && d.record <= SECOND_SET_LAST && d.record - SECOND_SET_FIRST <= LAST_KEY) return d.record - SECOND_SET_FIRST;
+    return null;
+  };
+  const delayLines = new Map(); // `layer:k` → delay line (pushed with the key's first difference)
+  const delayLine = (layer, k) => {
+    const id = `${layer}:${k}`;
+    if (delayLines.has(id)) return delayLines.get(id);
+    const change = delayChange(reference, target, layer, k);
+    let line = null;
+    if (change) {
+      const texts = { place: describePlace(k), from: change.from, to: change.to };
+      const key = change.from === null ? 'delaySet' : 'delay';
+      line = { group: layerGroup(layer), n: 0, full: () => t(`changes.${key}`, { layer, ...texts }), short: () => t(`changes.inGroup.${key}`, texts) };
+      keys.push(line);
+    }
+    delayLines.set(id, line);
+    return line;
+  };
   for (const d of differences) {
+    const k = keyOf(d);
+    const delay = k === null ? null : delayLine(d.index, k);
+    if (delay) {
+      // Only the term changed in this record: counted on the delay line.
+      const sameText = d.record <= LAST_KEY ? keyText(reference, d.index, k) === keyText(target, d.index, k) : doubleTapText(reference, d.index, k) === doubleTapText(target, d.index, k);
+      if (sameText) {
+        delay.n++;
+        continue;
+      }
+    }
     if (d.area === 'layer' && d.record !== null && d.record <= LAST_KEY && doubleTaps.has(`${d.index}:${d.record}`)) {
       // Only the 0x10 wrapper changed (same tap): counted with the double tap.
       if (keyText(reference, d.index, d.record) === keyText(target, d.index, d.record)) {

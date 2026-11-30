@@ -1357,6 +1357,10 @@ button.tile:hover:not([aria-disabled='true']) {
   color: var(--muted);
   font-size: var(--fs-desc);
 }
+/* Per-key delay (tapping term) */
+.delay-input {
+  width: 5.5rem;
+}
 .mod-pills {
   display: flex;
   flex-wrap: wrap;

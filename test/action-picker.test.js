@@ -190,7 +190,8 @@ test('transformations: transparent (never on layer 0), no action', () => {
 test('unrepresentable actions: nothing wrong displayed, a tile replaces them', () => {
   for (const action of [
     [0x0f, 8, 3, 0, 0, 0, 2, 0, 0, 0], // mouse button
-    encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 250 }),
+    encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 1001 }),
+    encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, flavour: 1 }),
   ]) {
     const p = start(action);
     assert.equal(p.supported, false);

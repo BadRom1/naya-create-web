@@ -15,7 +15,9 @@
  *   switch to layer (to_layer), toggle layer (toggle_layer), existing layers,
  *   same rules as `mo`;
  * - `holdtap`: hold = MO(layer), tap = key without modifier;
- *   fixed flavour 0 and 200 ms (only captured form);
+ *   fixed flavour 0 (only captured form); term `termMs` (100..1000 ms, 200 by
+ *   default; other values set per key by the key panel's delay control, see
+ *   `assignKeyPair`);
  * - `modtap` (keys only): hold = one modifier key (`holdMod`,
  *   a `KEY_MODIFIERS` name), tap = key without modifier; same flavour and term
  *   (`encodeModTap`, verified on the keyboard);
@@ -29,7 +31,7 @@ import {
   BEHAVIOUR,
   HOLD_TAP_FLAVOUR,
   MOUSE_BUTTON_MASKS,
-  HOLD_TAP_TERM_MS,
+  DEFAULT_TAPPING_TERM_MS,
   decodeAction,
   encodeHoldTap,
   encodeKey,
@@ -42,6 +44,7 @@ import {
   encodeToLayer,
   encodeToggleLayer,
   encodeTrans,
+  isWritableTerm,
 } from '../protocol/records.js';
 import { plainUsageName } from './format.js';
 import { localizedError, t } from '../i18n/index.js';
@@ -99,7 +102,7 @@ export const KEY_MODIFIERS = Object.freeze([...EDITOR_MODIFIERS, ...RIGHT_MODIFI
 /** Modifiers offered in a context (`gesture`: left only). */
 export const modifiersFor = ({ gesture = false } = {}) => (gesture ? EDITOR_MODIFIERS : KEY_MODIFIERS);
 
-export { HOLD_TAP_FLAVOUR, HOLD_TAP_TERM_MS };
+export { HOLD_TAP_FLAVOUR, DEFAULT_TAPPING_TERM_MS };
 
 /** Modifier name (`KEY_MODIFIERS`) of a modifier key usage (0xE0..0xE7), or null. */
 export function modifierOfUsage(page, usage) {
@@ -180,7 +183,8 @@ function modsToList(mask) {
 
 /**
  * Initial form state for an existing action.
- * `{ kind, page, usage, mods: string[], layer, button, holdMod, supported }`; `supported`
+ * `{ kind, page, usage, mods: string[], layer, button, holdMod, termMs, supported }`
+ * (`termMs`: hold-tap term, 200 unless read otherwise); `supported`
  * is false if the current action cannot be represented in the v1 editor. For a
  * gesture (`gesture`), a non-representable action gives `kind: null` (no
  * selection): the form cannot be applied as is.
@@ -193,7 +197,7 @@ export function editorStateFromAction(action, { layer = 0, layerIndices = [], ge
 function stateFromAction(action, { layer, layerIndices, gesture }) {
   const d = decodeAction(action);
   const otherLayer = layerIndices.find((l) => l !== layer) ?? layerIndices[0] ?? 0;
-  const base = { kind: 'key', page: PAGE.KEYBOARD, usage: 0x04, mods: [], layer: otherLayer, button: 1, holdMod: 'LCTRL', supported: true };
+  const base = { kind: 'key', page: PAGE.KEYBOARD, usage: 0x04, mods: [], layer: otherLayer, button: 1, holdMod: 'LCTRL', termMs: DEFAULT_TAPPING_TERM_MS, supported: true };
   if (!d.known) return { ...base, supported: false };
   switch (d.type) {
     case BEHAVIOUR.KEY_PRESS: {
@@ -228,7 +232,8 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
           page: p.tap.params.page,
           usage: p.tap.params.usage,
           mods: [],
-          supported: !gesture && p.flavour === HOLD_TAP_FLAVOUR && p.termMs === HOLD_TAP_TERM_MS && p.tap.params.mods === 0,
+          termMs: p.termMs,
+          supported: !gesture && p.flavour === HOLD_TAP_FLAVOUR && isWritableTerm(p.termMs) && p.tap.params.mods === 0,
         };
       }
       if (p.holdType !== BEHAVIOUR.MO || p.tapType !== BEHAVIOUR.KEY_PRESS) return { ...base, kind: 'holdtap', supported: false };
@@ -239,8 +244,9 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
         page: p.tap.params.page,
         usage: p.tap.params.usage,
         mods: [],
-        // Fixed flavour and tapping term in v1; tap without modifier.
-        supported: p.flavour === HOLD_TAP_FLAVOUR && p.termMs === HOLD_TAP_TERM_MS && p.tap.params.mods === 0,
+        termMs: p.termMs,
+        // Fixed flavour; per-key term 100..1000 ms; tap without modifier.
+        supported: p.flavour === HOLD_TAP_FLAVOUR && isWritableTerm(p.termMs) && p.tap.params.mods === 0,
       };
     }
     case BEHAVIOUR.TRANS:
@@ -257,7 +263,11 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
   }
 }
 
-/** Same form: applying it would change nothing (used to never re-encode an unmodified byte). */
+/**
+ * Same form: applying it would change nothing (used to never re-encode an
+ * unmodified byte). The hold-tap term is not compared: it is a per-key
+ * setting applied by `assignKeyPair`.
+ */
 export function sameEditorState(a, b) {
   if (!a || !b || a.kind !== b.kind) return false;
   switch (a.kind) {
@@ -316,13 +326,13 @@ export function buildAction(state, { layer = 0, layerIndices = [], gesture = fal
       return encodeHoldTap({
         layer: state.layer,
         tap: { usage: state.usage, page: state.page, mods: 0 },
-        termMs: HOLD_TAP_TERM_MS,
+        termMs: state.termMs ?? DEFAULT_TAPPING_TERM_MS,
         flavour: HOLD_TAP_FLAVOUR,
       });
     case 'modtap': {
       const modifier = KEY_MODIFIERS.includes(state.holdMod) ? usageOfModifier(state.holdMod) : null;
       if (modifier === null) throw localizedError(RangeError, 'editor.errors.holdModNotOffered', { name: String(state.holdMod) });
-      return encodeModTap({ modifier, tap: { usage: state.usage, page: state.page, mods: 0 }, termMs: HOLD_TAP_TERM_MS, flavour: HOLD_TAP_FLAVOUR });
+      return encodeModTap({ modifier, tap: { usage: state.usage, page: state.page, mods: 0 }, termMs: state.termMs ?? DEFAULT_TAPPING_TERM_MS, flavour: HOLD_TAP_FLAVOUR });
     }
     case 'trans':
       if (layer === 0) throw localizedError(RangeError, 'editor.errors.transOnBaseLayer');

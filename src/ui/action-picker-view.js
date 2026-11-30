@@ -13,7 +13,12 @@
  *   plus, optionally, `doubleTap` (« Double tap » slot, after
  *   « Hold »: the `doubleTapOf` state, with `label` = read-only content text
  *   and `termNote` = debug text) and `onToggleDoubleModifier(mod)`. Without
- *   `doubleTap`, the slot is not drawn.
+ *   `doubleTap`, the slot is not drawn. Optionally `delay` (`keyDelayOf`
+ *   state) and `onDelay(ms)`: « Delay (ms) » control (number field
+ *   `#kp-delay`, presets `#kp-delay-<ms>`, the read value `#kp-delay-read` when it is
+ *   writable and not a fixed preset), drawn only when the key has a hold or a
+ *   double tap; a hint when a term read lies outside 100..1000 ms. An empty or
+ *   non-numeric entry puts the field back to the current value.
  * - `actionLibraryView(props) → HTMLElement` and `libraryBodyView(props)` (the
  *   body alone, re-rendered while typing the search without touching the
  *   field) with `props = { catalog, tab, query, closed: Set<'tab:group'>,
@@ -45,6 +50,7 @@ import { h } from './dom.js';
 import { usageName } from '../protocol/hid.js';
 import { toHex } from '../protocol/bytes.js';
 import { EDITOR_MODIFIERS, KEY_MODIFIERS } from './editor-model.js';
+import { TAPPING_TERM_MAX, TAPPING_TERM_MIN, isWritableTerm } from '../protocol/records.js';
 import { SPECIAL_ICONS, actionIcon, actionIconContent, comboParts, comboView, pickerSlotIcon, tileIcon } from './action-icons.js';
 import {
   MODIFIER_LABELS,
@@ -300,6 +306,76 @@ function holdBlock(common) {
   });
 }
 
+/** Quick delay values offered under the field (ms). */
+export const DELAY_PRESETS = Object.freeze([150, 200, 250, 300]);
+
+/** « Delay (ms) » control of a key with a hold and/or a double tap (see the module header). */
+function delayBlock({ delay, locked, debug, onDelay }) {
+  const disabled = locked || !delay.editable;
+  const commit = (value) => {
+    if (!disabled) onDelay(value);
+  };
+  // Empty or not a number: the field silently goes back to the current value.
+  const commitField = (input) => {
+    const ms = input.value.trim() === '' ? Number.NaN : Number(input.value);
+    if (Number.isFinite(ms)) commit(ms);
+    else input.value = delay.value === null ? '' : String(delay.value);
+  };
+  // « Read » preset: only a writable value that is not already a fixed preset.
+  const showRead = delay.readValue !== null && isWritableTerm(delay.readValue) && !DELAY_PRESETS.includes(delay.readValue);
+  const preset = (ms, id, label, title) =>
+    h(
+      'button',
+      { type: 'button', id, class: 'pill', 'aria-pressed': String(delay.value === ms), disabled, title, onclick: () => commit(ms) },
+      label,
+    );
+  const dash = (x) => (x === null ? '—' : x);
+  // A term read outside 100..1000 ms: the key is edited again once a new delay is chosen (editable delay only).
+  const outOfRange = delay.editable ? [delay.terms.wire, delay.terms.hold, delay.terms.shadow].find((x) => x !== null && !isWritableTerm(x)) : undefined;
+  const hints = [
+    delay.hold ? t('picker.view.delayHintHold') : null,
+    delay.double ? t('picker.view.delayHintDouble') : null,
+    t('picker.view.delayRange', { min: TAPPING_TERM_MIN, max: TAPPING_TERM_MAX }),
+  ].filter(Boolean);
+  const terms = { wire: dash(delay.terms.wire), hold: dash(delay.terms.hold), shadow: dash(delay.terms.shadow) };
+  return h(
+    'div',
+    { class: 'slot delay', role: 'group', 'aria-label': t('picker.view.delayGroupAria') },
+    h(
+      'div',
+      { class: 'slot-row' },
+      h('label', { for: 'kp-delay', class: 'slot-name' }, t('picker.view.delayLabel')),
+      h('input', {
+        type: 'number',
+        id: 'kp-delay',
+        class: 'delay-input',
+        min: TAPPING_TERM_MIN,
+        max: TAPPING_TERM_MAX,
+        step: 10,
+        inputmode: 'numeric',
+        value: delay.value === null ? '' : String(delay.value),
+        disabled,
+        'aria-describedby': 'kp-delay-hint',
+        // Committed on « change » (Enter or leaving the field), never while typing.
+        onchange: (e) => commitField(e.target),
+      }),
+    ),
+    h(
+      'div',
+      { class: 'mod-pills delay-presets', role: 'group', 'aria-label': t('picker.view.delayPresetsAria') },
+      DELAY_PRESETS.map((ms) => preset(ms, `kp-delay-${ms}`, t('picker.view.delayPreset', { ms }), t('picker.view.delayPresetTitle', { ms }))),
+      showRead
+        ? preset(delay.readValue, 'kp-delay-read', t('picker.view.delayPresetRead', { ms: delay.readValue }), t('picker.view.delayPresetReadTitle', { ms: delay.readValue }))
+        : null,
+    ),
+    h('p', { class: 'slot-hint', id: 'kp-delay-hint' }, hints.join(' ')),
+    outOfRange === undefined ? null : h('p', { class: 'slot-hint' }, t('picker.view.delayOutOfRange', { value: outOfRange, min: TAPPING_TERM_MIN, max: TAPPING_TERM_MAX })),
+    delay.editable ? null : h('p', { class: 'slot-hint' }, delay.reason),
+    debug && !delay.consistent ? h('p', { class: 'slot-hint debug-only' }, t('picker.view.delayMismatch', terms)) : null,
+    debug ? h('p', { class: 'slot-hint debug-only mono' }, t('picker.view.delayNote', terms)) : null,
+  );
+}
+
 export function keyPickerView({
   picker,
   activeSlot,
@@ -316,6 +392,8 @@ export function keyPickerView({
   onRevert,
   doubleTap = null,
   onToggleDoubleModifier = () => {},
+  delay = null,
+  onDelay = () => {},
 }) {
   const trans = specialStatus('trans', { layer });
   const common = { picker, activeSlot, currentLabel, locked, debug, onSelectSlot, onClearSlot };
@@ -333,6 +411,7 @@ export function keyPickerView({
       }),
       holdAvailable(picker) ? holdBlock(common) : null,
       doubleTap ? doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot, onToggleDoubleModifier }) : null,
+      delay?.available ? delayBlock({ delay, locked, debug, onDelay }) : null,
     ),
     error ? h('p', { class: 'error', role: 'alert' }, error) : null,
     h(
