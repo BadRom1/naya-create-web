@@ -588,7 +588,7 @@ test('illustration: each zone is the right gesture and direction, for every modu
       }
     }
   }
-  // Track buttons: ring segments on the right and bottom (provisional numbering, one table).
+  // Track buttons: ring segments on the right and bottom (numbering confirmed on the real module, one table).
   const { TRACK_BUTTON_ARCS, VIEW } = await import('../src/ui/gesture-illustration.js');
   assert.deepEqual(Object.keys(TRACK_BUTTON_ARCS), ['1', '2', '3', '4']);
   const sides = {};
@@ -806,7 +806,7 @@ test('Track buttons: the four segments are clickable, another one leads to its s
   const { nextZoneSlot } = await import('../src/ui/gesture-illustration.js');
   const spec = gestureIllustrationSpec({ typeByte: moduleConfigTypes(r).get(2), group: groups.find((g) => g.key === 'button_1'), groups });
   assert.equal(nextZoneSlot(spec.zones, 0x0b, 'ArrowDown'), 0x0c);
-  assert.match(svgRoot.getAttribute('aria-label'), /disposition indicative/);
+  assert.doesNotMatch(svgRoot.getAttribute('aria-label'), /indicative|indicatif/);
 });
 
 test('combination rendering: Shift+Tab = [Shift]+[Tab], Ctrl+C = the Copy icon, Ctrl+Alt+F5 = [Ctrl]+[Alt]+« F5 »', async () => {

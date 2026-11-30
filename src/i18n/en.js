@@ -1955,7 +1955,6 @@ export default {
     },
     illustration: {
       goTo: '{button}: {action} — go to this button',
-      ariaIndicative: 'Gestures, {group} (indicative layout: button numbering to be confirmed): click a gesture to select it',
       aria: 'Gestures, {group}: click a gesture to select it',
     },
     view: {

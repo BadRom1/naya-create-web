@@ -1880,7 +1880,6 @@ export default {
     },
     illustration: {
       goTo: '{button} : {action} — aller à ce bouton',
-      ariaIndicative: 'Gestes, {group} (disposition indicative : numérotation des boutons à confirmer) : cliquez un geste pour le choisir',
       aria: 'Gestes, {group} : cliquez un geste pour le choisir',
     },
     view: {

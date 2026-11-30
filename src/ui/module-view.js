@@ -557,8 +557,7 @@ function gestureArt({ typeByte, group, groups, cfg, selected, handlers, debug })
       cfg,
       spec,
       selected,
-      // Track buttons: layout after a photo, numbering not confirmed (« indicative layout »).
-      ariaLabel: t(spec.layout === 'track-button' ? 'gesturePicker.illustration.ariaIndicative' : 'gesturePicker.illustration.aria', { group: group.label }),
+      ariaLabel: t('gesturePicker.illustration.aria', { group: group.label }),
       // Same accessible name as the table row, « (locked) » included; another Track button: « go to this button ».
       label: (z) => {
         const ctx = halfOf(z.slot);

@@ -14,7 +14,7 @@
  * - Track, axes: the ball in its cup, an arrow per direction, a curved arrow
  *   per rotation direction. Track, button n: the rounded housing, the ball,
  *   and the four buttons as ring segments on the right and the bottom
- *   (`TRACK_BUTTON_ARCS`, numbering provisional); button n alone is a zone
+ *   (`TRACK_BUTTON_ARCS`); button n alone is a zone
  *   (its tap; the hold has no slot).
  *
  * The zones derive from `gestureModel` (gesture key and half order: up/down,
@@ -149,9 +149,8 @@ function layoutOf(typeByte, groupKey) {
  * left are smooth), after a photo of the module. Angles in degrees, 0 = right,
  * clockwise (SVG), small gaps between segments.
  *
- * PROVISIONAL: the physical numbering of the buttons is unknown. Until it is
- * confirmed, numbered clockwise from the top right: 1 = top right, 2 = right,
- * 3 = bottom right, 4 = bottom left. Change only this table.
+ * Numbering confirmed by the tester on the real module (2026-11-30): clockwise
+ * from the top right, 1 = top right, 2 = right, 3 = bottom right, 4 = bottom left.
  */
 export const TRACK_BUTTON_ARCS = Object.freeze({ 1: [-58, -17], 2: [-13, 28], 3: [32, 73], 4: [77, 118] });
 /** Track housing and ring radii (ball radius: 30). */
@@ -201,7 +200,7 @@ const LABEL_SIDES = {
   cw: ['right', -46],
   ccw: ['left', -46],
 };
-/** Track buttons (provisional numbering, `TRACK_BUTTON_ARCS`): labels on the right, button 4 bottom left. */
+/** Track buttons (`TRACK_BUTTON_ARCS`): labels on the right, button 4 bottom left. */
 const BUTTON_LABEL_SIDES = { 1: ['right', -52], 2: ['right', 0], 3: ['right', 52], 4: ['left', 52] };
 
 /**
