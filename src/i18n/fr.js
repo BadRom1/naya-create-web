@@ -556,6 +556,9 @@ export default {
     demo: 'Mode démo',
     reread: 'Relire le clavier',
     disconnect: 'Déconnecter',
+    history: {
+      group: 'Historique des modifications',
+    },
     views: {
       label: 'Vues du profil',
       keymap: 'Keymap',
@@ -639,6 +642,25 @@ export default {
     },
   },
   app: {
+    history: {
+      undo: 'Annuler : {action}',
+      redo: 'Refaire : {action}',
+      nothingToUndo: 'Rien à annuler',
+      nothingToRedo: 'Rien à refaire',
+      undone: 'Annulé : {action}',
+      redone: 'Refait : {action}',
+      shortcut: '{label} ({keys})',
+      import: 'Import de {name}',
+      revertAll: 'Annulation de toutes les modifications',
+      effect: 'Effet lumineux de la couche {layer}',
+      allMaps: 'Couleur de tout le clavier, toutes les couches',
+      ledOff: {
+        one: 'LED éteinte, couche {layer}',
+        other: '{count} LED éteintes, couche {layer}',
+      },
+      ledOffLayer: 'Tout le clavier éteint, couche {layer}',
+      ledOffAllMaps: 'Tout le clavier éteint, toutes les couches',
+    },
     status: {
       noKeyboard: 'Aucun clavier connecté.',
       detecting: 'Détection du clavier…',
@@ -1065,8 +1087,19 @@ export default {
       other: 'Module {name} : {count} réglages ou gestes',
     },
     led: 'Couleurs, couche {layer} : {count} LED',
+    ledOff: {
+      one: 'Couleurs, couche {layer} : {count} LED éteinte',
+      other: 'Couleurs, couche {layer} : {count} LED éteintes',
+    },
     layerList: 'Effet lumineux des couches',
     moduleList: 'Liste des modules',
+  },
+  history: {
+    noChange: 'Aucun changement',
+    more: {
+      one: '{first} (+{count} autre changement)',
+      other: '{first} (+{count} autres changements)',
+    },
   },
   views: {
     hypothesis: 'hypothèse',
@@ -1152,6 +1185,7 @@ export default {
       count: 'Nombre',
       leds: 'LED',
       percent: '{value} %',
+      off: 'Éteinte (« LED OFF » de NayaFlow)',
     },
     difference: {
       record: 'enregistrement {record}',
@@ -1893,8 +1927,8 @@ export default {
     },
     all: {
       title: 'Tout le clavier',
-      hintDebug: 'Une couleur pour toutes les LED ({count} sur {layer} : touches, LED hors touches et barres lumineuses). Les LED déjà de cette couleur ne sont pas réécrites. Attention : noir, gris et blanc s’écrivent tous 00 00 00, c’est-à-dire blanc.',
-      hintPlain: 'Une couleur pour tout le clavier, sur cette couche ou sur toutes. Attention : noir, gris et blanc donnent tous du blanc.',
+      hintDebug: 'Une couleur pour toutes les LED ({count} sur {layer} : touches, LED hors touches et barres lumineuses). Les LED déjà de cette couleur ne sont pas réécrites. Attention : noir, gris et blanc s’écrivent tous 00 00 00, c’est-à-dire blanc. Pour éteindre une LED, utilisez « Éteindre » (écrit 00 00 96).',
+      hintPlain: 'Une couleur pour tout le clavier, sur cette couche ou sur toutes. Attention : noir, gris et blanc donnent tous du blanc. Pour éteindre une touche, utilisez « Éteindre ».',
       label: 'Couleur pour tout le clavier : ',
       applyLayerTitle: 'Toutes les LED de {layer}',
       applyLayer: 'Appliquer à la couche',
@@ -1906,9 +1940,19 @@ export default {
     screen: {
       hintBefore: 'Chaque LED porte 3 octets : la teinte en degrés (0-359, u16 little-endian) puis la saturation (0-100), tronquées. ',
       hintStrong: 'La luminosité n’est pas transmise : le clavier l’ignore',
-      hintAfter: ' (noir, blanc et gris donnent tous 00 00 00, soit du blanc). Les couleurs sont donc affichées à pleine luminosité. Seules les LED modifiées sont écrites. N° de LED = position de la touche ; 0x58-0x6F et 0x70-0x87 sont les deux barres lumineuses.',
+      hintAfter: ' (noir, blanc et gris donnent tous 00 00 00, soit du blanc ; pour éteindre une LED, utilisez « Éteindre », écrit 00 00 96 comme l’état « LED OFF » de NayaFlow 1.25, vérifié sur le clavier). Les couleurs sont donc affichées à pleine luminosité. Seules les LED modifiées sont écrites. N° de LED = position de la touche ; 0x58-0x6F et 0x70-0x87 sont les deux barres lumineuses.',
       readOnly: 'Édition indisponible (lecture seule, opération en cours ou clavier déconnecté).',
       rawSummary: 'Octets bruts des cartes LED',
+    },
+    off: {
+      state: 'Éteinte',
+      button: 'Éteindre',
+      selTitle: 'Éteint cette LED (état « LED OFF » de NayaFlow)',
+      barTitle: 'Éteint les 24 LED de {bar}',
+      layer: 'Éteindre la couche',
+      layerTitle: 'Éteint toutes les LED de {layer}',
+      allLayers: 'Éteindre toutes les couches',
+      allLayersTitle: 'Éteint toutes les LED de toutes les couches',
     },
   },
 };

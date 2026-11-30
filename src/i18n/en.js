@@ -589,6 +589,9 @@ export default {
     demo: 'Demo mode',
     reread: 'Read the keyboard again',
     disconnect: 'Disconnect',
+    history: {
+      group: 'Edit history',
+    },
     views: {
       label: 'Profile views',
       keymap: 'Keymap',
@@ -672,6 +675,25 @@ export default {
     },
   },
   app: {
+    history: {
+      undo: 'Undo: {action}',
+      redo: 'Redo: {action}',
+      nothingToUndo: 'Nothing to undo',
+      nothingToRedo: 'Nothing to redo',
+      undone: 'Undone: {action}',
+      redone: 'Redone: {action}',
+      shortcut: '{label} ({keys})',
+      import: 'Import of {name}',
+      revertAll: 'Revert all changes',
+      effect: 'Lighting effect, layer {layer}',
+      allMaps: 'Color of the whole keyboard, all layers',
+      ledOff: {
+        one: 'LED switched off, layer {layer}',
+        other: '{count} LEDs switched off, layer {layer}',
+      },
+      ledOffLayer: 'Whole keyboard switched off, layer {layer}',
+      ledOffAllMaps: 'Whole keyboard switched off, all layers',
+    },
     status: {
       noKeyboard: 'No keyboard connected.',
       detecting: 'Detecting the keyboard…',
@@ -1125,8 +1147,19 @@ export default {
       one: 'Colors, layer {layer}: {count} LED',
       other: 'Colors, layer {layer}: {count} LEDs',
     },
+    ledOff: {
+      one: 'Colors, layer {layer}: {count} LED switched off',
+      other: 'Colors, layer {layer}: {count} LEDs switched off',
+    },
     layerList: 'Layer lighting effects',
     moduleList: 'Module list',
+  },
+  history: {
+    noChange: 'No change',
+    more: {
+      one: '{first} (+{count} other change)',
+      other: '{first} (+{count} other changes)',
+    },
   },
   views: {
     hypothesis: 'hypothesis',
@@ -1215,6 +1248,7 @@ export default {
       count: 'Count',
       leds: 'LEDs',
       percent: '{value}%',
+      off: 'Off (NayaFlow “LED OFF”)',
     },
     difference: {
       record: 'record {record}',
@@ -1968,8 +2002,8 @@ export default {
     },
     all: {
       title: 'Whole keyboard',
-      hintDebug: 'One color for all LEDs ({count} on {layer}: keys, LEDs not under a key and light bars). LEDs already in this color are not rewritten. Warning: black, gray and white are all written 00 00 00, that is white.',
-      hintPlain: 'One color for the whole keyboard, on this layer or on all of them. Warning: black, gray and white all give white.',
+      hintDebug: 'One color for all LEDs ({count} on {layer}: keys, LEDs not under a key and light bars). LEDs already in this color are not rewritten. Warning: black, gray and white are all written 00 00 00, that is white. To switch an LED off, use “Switch off” (written 00 00 96).',
+      hintPlain: 'One color for the whole keyboard, on this layer or on all of them. Warning: black, gray and white all give white. To switch a key off, use “Switch off”.',
       label: 'Color for the whole keyboard: ',
       applyLayerTitle: 'All LEDs of {layer}',
       applyLayer: 'Apply to layer',
@@ -1981,9 +2015,19 @@ export default {
     screen: {
       hintBefore: 'Each LED holds 3 bytes: the hue in degrees (0-359, u16 little-endian), then the saturation (0-100), truncated. ',
       hintStrong: 'Brightness is not transmitted: the keyboard ignores it',
-      hintAfter: ' (black, white and gray all give 00 00 00, that is white). Colors are therefore shown at full brightness. Only changed LEDs are written. LED number = key position; 0x58-0x6F and 0x70-0x87 are the two light bars.',
+      hintAfter: ' (black, white and gray all give 00 00 00, that is white; to switch an LED off, use “Switch off”, written 00 00 96 as the NayaFlow 1.25 “LED OFF” state, verified on the keyboard). Colors are therefore shown at full brightness. Only changed LEDs are written. LED number = key position; 0x58-0x6F and 0x70-0x87 are the two light bars.',
       readOnly: 'Editing unavailable (read-only, operation in progress or keyboard disconnected).',
       rawSummary: 'Raw LED map bytes',
+    },
+    off: {
+      state: 'Off',
+      button: 'Switch off',
+      selTitle: 'Switches this LED off (NayaFlow “LED OFF” state)',
+      barTitle: 'Switches the 24 LEDs of {bar} off',
+      layer: 'Switch off layer',
+      layerTitle: 'Switches every LED of {layer} off',
+      allLayers: 'Switch off all layers',
+      allLayersTitle: 'Switches every LED of every layer off',
     },
   },
 };

@@ -10,7 +10,7 @@ import { hex2, readU32le } from '../protocol/bytes.js';
 import { PAGE } from '../protocol/hid.js';
 import { BEHAVIOUR } from '../protocol/records.js';
 import { MODULE_TYPE, moduleRecordName as moduleRecordNameFromTable, moduleTypeInfo } from '../model/module-settings.js';
-import { ledValueToHex } from '../model/led-colors.js';
+import { isLedOff, ledValueToHex } from '../model/led-colors.js';
 import { errorMessage, hasKey, msg, normalizeLocale, render, t } from '../i18n/index.js';
 
 /** Error translated at display time (`String(x)`, `${x}`). */
@@ -423,7 +423,8 @@ export function formatRanges(indices) {
 /**
  * Groups the records of an LED map by 3-byte value, largest group first.
  * `hue` = bytes 1-2 as u16 LE (degrees), `saturation` = byte 3 (0-100),
- * `hex` = colour shown at full brightness (brightness is not transmitted).
+ * `hex` = colour shown at full brightness (brightness is not transmitted),
+ * null with `off` true for a switched-off LED (`00 00 96`).
  */
 export function ledGroups(records) {
   const groups = new Map();
@@ -435,6 +436,7 @@ export function ledGroups(records) {
         hue: r.value[0] | (r.value[1] << 8),
         saturation: r.value[2],
         hex: ledValueToHex(r.value),
+        off: isLedOff(r.value),
         indices: [],
       });
     }

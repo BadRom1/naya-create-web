@@ -85,6 +85,9 @@
   --scrim: light-dark(rgb(20 24 29 / 0.45), rgb(0 0 0 / 0.6));
   /* LED colour outline: visible around a white LED on a light background (3.6:1). */
   --led-edge: light-dark(var(--nf-outline-strong), var(--nf-outline));
+  /* Switched-off LED (00 00 96): neutral background crossed by hatching, no LED colour. */
+  --led-off-bg: light-dark(var(--nf-hover), var(--nf-surface));
+  --led-off-line: var(--nf-outline);
   /* Toggle thumb (Modules): white in light theme, to contrast with both the "off" and "on" tracks. */
   --switch-thumb: light-dark(#ffffff, var(--nf-bg));
   --mono: ui-monospace, 'SFMono-Regular', 'DejaVu Sans Mono', Menlo, Consolas, monospace;
@@ -309,9 +312,22 @@ a {
   padding: 0.8rem 1rem;
   box-shadow: 0 8px 24px var(--shadow);
 }
-.changes-button {
+/* « Changes (n) » with Undo / Redo (icon buttons) on its left. */
+.topbar-edits {
   grid-area: changes;
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.history-button {
+  display: inline-grid;
+  place-items: center;
+  padding: 0.3rem 0.4rem;
+}
+.history-button .button-icon {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 .changes-button.has-changes {
   background: var(--nf-action);
@@ -1898,6 +1914,44 @@ dialog::backdrop {
   stroke: var(--focus);
   stroke-width: 4;
   stroke-dasharray: none;
+}
+/* Switched-off key: hatched fill (pattern in led-view.js), label in the text colour, crossed bulb in a corner. */
+.led-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+.led-off-bg {
+  fill: var(--led-off-bg);
+}
+.led-off-line {
+  stroke: var(--led-off-line);
+  stroke-width: 2.5;
+}
+.led-key.off .led-body {
+  fill: url(#led-off-hatch);
+}
+.led-key.off .led-key-label {
+  color: var(--text);
+}
+.led-key-off {
+  position: absolute;
+  top: 6%;
+  right: 8%;
+  display: flex;
+  color: var(--muted);
+  pointer-events: none;
+}
+.led-key-off .button-icon {
+  width: max(10px, 1.1cqw);
+  height: max(10px, 1.1cqw);
+}
+.led-off-state {
+  font-weight: 600;
+}
+.swatch.off {
+  background: repeating-linear-gradient(45deg, var(--led-off-bg) 0 3px, var(--led-off-line) 3px 4.5px);
 }
 .led-key-label {
   position: absolute;

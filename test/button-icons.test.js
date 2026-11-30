@@ -41,7 +41,7 @@ const firstIcon = (el) => el.children.find((c) => c.tagName === 'svg') ?? null;
 // Icon set
 // ---------------------------------------------------------------------------
 
-const NEW_BUTTON_ICONS = ['connect', 'disconnect', 'demo', 'reread', 'changes', 'write', 'simulate', 'close', 'export', 'import', 'find-key', 'apply-layer', 'apply-all-layers', 'revert-layer', 'edit', 'erase', 'apply', 'solid', 'breathe', 'spectrum', 'swirl'];
+const NEW_BUTTON_ICONS = ['connect', 'disconnect', 'demo', 'reread', 'undo', 'redo', 'changes', 'write', 'simulate', 'close', 'export', 'import', 'find-key', 'apply-layer', 'apply-all-layers', 'revert-layer', 'led-off', 'edit', 'erase', 'apply', 'solid', 'breathe', 'spectrum', 'swirl'];
 
 test('button icons: each exists, decorative (aria-hidden), 24×24, currentColor', () => {
   assert.deepEqual([...BUTTON_ICON_IDS].sort(), [...NEW_BUTTON_ICONS].sort());
@@ -255,7 +255,7 @@ const keyLabel = (i) => ({ main: `K${i}`, description: `desc ${i}`, full: `full 
 const ledScreen = ({ target = reference, debug = false, editable = true, handlers = new Proxy({}, { get: () => () => {} }) } = {}) =>
   ledScreenView({ reference, target, mapIndex: LAYER, selected: 0x01, editable, keyLabel, layerName: (i) => `Layer ${i}`, handlers, debug });
 
-test('LED tab: layers, Revert, Apply to layer / to all layers, Revert all have their icon', () => {
+test('LED tab: layers, Revert, Apply to layer / to all layers, Revert all, Switch off have their icon', () => {
   const view = ledScreen();
   const expected = {
     [`led-map-${LAYER}`]: 'layers',
@@ -264,8 +264,12 @@ test('LED tab: layers, Revert, Apply to layer / to all layers, Revert all have t
     'led-all-apply': 'apply-layer',
     'led-all-apply-maps': 'apply-all-layers',
     'led-all-reset': 'revert-layer',
+    'led-off-sel': 'led-off',
+    'led-all-off': 'led-off',
+    'led-all-off-maps': 'led-off',
   };
   for (const b of LED_BARS) expected[`led-bar-${b.key}-reset`] = 'revert';
+  for (const b of LED_BARS) expected[`led-bar-${b.key}-off`] = 'led-off';
   for (const [id, icon] of Object.entries(expected)) {
     const el = byId(view, id);
     assert.ok(el, id);

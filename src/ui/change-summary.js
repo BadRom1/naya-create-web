@@ -3,7 +3,7 @@
  *
  * Human-readable list of changes (normal mode of the « Modifications » drawer):
  * one line per changed key, then one line per area (module, LED map, layer
- * effects). Pure: computed from `compareProfiles(read, target)`.
+ * effects; LEDs switched off are counted on their own line). Pure: computed from `compareProfiles(read, target)`.
  * No index, byte or command name.
  */
 
@@ -11,8 +11,15 @@ import { actionOf, decodeAction } from '../protocol/records.js';
 import { describePlace } from './layout.js';
 import { plainActionLabel } from './format.js';
 import { t } from '../i18n/index.js';
+import { isLedOff } from '../model/led-colors.js';
 
 const LAST_KEY = 0x49;
+
+/** True if the LED record `index` of map `map` is switched off in `profile`. */
+function ledOff(profile, map, index) {
+  const rec = profile?.ledMap(map)?.records.find((r) => r.index === index);
+  return Boolean(rec) && isLedOff(rec.value);
+}
 
 function keyText(profile, layer, index) {
   const rec = profile?.layer(layer)?.records.find((r) => r.index === index);
@@ -46,6 +53,8 @@ export function changeSummary(differences, { reference, target, moduleName = (i)
       count(`layer-${d.index}`, (n) => t('changes.advanced', { layer: d.index, count: n }));
     } else if (d.area === 'moduleConfig') {
       count(`module-${d.index}`, (n) => t('changes.module', { name: moduleName(d.index), count: n }));
+    } else if (d.area === 'ledMap' && d.record !== null && ledOff(target, d.index, d.record)) {
+      count(`led-off-${d.index}`, (n) => t('changes.ledOff', { layer: d.index, count: n }));
     } else if (d.area === 'ledMap') {
       count(`led-${d.index}`, (n) => t('changes.led', { layer: d.index, count: n }));
     } else if (d.area === 'layerList') {

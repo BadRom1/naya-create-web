@@ -3,7 +3,10 @@
  *
  * Single checkpoint for every outgoing frame (host → keyboard). Anything not
  * explicitly listed here is refused. Rule: nothing written to the keyboard may
- * rely on a hypothesis (H) of PROTOCOL.md.
+ * rely on a hypothesis (H) of PROTOCOL.md. The switched-off LED value
+ * `00 00 96` (NayaFlow 1.25 "LED OFF", G) is the only accepted out-of-range LED
+ * value; it is confirmed on the keyboard (C, 2026-11-30: LED switched off,
+ * read back `00 00 96`).
  *
  * Allowed:
  * - SRC = 0x00 (host), DST = 0x50 (Left) only;
@@ -26,7 +29,8 @@
  *   lone half or swapped pair of a combined value, out-of-range value;
  * - for WRITE LED MAP DATA (0x100E), the content too: DATA = `[map]`
  *   + k ≥ 1 records of 4 bytes `[LED][H lo][H hi][S]`, LED numbers ≤ 0x87
- *   strictly increasing, hue ≤ 359 and saturation ≤ 100
+ *   strictly increasing, hue ≤ 359 and saturation ≤ 100, or exactly the
+ *   switched-off value `00 00 96` and no other out-of-range value
  *   (`ledValueProblems` in `model/led-colors`);
  * - for WRITE LAYER LIST (0x1002), the content too: DATA = `00` + at least
  *   one entry `[index][order_id][effect][len][name × len]`, each identical,
@@ -195,7 +199,7 @@ function layerListWriteProblem(data, read) {
 /**
  * LED map write content: `[map]` then records `[LED][H lo][H hi][S]`, LED
  * numbers ≤ 0x87 strictly increasing, values within the bounds of
- * `ledValueProblems`. Returns the reason for a refusal, or null.
+ * `ledValueProblems` (in range, or exactly `00 00 96`, LED switched off). Returns the reason for a refusal, or null.
  */
 function ledMapWriteProblem(data) {
   if (data.length < 5 || (data.length - 1) % 4 !== 0) {

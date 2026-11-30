@@ -43,9 +43,16 @@
           <div id="device-info" class="device-popover" role="group" aria-labelledby="device-title"></div>
         </details>
 
-        <button type="button" id="btn-changes" class="changes-button with-icon" aria-expanded="false" aria-controls="changes-drawer" disabled data-button-icon="changes">
-          <span class="btn-label"><span data-i18n="page.changes.label">Changes</span> (<span id="changes-count">0</span>)<span id="changes-alert" class="changes-alert" hidden data-i18n="page.changes.failed"> — write failed</span></span>
-        </button>
+        <!-- Undo / Redo (edit history; Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z) next to « Changes (n) ».
+             Accessible name and tooltip (with the action) are set by app.js. -->
+        <div class="topbar-edits" role="group" aria-label="Edit history" data-i18n-attr="aria-label:page.history.group">
+          <button type="button" id="btn-undo" class="history-button" aria-label="Undo" title="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled data-button-icon="undo"></button>
+          <button type="button" id="btn-redo" class="history-button" aria-label="Redo" title="Redo" aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" disabled data-button-icon="redo"></button>
+          <button type="button" id="btn-changes" class="changes-button with-icon" aria-expanded="false" aria-controls="changes-drawer" disabled data-button-icon="changes">
+            <span class="btn-label"><span data-i18n="page.changes.label">Changes</span> (<span id="changes-count">0</span>)<span id="changes-alert" class="changes-alert" hidden data-i18n="page.changes.failed"> — write failed</span></span>
+          </button>
+          <p id="history-status" class="visually-hidden" role="status" aria-live="polite"></p>
+        </div>
 
         <div class="toolbar connection-toolbar">
           <button type="button" id="btn-connect" class="primary with-icon" disabled data-button-icon="connect"><span data-i18n="page.connect">Connect the Create Left</span></button>

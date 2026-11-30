@@ -12,6 +12,9 @@
  * - every action button is disabled during an operation;
  * - "Find a key" mode sends nothing to the keyboard: it
  *   listens to keys received by the browser and only highlights the grid;
+ * - every user edit of the target goes through `commitTarget(next, label)`,
+ *   which records it in the edit history (undo / redo); the history is
+ *   cleared whenever the reference changes (read, re-read, flash, disconnect);
  * - debug mode (`state.debug`, stored in local storage, off by default):
  *   `debug` class on <body> for static HTML (`.debug-only`, `.normal-only`),
  *   and `debug` passed to views for what is built in JS. Without it, the page
@@ -60,6 +63,7 @@ import {
   themeAttribute,
 } from './format.js';
 import { changeSummary } from './change-summary.js';
+import { EditHistory, commitEdit, historyShortcut, isMacPlatform, stepLabel } from './edit-history.js';
 import { buildAction, editorStateFromAction, kindsForLayer } from './editor-model.js';
 import { actionEditorView } from './action-editor.js';
 import {
@@ -90,7 +94,7 @@ import {
 } from './module-editor-model.js';
 import { moduleScreenView } from './module-view.js';
 import { moduleTypeInfo } from '../model/module-settings.js';
-import { allLedIndices, applyLayerEffect, applyLedColor, applyLedColorToAllMaps, resetLayerEffect, resetLeds } from './led-editor-model.js';
+import { allLedIndices, applyLayerEffect, applyLedColor, applyLedColorToAllMaps, applyLedOff, applyLedOffToAllMaps, resetLayerEffect, resetLeds } from './led-editor-model.js';
 import { DEFAULT_LED_COLOR, ledScreenView } from './led-view.js';
 import { nextThemeChoice, syncThemePicker, themePickerView } from './theme-picker.js';
 import { localePickerView, nextLocaleChoice, syncLocalePicker } from './locale-picker.js';
@@ -152,6 +156,9 @@ const state = {
   debug: loadDebugSetting(safeLocalStorage()), // debug mode: full technical detail (otherwise only what is needed to modify the keyboard)
 };
 
+// Edit history of the target (undo / redo): see `commitTarget`.
+const editHistory = new EditHistory();
+
 // Raw log entries: formatted at display time (in the current locale).
 const logEntries = [];
 let logRenderPending = false;
@@ -196,6 +203,142 @@ function canEdit() {
 }
 
 const actionsLocked = () => state.busy || state.disconnected;
+
+// ---------------------------------------------------------------------------
+// Edit history (undo / redo)
+// ---------------------------------------------------------------------------
+
+/**
+ * Single entry point of a user edit: `next` becomes the target and the edit
+ * is recorded in the history. `label`: message describing the edit (else
+ * derived from the differences, translated at display time). Nothing happens
+ * (false) if `next` is the current target or changes nothing in it.
+ */
+function commitTarget(next, label = null) {
+  const prev = state.target;
+  if (!commitEdit(editHistory, prev, next, label ?? derivedLabel(prev, next))) return false;
+  state.target = next;
+  state.report = null;
+  state.simulation = null;
+  return true;
+}
+
+/**
+ * Label derived from the differences, translated at display time; computed
+ * once per locale (the buttons are re-rendered often).
+ */
+function derivedLabel(prev, next) {
+  let cache = { locale: null, text: '' };
+  return lazy(() => {
+    if (cache.locale !== getLocale()) cache = { locale: getLocale(), text: stepLabel(prev, next, { moduleName: moduleNameOf }) };
+    return cache.text;
+  });
+}
+
+const canUseHistory = () => Boolean(reference() && state.target) && !actionsLocked();
+
+let historyStatusView = null;
+
+/** New reference (read, re-read, flash, disconnect): history emptied, last announcement removed. */
+function resetHistory() {
+  editHistory.clear();
+  historyStatusView = null;
+  const el = $('#history-status');
+  if (el) el.textContent = '';
+}
+
+/** Announcement in the global `role=status` region (cleared then rewritten: a repeated text is announced again). */
+function announceHistory(view) {
+  const el = $('#history-status');
+  if (!el) return;
+  historyStatusView = view;
+  el.textContent = '';
+  requestAnimationFrame(() => {
+    el.textContent = view();
+  });
+}
+
+/**
+ * Undo (`'undo'`) or redo (`'redo'`) the last edit. The view, the tab and the
+ * selection (key, LED) are kept if they still exist. True if done.
+ */
+function stepHistory(direction) {
+  if (!canUseHistory()) return false;
+  const step = direction === 'undo' ? editHistory.undo() : editHistory.redo();
+  if (!step) return false;
+  exitFindMode();
+  state.target = step.target;
+  state.report = null;
+  state.simulation = null;
+  // Open forms describe the previous target: closed, errors cleared.
+  state.gestureEdit = null;
+  state.editorError = null;
+  state.pickerError = null;
+  state.ledError = null;
+  state.moduleError = null;
+  if (!state.target.layer(state.layer)) state.layer = state.target.layerIndices[0] ?? 0;
+  if (state.selectedKey !== null && !layerRecord(state.target, state.layer, state.selectedKey)) state.selectedKey = null;
+  syncEditorWithSelection();
+  if (state.pickerSlot === 'hold' && !holdAvailable(currentPicker())) state.pickerSlot = 'tap';
+  const action = step.label ?? msg('history.noChange');
+  const key = direction === 'undo' ? 'app.history.undone' : 'app.history.redone';
+  logEvent('info', msg(key, { action }));
+  renderAll();
+  announceHistory(() => t(key, { action }));
+  return true;
+}
+
+function onUndoClick() {
+  stepHistory('undo');
+  keepHistoryFocus($('#btn-undo'));
+}
+
+function onRedoClick() {
+  stepHistory('redo');
+  keepHistoryFocus($('#btn-redo'));
+}
+
+/** The clicked button got disabled (nothing more to undo or redo): focus goes to the other one, else to « Changes ». */
+function keepHistoryFocus(btn) {
+  if (document.activeElement !== btn || !btn.disabled) return;
+  const other = btn.id === 'btn-undo' ? $('#btn-redo') : $('#btn-undo');
+  (other.disabled ? $('#btn-changes') : other).focus();
+}
+
+const MAC = isMacPlatform();
+
+/** Shortcut text shown in the tooltip. */
+const shortcutKeys = (direction) => (direction === 'undo' ? (MAC ? '⌘Z' : 'Ctrl+Z') : MAC ? '⇧⌘Z' : 'Ctrl+Y');
+
+/** Undo / Redo buttons: enabled state, accessible name and tooltip with the action. */
+function renderHistoryControls() {
+  for (const [direction, label, can] of [
+    ['undo', editHistory.undoLabel, editHistory.canUndo],
+    ['redo', editHistory.redoLabel, editHistory.canRedo],
+  ]) {
+    const btn = $(`#btn-${direction}`);
+    if (!btn) continue;
+    const enabled = can && canUseHistory();
+    btn.disabled = !enabled;
+    const name = can ? t(`app.history.${direction}`, { action: label }) : t(direction === 'undo' ? 'app.history.nothingToUndo' : 'app.history.nothingToRedo');
+    setAttr(btn, 'aria-label', name);
+    setAttr(btn, 'title', t('app.history.shortcut', { label: name, keys: shortcutKeys(direction) }));
+  }
+}
+
+/**
+ * Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z (Cmd on macOS) outside text fields, dialogs
+ * and "Find a key" mode. The default effect is blocked only if the shortcut
+ * was handled.
+ */
+function onHistoryKeydown(e) {
+  const direction = historyShortcut(e, { mac: MAC, dialogOpen: Boolean(document.querySelector('dialog[open]')), findMode: state.findMode });
+  if (!direction) return;
+  if (!stepHistory(direction)) return;
+  e.preventDefault();
+  const active = document.activeElement;
+  if (active?.id === 'btn-undo' || active?.id === 'btn-redo') keepHistoryFocus(active);
+}
 
 // ---------------------------------------------------------------------------
 // Messages and log
@@ -312,6 +455,7 @@ async function detectAndRead() {
   renderAll();
   await state.session.readProfile();
   state.target = state.session.profile.clone();
+  resetHistory();
   state.layer = state.target.layerIndices[0] ?? 0;
   state.moduleConfig = defaultModuleConfig(state.target);
   state.moduleTicks = new Map();
@@ -358,6 +502,7 @@ async function teardown() {
     moduleError: null,
     gestureEdit: null,
   });
+  resetHistory();
 }
 
 async function onConnect() {
@@ -449,6 +594,8 @@ async function onReread() {
   await run(() => t('app.status.rereading'), async () => {
     await state.session.readProfile();
     if (!keepTarget || !state.target) state.target = state.session.profile.clone();
+    // New reference: earlier steps are measured against an older read.
+    resetHistory();
     // Fresh read: the byte read is authoritative for the tick display.
     state.moduleTicks = new Map();
     state.gestureEdit = null;
@@ -490,7 +637,8 @@ async function onImport(ev) {
   const name = file.name;
   await run(() => t('app.status.importing', { name }), async () => {
     const profile = fromBackup(await file.text());
-    state.target = profile;
+    // Undoable edit: the imported backup becomes the target.
+    commitTarget(profile, msg('app.history.import', { name }));
     state.moduleTicks = new Map();
     state.gestureEdit = null;
     state.report = null;
@@ -506,9 +654,7 @@ async function onImport(ev) {
 function onRevert() {
   const ref = reference();
   if (!ref || actionsLocked()) return;
-  state.target = ref.clone();
-  state.report = null;
-  state.simulation = null;
+  commitTarget(ref.clone(), msg('app.history.revertAll'));
   state.editorError = null;
   state.ledError = null;
   state.moduleTicks = new Map();
@@ -615,8 +761,12 @@ async function runFlash(plan, target) {
   state.simulation = null;
   state.report = null;
   await run(() => t('app.status.writing'), async () => {
+    const before = reference();
     const report = await state.session.flash(plan, { target });
     state.report = report;
+    // The readback is the new reference (success, or failure with a readback):
+    // earlier steps no longer lead back to "no change".
+    if (reference() !== before) resetHistory();
     if (report.ok) {
       // The readback (session.profile) becomes the new reference.
       state.target = state.session.profile.clone();
@@ -693,10 +843,8 @@ function applyEditor() {
   if (!canEdit() || !state.editor) return;
   try {
     const action = buildAction(state.editor, editorCtx());
-    state.target = setKey(state.target, state.layer, state.selectedKey, action);
+    commitTarget(setKey(state.target, state.layer, state.selectedKey, action));
     state.editorError = null;
-    state.report = null;
-    state.simulation = null;
     syncEditorWithSelection();
     renderAll();
     $('#ed-apply')?.focus();
@@ -746,12 +894,7 @@ function announcePicker(view) {
 function applyPicker(next) {
   if (!canEdit() || state.selectedKey === null) return;
   try {
-    const target = assignKeyPicker(reference(), state.target, state.layer, state.selectedKey, next);
-    if (target !== state.target) {
-      state.target = target;
-      state.report = null;
-      state.simulation = null;
-    }
+    commitTarget(assignKeyPicker(reference(), state.target, state.layer, state.selectedKey, next));
     syncEditorWithSelection();
     if (state.pickerSlot === 'hold' && !holdAvailable(currentPicker())) state.pickerSlot = 'tap';
     renderAll();
@@ -823,7 +966,7 @@ function revertKey() {
   const next = state.target.clone();
   const l = next.layer(state.layer);
   l.records = l.records.map((r) => (r.index === refRec.index ? refRec : r));
-  state.target = next;
+  commitTarget(next);
   syncEditorWithSelection();
   renderAll();
 }
@@ -959,6 +1102,7 @@ function renderFindControls() {
 function renderAll() {
   renderDebug();
   renderConnection();
+  renderHistoryControls();
   renderDevice();
   renderProfile();
   renderBackup();
@@ -1050,6 +1194,7 @@ function onLocaleChanged() {
   scheduleLogRender();
   if (findStatusView) setFindStatus(findStatusView);
   if (pickerStatusView && $('#picker-status').textContent) $('#picker-status').textContent = pickerStatusView();
+  if (historyStatusView && $('#history-status').textContent) $('#history-status').textContent = historyStatusView();
   const active = document.activeElement;
   if (previousId && (!active || active === document.body || !active.isConnected)) document.getElementById(previousId)?.focus();
 }
@@ -1169,7 +1314,20 @@ const LED_HANDLERS = {
   onColorAllMaps(hex) {
     if (!canEdit()) return;
     state.ledAllColor = hex;
-    LED_HANDLERS._change(() => applyLedColorToAllMaps(reference(), state.target, hex));
+    LED_HANDLERS._change(() => applyLedColorToAllMaps(reference(), state.target, hex), msg('app.history.allMaps'));
+  },
+  /** Switch off (`00 00 96`, NayaFlow "LED OFF"): the chosen LED or a bar. */
+  onOff(leds) {
+    if (!canEdit()) return;
+    LED_HANDLERS._change(() => applyLedOff(reference(), state.target, state.ledMap, leds), msg('app.history.ledOff', { layer: state.ledMap, count: leds.length }));
+  },
+  onOffWholeMap() {
+    if (!canEdit()) return;
+    LED_HANDLERS._change(() => applyLedOff(reference(), state.target, state.ledMap, allLedIndices(state.target, state.ledMap)), msg('app.history.ledOffLayer', { layer: state.ledMap }));
+  },
+  onOffAllMaps() {
+    if (!canEdit()) return;
+    LED_HANDLERS._change(() => applyLedOffToAllMaps(reference(), state.target), msg('app.history.ledOffAllMaps'));
   },
   onReset(leds) {
     const ref = reference();
@@ -1179,28 +1337,25 @@ const LED_HANDLERS = {
   /** True if the effect is accepted (the radio group then moves focus). */
   onEffect(value) {
     if (!canEdit()) return false;
-    return LED_HANDLERS._change(() => applyLayerEffect(reference(), state.target, state.ledMap, value));
+    return LED_HANDLERS._change(() => applyLayerEffect(reference(), state.target, state.ledMap, value), msg('app.history.effect', { layer: state.ledMap }));
   },
   onEffectReset() {
     const ref = reference();
     if (!ref || !state.target || actionsLocked()) return;
-    LED_HANDLERS._change(() => resetLayerEffect(ref, state.target, state.ledMap));
+    LED_HANDLERS._change(() => resetLayerEffect(ref, state.target, state.ledMap), msg('app.history.effect', { layer: state.ledMap }));
   },
   onRawToggle(open) {
     state.ledRawOpen = open;
   },
-  /** Applies a change to the target; an error is shown in the tab. True if accepted. */
-  _change(fn) {
+  /** Applies a change to the target (`label`: history label, else derived); an error is shown in the tab. True if accepted. */
+  _change(fn, label = null) {
     try {
       const next = fn();
       state.ledError = null;
-      if (next === state.target) {
+      if (!commitTarget(next, label)) {
         renderLed();
         return true;
       }
-      state.target = next;
-      state.report = null;
-      state.simulation = null;
       renderAll();
       return true;
     } catch (e) {
@@ -1265,13 +1420,15 @@ function renderLed(diffs = differences()) {
 
 /**
  * Gives focus back to the element with the same id. A "Restore the keyboard’s value" button
- * becomes disabled once the read value is restored: focus then goes to the
+ * (or a "Switch off" button) becomes disabled once the read value is restored (or the LED is off): focus then goes to the
  * colour selector of the same LED, bar or "Whole keyboard" row, else to the selected key.
  */
 function focusLedControl(id) {
   const usable = (el) => (el && !el.disabled ? el : null);
-  const explicit = { 'led-reset-sel': 'led-color-sel', 'led-all-reset': 'led-all-color' };
-  const fallback = explicit[id] ?? (id.endsWith('-reset') ? id.slice(0, -'-reset'.length) : null);
+  // A "Switch off" button gets disabled once the LED is off: same fallback, to the colour selector.
+  const explicit = { 'led-reset-sel': 'led-color-sel', 'led-off-sel': 'led-color-sel', 'led-all-reset': 'led-all-color', 'led-all-off': 'led-all-color', 'led-all-off-maps': 'led-all-color' };
+  const suffix = ['-reset', '-off'].find((x) => id.endsWith(x));
+  const fallback = explicit[id] ?? (suffix ? id.slice(0, -suffix.length) : null);
   // Effect "Restore the keyboard’s value" button: focus goes to the radio of the restored effect (the group's tab stop).
   const fallbackEl = fallback === 'led-effect' ? document.querySelector('#led-effect [tabindex="0"]') : fallback ? document.getElementById(fallback) : null;
   const el =
@@ -1305,10 +1462,8 @@ const MODULE_HANDLERS = {
     try {
       const next = applySetting(reference(), state.target, config, index, value);
       if (index === TICK_ANGLE_INDEX) state.moduleTicks.set(config, value);
-      state.target = next;
+      commitTarget(next);
       state.moduleError = null;
-      state.report = null;
-      state.simulation = null;
       renderAll();
     } catch (e) {
       state.moduleError = errorLabel(e);
@@ -1318,12 +1473,10 @@ const MODULE_HANDLERS = {
   onReset(config, index) {
     const ref = reference();
     if (!ref || !state.target || actionsLocked()) return;
-    state.target = resetRecord(ref, state.target, config, index);
+    commitTarget(resetRecord(ref, state.target, config, index));
     if (index === TICK_ANGLE_INDEX) state.moduleTicks.delete(config);
     state.moduleError = null;
     state.gestureEdit = null;
-    state.report = null;
-    state.simulation = null;
     renderAll();
     // The Reset button disappears or gets disabled once the read value is restored: focus goes to the control.
     // Half editable only through the combined value (Tune 0x14): no Edit button, focus goes to the selector.
@@ -1385,11 +1538,9 @@ const MODULE_HANDLERS = {
         renderModules();
         return;
       }
-      state.target = result.target;
+      commitTarget(result.target);
       state.gestureEdit = null;
       state.moduleError = null;
-      state.report = null;
-      state.simulation = null;
       renderAll();
       document.getElementById(`ges-${edit.config}-${edit.slot}-edit`)?.focus();
     } catch (e) {
@@ -1408,11 +1559,9 @@ const MODULE_HANDLERS = {
   /** Applies a change to the target; an error is shown in the tab. */
   _change(fn) {
     try {
-      state.target = fn();
+      commitTarget(fn());
       state.gestureEdit = null;
       state.moduleError = null;
-      state.report = null;
-      state.simulation = null;
       renderAll();
     } catch (e) {
       state.moduleError = errorLabel(e);
@@ -2210,6 +2359,9 @@ function init() {
     });
   }
   $('#btn-changes').addEventListener('click', onChangesToggle);
+  $('#btn-undo').addEventListener('click', onUndoClick);
+  $('#btn-redo').addEventListener('click', onRedoClick);
+  document.addEventListener('keydown', onHistoryKeydown);
   $('#btn-changes-close').addEventListener('click', () => closeChangesDrawer());
   document.addEventListener('keydown', onDocumentKeydown);
   window.matchMedia(DRAWER_OVERLAY_QUERY).addEventListener('change', syncDrawerInert);

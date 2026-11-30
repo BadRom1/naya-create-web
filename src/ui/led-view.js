@@ -20,30 +20,34 @@
  *   its icon (`{ id, layer }` from `action-icons.js`, shown instead of the label);
  * - `layerName(index) → string`;
  * - `handlers`: `onSelectMap(i)`, `onSelectLed(i | null, { fromBoard })`, `onColor(leds, hex)`,
+ *   `onOff(leds)` (switch off, `00 00 96`), `onOffWholeMap()`, `onOffAllMaps()`,
  *   `onReset(leds)`, `onAllColorInput(hex)` (stores the "Whole keyboard"
  *   colour without applying anything), `onColorWholeMap(hex)` (displayed
  *   map), `onColorAllMaps(hex)`, `onEffect(value)` (effect of the displayed
  *   layer), `onEffectReset()`, `onRawToggle(open)`.
  * Stable ids (focus is restored after each render): `led-map-N`,
- * `led-key-N`, `led-pick`, `led-color-sel`, `led-reset-sel`, `led-bar-KEY`,
- * `led-bar-KEY-reset`, `led-all-color`, `led-all-apply`, `led-all-apply-maps`,
- * `led-all-reset`, `led-effect` (radio group from `effect-picker.js`, radios
+ * `led-key-N`, `led-pick`, `led-color-sel`, `led-off-sel`, `led-reset-sel`, `led-bar-KEY`,
+ * `led-bar-KEY-off`, `led-bar-KEY-reset`, `led-all-color`, `led-all-apply`, `led-all-apply-maps`,
+ * `led-all-off`, `led-all-off-maps`, `led-all-reset`, `led-effect` (radio group from `effect-picker.js`, radios
  * `led-effect-N`), `led-effect-reset`.
  *
  * Board: each key is drawn by its outline (`KEY_LAYOUT[].path`), the only part
  * that receives the pointer (the bounding boxes of 0x07/0x24, 0x08/0x27,
  * 0x34/0x42 and 0x37/0x45 overlap); a single tab stop (chosen key, or the
- * first one), arrows move to the neighbouring key.
+ * first one), arrows move to the neighbouring key. A switched-off key has no
+ * colour: neutral hatched fill (pattern `led-off-hatch`, theme colours), label
+ * in the text colour and a small crossed-bulb icon.
  */
 
 import { t } from '../i18n/index.js';
 import { h, svg } from './dom.js';
 import { actionIconContent } from './action-icons.js';
-import { withIcon } from './button-icons.js';
+import { buttonIcon, withIcon } from './button-icons.js';
 import { effectPickerView } from './effect-picker.js';
 import { hexIndex } from './format.js';
 import { BOARD, KEY_LAYOUT, neighborKey } from './layout.js';
 import { allLedIndices, layerEffectModel, ledMapModel } from './led-editor-model.js';
+import { isLedOff } from '../model/led-colors.js';
 
 const pct = (v, total) => `${((v / total) * 100).toFixed(3)}%`;
 const boxStyle = ({ x, y, w, h: ht }) => ({ left: pct(x, BOARD.width), top: pct(y, BOARD.height), width: pct(w, BOARD.width), height: pct(ht, BOARD.height) });
@@ -53,8 +57,12 @@ const boxStyle = ({ x, y, w, h: ht }) => ({ left: pct(x, BOARD.width), top: pct(
 // test/theme.test.js rejects any other literal colour.
 /** Default colour offered in the "Whole keyboard" row. */
 export const DEFAULT_LED_COLOR = '#ff0000';
-/** Picker value of a light bar with no LED read. */
-const LED_OFF = '#000000';
+/**
+ * Picker value of a light bar with no LED read, and of a switched-off LED or
+ * bar: black, whose bytes (`00 00 00`, white) differ from every chromatic
+ * colour, so choosing any other colour fires `change` and lights it again.
+ */
+const PICKER_NONE = '#000000';
 /** Label inks drawn on top of an LED colour. */
 export const LED_INK_DARK = '#111111';
 export const LED_INK_LIGHT = '#ffffff';
@@ -93,12 +101,37 @@ function colorInput({ id, value, label, disabled, onChange }) {
   ];
 }
 
+/** "Switch off" button (crossed bulb); disabled when already off. */
+function offButton({ id, label, title, disabled, onClick }) {
+  return h('button', { type: 'button', id, class: 'with-icon', title, disabled, onclick: onClick }, withIcon('led-off', label));
+}
+
+/** Shared hatch pattern of switched-off keys (colours from the theme, `styles.css`). */
+function offPatternDefs() {
+  return svg(
+    'svg',
+    { class: 'led-defs', width: '0', height: '0', 'aria-hidden': 'true', focusable: 'false' },
+    svg(
+      'defs',
+      {},
+      svg(
+        'pattern',
+        { id: 'led-off-hatch', patternUnits: 'userSpaceOnUse', width: '7', height: '7', patternTransform: 'rotate(45)' },
+        svg('rect', { class: 'led-off-bg', width: '7', height: '7' }),
+        svg('path', { class: 'led-off-line', d: 'M0 0V7' }),
+      ),
+    ),
+  );
+}
+
 export function ledScreenView({ reference, target, mapIndex, selected, editable, error, allColor = DEFAULT_LED_COLOR, keyLabel, layerName, rawView, rawOpen, handlers, debug = true }) {
   const model = ledMapModel({ reference, target, mapIndex });
   const rows = new Map([...model.keys, ...model.others].map((r) => [r.index, r]));
   let sel = selected !== null && selected !== undefined ? rows.get(selected) ?? null : null;
   // Normal mode: only key LEDs can be chosen (on the board).
   if (!debug && sel && sel.index > 0x49) sel = null;
+  const offText = t('led.off.state');
+  const colorText = (hex, off) => (off ? offText : hex);
   const describe = (index) => {
     if (index > 0x49) return t('led.describe.notKey', { led: hexIndex(index) });
     const k = keyLabel(index);
@@ -171,6 +204,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         'aria-label': t('led.board.aria', { layer: layerName(mapIndex) }),
         onkeydown: onBoardKeydown,
       },
+      offPatternDefs(),
       onBoard.map((k) => {
         const r = rows.get(k.index);
         const label = keyLabel(k.index);
@@ -179,7 +213,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
           {
             type: 'button',
             id: `led-key-${k.index}`,
-            class: `led-key${r.modified ? ' modified' : ''}`,
+            class: `led-key${r.modified ? ' modified' : ''}${r.off ? ' off' : ''}`,
             style: boxStyle(k),
             dataset: { led: String(k.index) },
             tabindex: k.index === tabStop ? '0' : '-1',
@@ -189,22 +223,32 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
               main: label.main,
               full: label.full,
               description: label.description,
-              color: r.hex,
+              color: colorText(r.hex, r.off),
               modified: r.modified ? t('led.key.modifiedSuffix') : '',
             }),
             title: debug
-              ? t('led.key.titleDebug', { led: hexIndex(k.index), color: r.hex, bytes: r.bytes })
+              ? t('led.key.titleDebug', { led: hexIndex(k.index), color: colorText(r.hex, r.off), bytes: r.bytes })
               : label.main
-                ? t('led.key.title', { main: label.main, description: label.description, color: r.hex })
-                : t('led.key.titleNoLabel', { full: label.full, description: label.description, color: r.hex }),
+                ? t('led.key.title', { main: label.main, description: label.description, color: colorText(r.hex, r.off) })
+                : t('led.key.titleNoLabel', { full: label.full, description: label.description, color: colorText(r.hex, r.off) }),
             onclick: () => handlers.onSelectLed(k.index, { fromBoard: true }),
           },
           svg(
             'svg',
             { class: 'led-shape', viewBox: `0 0 ${k.w} ${k.h}`, 'aria-hidden': 'true', focusable: 'false' },
-            svg('path', { class: 'led-body', d: k.path, fill: r.hex }),
+            // Switched off: no fill here, the hatch comes from styles.css.
+            svg('path', { class: 'led-body', d: k.path, fill: r.off ? null : r.hex }),
           ),
-          h('span', { class: 'led-key-label', style: { color: ledInkFor(r.hex), top: `${(k.labelY * 100).toFixed(1)}%` }, 'aria-hidden': 'true' }, label.icon ? actionIconContent(label.icon) : label.main),
+          r.off ? h('span', { class: 'led-key-off', 'aria-hidden': 'true' }, buttonIcon('led-off')) : null,
+          h(
+            'span',
+            {
+              class: 'led-key-label',
+              style: r.off ? { top: `${(k.labelY * 100).toFixed(1)}%` } : { color: ledInkFor(r.hex), top: `${(k.labelY * 100).toFixed(1)}%` },
+              'aria-hidden': 'true',
+            },
+            label.icon ? actionIconContent(label.icon) : label.main,
+          ),
         );
       }),
     ),
@@ -239,13 +283,24 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
           { class: 'led-edit-row' },
           colorInput({
             id: 'led-color-sel',
-            value: sel.hex,
+            value: sel.hex ?? PICKER_NONE,
             label: debug ? t('led.sel.labelDebug', { led: hexIndex(sel.index), target: describe(sel.index) }) : t('led.sel.label', { target: describe(sel.index) }),
             disabled: !editable,
             onChange: (hex) => handlers.onColor([sel.index], hex),
           }),
-          h('span', { class: 'mono' }, debug ? t('led.sel.bytesDebug', { color: sel.hex, bytes: sel.bytes }) : ` ${sel.hex}`),
-          sel.modified ? h('span', { class: 'hint' }, t('led.sel.read', { color: sel.readHex })) : null,
+          offButton({
+            id: 'led-off-sel',
+            label: t('led.off.button'),
+            title: t('led.off.selTitle'),
+            disabled: !editable || sel.off,
+            onClick: () => handlers.onOff([sel.index]),
+          }),
+          h(
+            'span',
+            { class: sel.off ? 'mono led-off-state' : 'mono' },
+            debug ? t('led.sel.bytesDebug', { color: colorText(sel.hex, sel.off), bytes: sel.bytes }) : ` ${colorText(sel.hex, sel.off)}`,
+          ),
+          sel.modified ? h('span', { class: 'hint' }, t('led.sel.read', { color: sel.readOff ? offText : sel.readHex ?? '—' })) : null,
           ' ',
           h(
             'button',
@@ -267,12 +322,20 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         { class: `led-edit-row${b.modified ? ' modified' : ''}` },
         colorInput({
           id: `led-bar-${b.key}`,
-          value: b.hex ?? LED_OFF,
+          value: b.hex ?? PICKER_NONE,
           label: debug ? t('led.bars.labelDebug', { bar: b.label, first: hexIndex(b.first), last: hexIndex(b.last) }) : t('led.bars.label', { bar: b.label }),
           disabled: !editable || !b.indices.length,
           onChange: (hex) => handlers.onColor(b.indices, hex),
         }),
-        h('span', { class: 'mono' }, ` ${b.hex ?? '—'}`),
+        offButton({
+          id: `led-bar-${b.key}-off`,
+          label: t('led.off.button'),
+          title: t('led.off.barTitle', { bar: b.label }),
+          disabled: !editable || !b.indices.length || b.off,
+          onClick: () => handlers.onOff(b.indices),
+        }),
+        // Mixed bar whose first LED is off: "mixed", not "Off" (the other LEDs are lit).
+        h('span', { class: b.off ? 'mono led-off-state' : 'mono' }, ` ${b.off ? offText : (b.hex ?? (b.mixed ? t('led.badge.mixed') : '—'))}`),
         b.mixed ? h('span', { class: 'badge warn' }, t('led.badge.mixed')) : null,
         b.modified ? h('span', { class: 'badge warn' }, t('led.badge.modifiedFeminine')) : null,
         ' ',
@@ -286,6 +349,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
   );
 
   const allIndices = allLedIndices(target, mapIndex);
+  const allMapsOff = target.ledMaps.every(({ records }) => records.length > 0 && records.every((r) => isLedOff(r.value)));
   const wholeKeyboard = h(
     'section',
     { class: 'led-all', 'aria-labelledby': 'led-all-title' },
@@ -351,6 +415,24 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         },
         withIcon('revert-layer', t('led.all.reset')),
       ),
+    ),
+    h(
+      'p',
+      { class: 'led-edit-row' },
+      offButton({
+        id: 'led-all-off',
+        label: t('led.off.layer'),
+        title: t('led.off.layerTitle', { layer: layerName(mapIndex) }),
+        disabled: !editable || !allIndices.length || model.allOff,
+        onClick: () => handlers.onOffWholeMap(),
+      }),
+      offButton({
+        id: 'led-all-off-maps',
+        label: t('led.off.allLayers'),
+        title: t('led.off.allLayersTitle'),
+        disabled: !editable || allMapsOff,
+        onClick: () => handlers.onOffAllMaps(),
+      }),
     ),
   );
 

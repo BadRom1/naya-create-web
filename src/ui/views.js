@@ -341,8 +341,9 @@ export function ledView({ profile, changed }) {
               h(
                 'td',
                 {},
-                h('span', { class: 'swatch', style: { background: g.hex }, 'aria-hidden': 'true' }),
-                `${g.hex} (${g.hue}°)`,
+                g.off
+                  ? [h('span', { class: 'swatch off', 'aria-hidden': 'true' }), t('views.led.off')]
+                  : [h('span', { class: 'swatch', style: { background: g.hex }, 'aria-hidden': 'true' }), `${g.hex} (${g.hue}°)`],
               ),
               h('td', {}, t('views.led.percent', { value: g.saturation })),
               h('td', {}, String(g.count)),

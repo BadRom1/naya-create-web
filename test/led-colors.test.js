@@ -137,7 +137,7 @@ test('encoding: vectors from the capture and the formula (truncation, grey, case
     ['ff8080', '00 00 31'],
   ];
   for (const [color, bytes] of vectors) assert.equal(hx(encodeLedColor(color)), bytes, color);
-  assert.deepEqual(decodeLedValue(Uint8Array.of(0x0e, 0x01, 0x64)), { hue: 270, saturation: 100 });
+  assert.deepEqual(decodeLedValue(Uint8Array.of(0x0e, 0x01, 0x64)), { hue: 270, saturation: 100, off: false });
   assert.equal(normalizeHexColor(' #AbCdEf '), '#abcdef');
   for (const bad of ['', '#fff', '#gggggg', null, '#1234567']) assert.throws(() => encodeLedColor(bad), RangeError);
 });

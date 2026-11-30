@@ -8,7 +8,11 @@
  * - H = hue in degrees 0..359, u16 little-endian, **truncated**;
  * - S = saturation 0..100, **truncated**;
  * - brightness (V) is **never** sent: black, white and grey all give
- *   `00 00 00`.
+ *   `00 00 00`, which lights the LED in white on the keyboard.
+ * - one out-of-range sentinel: `00 00 96` (H = 0, S = 150) is the official
+ *   "LED OFF" state of NayaFlow 1.25 (palette swatch `led-off`, colour
+ *   `#xxxxxx` in its database, firmware 0.3.41.0). Verified on the keyboard
+ *   (C, 2026-11-30): the LED is switched off and reads back `00 00 96`.
  * Computed from `#RRGGBB` (standard HSV): max / min of the channels,
  * S = (max − min) / max × 100, H from the maximal channel, then integer
  * truncation (floating-point arithmetic, in that order).
@@ -23,8 +27,11 @@
  *   `[{ key, label, first, last, position, indices }]`.
  * - `normalizeHexColor(text) → '#rrggbb'`; throws `RangeError`.
  * - `encodeLedColor('#rrggbb') → Uint8Array(3)` (`[H lo, H hi, S]`).
- * - `decodeLedValue(value) → { hue, saturation }`.
- * - `ledValueToHex(value) → '#rrggbb'`: displayed colour, at (nearly) full
+ * - `LED_OFF_VALUE` (`[0x00, 0x00, 0x96]`, frozen) and `isLedOff(value)`:
+ *   true only for exactly these 3 bytes (array or `Uint8Array`).
+ * - `decodeLedValue(value) → { hue, saturation, off }` (`off` = `isLedOff`).
+ * - `ledValueToHex(value) → '#rrggbb' | null`: `null` for the switched-off
+ *   state (no colour); otherwise the displayed colour, at (nearly) full
  *   brightness: HSV(H, S, 100 %), then, among neighbouring roundings (±4 per
  *   channel), the first one that re-encodes to (H, S). Every value produced by
  *   a colour whose maximal channel is 255 round-trips exactly (tested); for the
@@ -32,12 +39,15 @@
  *   approximate.
  * - `ledValueProblems(value) → msg[]` (deferred i18n messages): range check,
  *   empty if hue 0..359 and saturation 0..100 (a near-grey can give a hue with
- *   S = 0, e.g. #FFFEFF → `2c 01 00`). Used by the plan, `setLedValues` and
- *   the whitelist.
+ *   S = 0, e.g. #FFFEFF → `2c 01 00`), or if the value is exactly
+ *   `LED_OFF_VALUE` (the only accepted out-of-range value). Used by the plan,
+ *   `setLedValues` and the whitelist.
  */
 
 export const LED_LAST = 0x87;
 export const LED_KEY_LAST = 0x57;
+/** Switched-off LED: H = 0, S = 150 (sentinel of NayaFlow 1.25 "LED OFF"). */
+export const LED_OFF_VALUE = Object.freeze([0x00, 0x00, 0x96]);
 
 import { localizedError, msg, t } from '../i18n/index.js';
 
@@ -90,8 +100,13 @@ export function encodeLedColor(hex) {
   return Uint8Array.of(hue & 0xff, hue >> 8, saturation);
 }
 
+/** True only for exactly `00 00 96` (3 bytes). */
+export function isLedOff(value) {
+  return Boolean(value) && value.length === 3 && LED_OFF_VALUE.every((b, i) => value[i] === b);
+}
+
 export function decodeLedValue(value) {
-  return { hue: value[0] | (value[1] << 8), saturation: value[2] };
+  return { hue: value[0] | (value[1] << 8), saturation: value[2], off: isLedOff(value) };
 }
 
 const SEARCH = 4;
@@ -100,12 +115,14 @@ const toHex2 = (n) => n.toString(16).padStart(2, '0');
 const hexOf = ([r, g, b]) => `#${toHex2(r)}${toHex2(g)}${toHex2(b)}`;
 
 /**
- * Displayed colour of a read value: HSV(H, S, 100 %). Among the roundings
+ * Displayed colour of a read value: HSV(H, S, 100 %), or null if the LED is
+ * switched off. Among the roundings
  * around the floating-point conversion, keep the first that re-encodes exactly
  * to (H, S), so displaying then re-applying a colour changes nothing.
  */
 export function ledValueToHex(value) {
-  const { hue, saturation } = decodeLedValue(value);
+  const { hue, saturation, off } = decodeLedValue(value);
+  if (off) return null; // switched off: no colour
   const h = Math.min(hue, 359);
   const s = Math.min(saturation, 100) / 100;
   const c = 255 * s;
@@ -143,6 +160,7 @@ export function ledValueToHex(value) {
 export function ledValueProblems(value) {
   const out = [];
   if (!value || value.length !== 3) return [msg('model.ledColors.threeBytes')];
+  if (isLedOff(value)) return out; // the only accepted out-of-range value
   const { hue, saturation } = decodeLedValue(value);
   if (hue > 359) out.push(msg('model.ledColors.hue', { hue }));
   if (saturation > 100) out.push(msg('model.ledColors.saturation', { saturation }));

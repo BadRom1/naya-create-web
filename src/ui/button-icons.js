@@ -55,6 +55,10 @@ export const BUTTON_ICON_SHAPES = Object.freeze({
   demo: [circle(12, 12, 8.5), p('M10.25 8.75v6.5L15.5 12Z')],
   // Re-read the keyboard: circular arrow around a small keyboard (≠ « Revert », arrow only).
   reread: [p('M20.5 12A8.5 8.5 0 1 1 18 6'), p('M18.4 2.6v3.8h-3.8'), rect(7.5, 9.5, 9, 5.5, 1), p('M10 12.25h4')],
+  // Undo / Redo (edit history): hooked arrow turning back to the left, and its mirror image.
+  // Open hook with a straight arrow, unlike the closed circle of « Revert » (value read from the keyboard).
+  undo: [p('M8.5 13.5 4 9l4.5-4.5'), p('M4.5 9H14a5.5 5.5 0 0 1 0 11h-3.5')],
+  redo: [p('M15.5 13.5 20 9l-4.5-4.5'), p('M19.5 9H10a5.5 5.5 0 0 0 0 11h3.5')],
   // Changes: bulleted list.
   changes: [circle(5.5, 7, 1.1, DOT), circle(5.5, 12, 1.1, DOT), circle(5.5, 17, 1.1, DOT), p('M9.5 7h9.5M9.5 12h9.5M9.5 17h6')],
   // Write to the keyboard: arrow into a keyboard.
@@ -78,6 +82,12 @@ export const BUTTON_ICON_SHAPES = Object.freeze({
   'apply-all-layers': [drop(12, 0.75, 2.6), p('M12 8 3.5 11.75 12 15.5l8.5-3.75Z'), p('M3.5 15.25 12 19l8.5-3.75'), p('M3.5 18.75 12 22.5l8.5-3.75')],
   // Revert all (layer): the « Revert » arrow, large, around a layer sheet.
   'revert-layer': [...ACTION_ICON_SHAPES.revert, p('M12 8.75 7.75 11.25 12 13.75l4.25-2.5Z'), p('M7.75 14.25 12 16.75l4.25-2.5')],
+  // Switch an LED off: light bulb (glass, screw base) crossed out by a slash.
+  'led-off': [
+    p('M9.5 15.5V14c0-1.5-3.5-3-3.5-6.5a6 6 0 0 1 12 0c0 3.5-3.5 5-3.5 6.5v1.5Z'),
+    p('M9.75 18.25h4.5M10.75 21h2.5'),
+    p('M3.5 3.5l17 17'),
+  ],
   // Gestures: edit (pencil), erase (bin); form: apply (check mark).
   edit: [p('M4.5 19.5l1-4L16 5a2.1 2.1 0 0 1 3 3L8.5 18.5Z'), p('M14 7l3 3')],
   erase: [p('M4.5 6.5h15'), p('M9.5 6.5v-2h5v2'), p('M6.5 6.5l1 12.6A1.5 1.5 0 0 0 9 20.5h6a1.5 1.5 0 0 0 1.5-1.4l1-12.6'), p('M10 10.5v6M14 10.5v6')],
