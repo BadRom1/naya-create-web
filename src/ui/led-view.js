@@ -14,9 +14,10 @@
  * - `debug` faux (mode normal) : ni numéros de LED, ni octets, ni LED hors
  *   touches (liste « LED par numéro »), ni tableau brut ;
  * - `allColor` : couleur choisie dans la ligne « Tout le clavier » (`#rrggbb`) ;
- * - `keyLabel(index) → { main, description, full }` : libellé court de la touche de
+ * - `keyLabel(index) → { main, description, full, icon? }` : libellé court de la touche de
  *   la couche affichée (vide en mode normal pour une touche transparente ou sans
- *   action), sa place sur le clavier, et sa phrase complète (mode normal) ;
+ *   action), sa place sur le clavier, sa phrase complète (mode normal) et son
+ *   icône (`{ id, layer }` de `action-icons.js`, montrée à la place du libellé) ;
  * - `layerName(index) → string` ;
  * - `handlers` : `onSelectMap(i)`, `onSelectLed(i | null, { fromBoard })`, `onColor(leds, hex)`,
  *   `onReset(leds)`, `onAllColorInput(hex)` (mémorise la couleur de la ligne
@@ -35,6 +36,7 @@
  */
 
 import { h, svg } from './dom.js';
+import { actionIconContent } from './action-icons.js';
 import { hexIndex } from './format.js';
 import { BOARD, KEY_LAYOUT, neighborKey } from './layout.js';
 import { allLedIndices, layerEffectModel, ledMapModel } from './led-editor-model.js';
@@ -186,7 +188,7 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
             { class: 'led-shape', viewBox: `0 0 ${k.w} ${k.h}`, 'aria-hidden': 'true', focusable: 'false' },
             svg('path', { class: 'led-body', d: k.path, fill: r.hex }),
           ),
-          h('span', { class: 'led-key-label', style: { color: inkFor(r.hex), top: `${(k.labelY * 100).toFixed(1)}%` }, 'aria-hidden': 'true' }, label.main),
+          h('span', { class: 'led-key-label', style: { color: inkFor(r.hex), top: `${(k.labelY * 100).toFixed(1)}%` }, 'aria-hidden': 'true' }, label.icon ? actionIconContent(label.icon) : label.main),
         );
       }),
     ),

@@ -30,7 +30,7 @@
  * - `PICKER_TABS` : onglets `[{ key, label }]`.
  * - `pickerCatalog({ layerIndices }) → { tabs: [{ key, label, groups: [{ key, label, tiles }] }], tiles }`.
  *   Tuile : `{ id, type: 'usage'|'layer'|'shortcut', tab, group, label, title, raw, keywords,
- *   page?, usage?, mods?, layer? }`.
+ *   page?, usage?, mods?, layer?, key? }` (`key` : clé du raccourci dans `SHORTCUTS`).
  * - `searchTiles(catalog, query) → tuile[]` : sur toutes les tabs, sans casse ni accents.
  * - `pickerFromAction(action, ctx) → picker` ; `pickerToEditorState(picker)` ;
  *   `pickerAction(picker, ctx) → Uint8Array` (par `buildAction`).
@@ -258,6 +258,7 @@ function shortcutTile(s) {
   const combo = comboLabel(s.mods, name);
   return {
     id: `s-${s.key}`,
+    key: s.key,
     type: 'shortcut',
     tab: 'shortcuts',
     group: 'shortcuts',

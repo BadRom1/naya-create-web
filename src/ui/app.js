@@ -67,6 +67,7 @@ import {
   toggleModifier,
 } from './action-picker-model.js';
 import { actionLibraryView, keyPickerView, libraryBodyView } from './action-picker-view.js';
+import { actionIconContent, actionIconInfo, holdIconInfo } from './action-icons.js';
 import { BOARD, KEY_LAYOUT, MODULE_ROWS, MODULE_SLOTS, SIDE_NAMES, describePlace, describePosition, neighborKey } from './layout.js';
 import { findKeyPositions, findMessage, shouldInterceptFindKey, usageForCode, usagesForCode } from './keycodes.js';
 import { deviceBriefView, deviceInfoView, deviceSummaryView, flashReportView, keyFactsView, keymapExtraView, ledView, modulesView, planView, simulationView } from './views.js';
@@ -1073,11 +1074,15 @@ function renderLed(diffs = differences()) {
         const rec = layerRecord(state.target, mapIndex, index);
         const d = rec ? decodeAction(actionOf(rec)) : null;
         const plain = d && !state.debug ? plainActionLabel(d) : null;
+        // Mode debug : pas d'icône. Raccourci reconnu : son nom dans le nom accessible et l'infobulle.
+        const icon = d ? actionIconInfo(d, { debug: state.debug }) : null;
+        const named = icon?.shortcut && plain ? `${icon.shortcut.label} (${plain.main})` : null;
         return {
           // Mode normal : libellé court du plateau Keymap (vide pour une touche transparente ou sans action) ;
           // la phrase complète ne sert qu'à l'infobulle et au nom accessible.
-          main: !d ? 'absente' : plain ? plain.main : shortActionLabel(d).main,
+          main: !d ? 'absente' : named ?? (plain ? plain.main : shortActionLabel(d).main),
           full: plain?.full ?? null,
+          icon,
           description: state.debug ? describePosition(index) : describePlace(index),
         };
       },
@@ -1330,6 +1335,23 @@ function setText(el, text) {
   if (el.textContent !== text) el.textContent = text;
 }
 
+/**
+ * Icône d'action dans `el` (`{ id, layer }`), ou rien (`null`). L'icône en
+ * place est notée dans `data-icon` : elle n'est redessinée que si elle change,
+ * et retirée explicitement (un SVG n'a pas de texte, `setText` ne la verrait pas).
+ */
+function setIcon(el, info) {
+  const key = info ? `${info.id}:${info.layer ?? ''}` : null;
+  if ((el.dataset.icon ?? null) === key) return;
+  if (key === null) {
+    delete el.dataset.icon;
+    el.replaceChildren();
+  } else {
+    el.dataset.icon = key;
+    el.replaceChildren(actionIconContent(info));
+  }
+}
+
 function setAttr(el, name, value) {
   if (value === null) {
     if (el.hasAttribute(name)) el.removeAttribute(name);
@@ -1351,6 +1373,7 @@ function buildBoard() {
   const slots = new Map();
   const keyButton = (k) => {
     const main = h('span', { class: 'k-main' });
+    const icon = h('span', { class: 'k-icon', hidden: true });
     const hold = h('span', { class: 'k-hold', hidden: true });
     const base = h('span', { class: 'k-base', hidden: true });
     const btn = h(
@@ -1363,9 +1386,9 @@ function buildBoard() {
         svg('path', { class: 'k-ring', d: k.path }),
         svg('path', { class: 'k-body', d: k.path }),
       ),
-      h('span', { class: 'k-label', style: labelStyle(k), 'aria-hidden': 'true' }, main, hold, base, h('span', { class: 'k-index debug-only' }, hexIndex(k.index))),
+      h('span', { class: 'k-label', style: labelStyle(k), 'aria-hidden': 'true' }, icon, main, hold, base, h('span', { class: 'k-index debug-only' }, hexIndex(k.index))),
     );
-    keys.set(k.index, { btn, main, hold, base });
+    keys.set(k.index, { btn, main, icon, hold, base });
     return btn;
   };
   const moduleSlot = (m) => {
@@ -1399,13 +1422,16 @@ function buildBoard() {
  * action) ; une touche à double action montre l'appui long sur une 2e ligne.
  */
 function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
-  const { btn, main: mainEl, hold: holdEl, base: baseEl } = entry;
+  const { btn, main: mainEl, icon: iconEl, hold: holdEl, base: baseEl } = entry;
   const debug = state.debug;
   const pos = debug ? describePosition(i) : describePlace(i);
   if (!rec) {
     btn.disabled = true;
     btn.className = 'key cat-unknown';
     setText(mainEl, 'absente');
+    mainEl.hidden = false;
+    setIcon(iconEl, null);
+    iconEl.hidden = true;
     holdEl.hidden = true;
     baseEl.hidden = true;
     setAttr(btn, 'aria-pressed', null);
@@ -1418,25 +1444,38 @@ function updateKeyButton(entry, i, { rec, modified, isFound, baseLabel }) {
   const { main, sub } = debug ? shortActionLabel(d) : { main: '', sub: '' };
   const plain = debug ? null : plainActionLabel(d);
   const shown = debug ? main : plain.main;
+  // Icône de la tuile correspondante (Vol+, →, couche…) à la place du texte, qui reste dans le nom accessible et l'infobulle.
+  // Mode debug : pas d'icône, le libellé reste visible.
+  const icon = actionIconInfo(d, { debug });
+  const holdIcon = holdIconInfo(d, { debug });
+  // Raccourci reconnu (Ctrl+C…) : « Copier (Ctrl+C) » dans le nom accessible et l'infobulle.
+  const named = icon?.shortcut && cat === 'key' ? `${icon.shortcut.label} (${plain.main})` : null;
   // Libellés longs (« KP_ASTERISK », « Ctrl+Maj+Tab ») : police réduite pour tenir dans la touche.
   const length = [...shown].length;
-  const size = length > 7 ? ' k-long2' : length > 4 ? ' k-long' : '';
+  const size = icon ? ' k-has-icon' : length > 7 ? ' k-long2' : length > 4 ? ' k-long' : '';
   // Mode normal : pas de couleur par catégorie, sauf le gris (transparente, aucune action) et l'alerte (action inconnue).
   const shownCat = debug || cat === 'trans' || cat === 'none' || cat === 'unknown' ? cat : 'key';
   btn.disabled = false;
   btn.className = `key cat-${shownCat}${size}${modified ? ' modified' : ''}${isFound ? ' found' : ''}`;
   setText(mainEl, shown);
+  mainEl.hidden = Boolean(icon);
+  setIcon(iconEl, icon);
+  iconEl.hidden = !icon;
   holdEl.hidden = debug || !plain.hold;
-  setText(holdEl, debug || !plain.hold ? '' : plain.hold);
+  // Appui long sur une couche : « ⤓ » puis l'icône des couches et le numéro.
+  setIcon(holdEl, holdIcon);
+  if (!holdIcon) setText(holdEl, debug || !plain.hold ? '' : plain.hold);
   baseEl.hidden = baseLabel === null;
   setText(baseEl, baseLabel === null ? '' : `⌂ ${baseLabel}`);
   setAttr(btn, 'aria-pressed', String(state.selectedKey === i));
   const states = `${baseLabel !== null ? `, couche 0 : ${baseLabel}` : ''}${modified ? ', modifiée' : ''}${isFound ? ', trouvée' : ''}`;
   if (!debug) {
     // Nom accessible : d'abord le libellé visible (WCAG 2.5.3), puis la place et l'action complète.
-    const label = (plain.main && plain.main !== plain.full ? [plain.main, pos, plain.full] : [plain.main || plain.full, pos]).join(', ');
+    const label = named
+      ? [named, pos].join(', ')
+      : (plain.main && plain.main !== plain.full ? [plain.main, pos, plain.full] : [plain.main || plain.full, pos]).join(', ');
     setAttr(btn, 'aria-label', `${label}${states}`);
-    setAttr(btn, 'title', `${pos}\n${plain.full}${baseLabel !== null ? `\ncouche 0 : ${baseLabel}` : ''}`);
+    setAttr(btn, 'title', `${pos}\n${named ?? plain.full}${baseLabel !== null ? `\ncouche 0 : ${baseLabel}` : ''}`);
     return;
   }
   // Nom accessible : d'abord le libellé visible (WCAG 2.5.3), puis index,

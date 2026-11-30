@@ -111,7 +111,7 @@ L'onglet « Gestes » reprend celui de NayaFlow : sous-onglets par nombre de doi
 - **Masqués**, comme dans NayaFlow : doubles appuis, relâchements, pincer à 3 et 4 doigts du Touch, Tune 4 doigts, Track 0x0f–0x13, emplacements vides `00 00` ; ils restent visibles dans les données brutes.
 - **Jamais réencodé** : un emplacement que vous ne modifiez pas garde ses octets lus ; ouvrir l'éditeur ou réappliquer la même action n'écrit rien (l'éditeur l'indique : « aucun changement »). Sur une action qu'il ne sait pas représenter (moitié de valeur combinée), l'éditeur s'ouvre sans type sélectionné. « Reset » remet les octets lus.
 - **Bugs de NayaFlow observés** : « maintien du bouton 1 → F15 » sur le Track a été écrit à la place de l'**appui** (0x0b, M1 écrasé) : le maintien n'a pas d'emplacement propre, cet outil ne le propose donc pas ; le **pincement** seul du Tune (F16) n'a été écrit nulle part (NayaFlow n'écrit 0x14 qu'en valeur combinée avec 0x15). NayaFlow réécrit aussi parfois des valeurs de sa base sans qu'on les ait touchées (vitesse de défilement du Track remise à 10).
-- **Icônes** : les icônes des modules, des réglages (Material Icons) et du bouton Reset sont reprises de NayaFlow avec l'accord du mainteneur ; c'est la seule reprise graphique (voir « Interopérabilité »).
+- **Icônes** : les icônes des modules, des réglages (Material Icons) et du bouton Reset sont reprises de NayaFlow avec l'accord du mainteneur ; c'est la seule reprise graphique (voir « Interopérabilité »). Les icônes des actions (raccourcis, médias, navigation, couches, boutons du panneau de la touche, montrées dans la bibliothèque et sur les plateaux Keymap et LED) sont dessinées pour le projet, sous la même licence (`src/ui/action-icons.js`).
 
 ## Couleurs des LED
 

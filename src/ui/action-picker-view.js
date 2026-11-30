@@ -18,18 +18,33 @@
  *   onTile(tuile), onToggleGroup(clé, ouvert) }`. `disabledReason` non nul :
  *   toutes les tuiles sont désactivées avec cette raison.
  *
+ * Icônes (`action-icons.js`) : une tuile carrée montre l'icône à la place du
+ * texte quand elle existe (le libellé reste en infobulle et en nom accessible) ;
+ * un raccourci et les boutons du panneau montrent l'icône à gauche du libellé.
+ * En mode debug, aucune icône ne remplace un texte.
+ *
  * Accessibilité : tuiles en tabulation itinérante (une seule dans l'ordre de
  * Tab, flèches pour se déplacer, Début/Fin), tuiles incompatibles en
  * `aria-disabled` (focalisables, raison dans le nom et l'infobulle).
  */
 
 import { h } from './dom.js';
+import { usageName } from '../protocol/hid.js';
 import { EDITOR_MODIFIERS } from './editor-model.js';
-import { MODIFIER_LABELS, SLOT_NAMES, holdAvailable, modifierStatus, searchTiles, slotView, specialStatus, tileStatus } from './action-picker-model.js';
+import { SPECIAL_ICONS, actionIcon, actionIconContent, pickerSlotIcon, tileIcon } from './action-icons.js';
+import { MODIFIER_LABELS, SLOT_NAMES, comboLabel, holdAvailable, modifierStatus, searchTiles, slotView, specialStatus, tileStatus } from './action-picker-model.js';
 
 // ---------------------------------------------------------------------------
 // Panneau de la touche choisie
 // ---------------------------------------------------------------------------
+
+/** Nom HID de la touche de l'appui (pour le libellé d'une combinaison). */
+const usageNameOfTap = (picker) => usageName(picker.tap.page, picker.tap.usage);
+
+/** Bouton texte du panneau : icône à gauche, puis le libellé. */
+function iconLabel(iconId, label) {
+  return [actionIcon(iconId), h('span', {}, label)];
+}
 
 function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSelectSlot, onClearSlot, children = null }) {
   const view = slotView(picker, slot, { debug });
@@ -37,8 +52,11 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
   const unsupported = slot === 'tap' && !picker.supported;
   const shown = unsupported ? currentLabel : view.label;
   const name = SLOT_NAMES[slot];
+  const icon = view.empty || unsupported ? null : pickerSlotIcon(picker, slot, { debug });
+  // Raccourci reconnu (Ctrl+C…) : son nom dans l'infobulle et le nom accessible, « Copier (Ctrl+C) ».
+  const described = icon?.shortcut ? `${icon.shortcut.label} (${comboLabel(icon.shortcut.mods, usageNameOfTap(picker))})` : unsupported ? currentLabel : view.title;
   const length = [...(shown ?? '')].length;
-  const size = length > 9 ? ' tile-long2' : length > 4 ? ' tile-long' : '';
+  const size = icon ? ' has-icon' : length > 9 ? ' tile-long2' : length > 4 ? ' tile-long' : '';
   return h(
     'div',
     { class: `slot${active ? ' active' : ''}`, dataset: { slot } },
@@ -52,12 +70,12 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
           id: `kp-slot-${slot}`,
           class: 'slot-select',
           'aria-pressed': String(active),
-          'aria-label': `${name} : ${unsupported ? currentLabel : view.empty ? 'vide' : view.title}${active ? ' (emplacement actif)' : ''}`,
-          title: `${name} : ${unsupported ? currentLabel : view.title}${active ? '\nLa prochaine tuile choisie va ici.' : '\nCliquer pour remplir cet emplacement.'}`,
+          'aria-label': `${name} : ${!unsupported && view.empty ? 'vide' : described}${active ? ' (emplacement actif)' : ''}`,
+          title: `${name} : ${described}${active ? '\nLa prochaine tuile choisie va ici.' : '\nCliquer pour remplir cet emplacement.'}`,
           onclick: () => onSelectSlot(slot),
         },
         h('span', { class: 'slot-name' }, name),
-        h('span', { class: `tile slot-tile${view.empty && !unsupported ? ' empty' : ''}${size}`, 'aria-hidden': 'true' }, h('span', { class: 'tile-main' }, view.empty && !unsupported ? '+' : shown)),
+        h('span', { class: `tile slot-tile${view.empty && !unsupported ? ' empty' : ''}${size}`, 'aria-hidden': 'true' }, h('span', { class: 'tile-main' }, icon ? actionIconContent(icon) : view.empty && !unsupported ? '+' : shown)),
       ),
       view.empty || unsupported
         ? null
@@ -72,7 +90,7 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
               disabled: locked,
               onclick: () => onClearSlot(slot),
             },
-            '✕',
+            actionIcon(SPECIAL_ICONS.clear),
           ),
     ),
     children,
@@ -149,23 +167,25 @@ export function keyPickerView({
         {
           type: 'button',
           id: 'kp-trans',
+          class: 'with-icon',
           disabled: locked || !trans.ok,
           title: trans.ok ? 'Reprend la touche de la couche en dessous' : trans.reason,
           onclick: () => onSpecial('trans'),
         },
-        'Transparente',
+        iconLabel(SPECIAL_ICONS.trans, 'Transparente'),
       ),
-      h('button', { type: 'button', id: 'kp-none', disabled: locked, title: 'La touche ne fait rien', onclick: () => onSpecial('none') }, 'Aucune action'),
+      h('button', { type: 'button', id: 'kp-none', class: 'with-icon', disabled: locked, title: 'La touche ne fait rien', onclick: () => onSpecial('none') }, iconLabel(SPECIAL_ICONS.none, 'Aucune action')),
       h(
         'button',
         {
           type: 'button',
           id: 'ed-revert-key',
+          class: 'with-icon',
           disabled: locked || !modified,
           title: modified ? 'Remet l’action lue sur le clavier' : 'La touche a déjà la valeur lue sur le clavier',
           onclick: onRevert,
         },
-        'Rétablir la valeur lue',
+        iconLabel(SPECIAL_ICONS.revert, 'Rétablir la valeur lue'),
       ),
     ),
     !trans.ok ? h('p', { class: 'hint' }, trans.reason) : null,
@@ -189,8 +209,11 @@ function sameTap(picker, activeSlot, t) {
 function tileButton(t, { picker, activeSlot, ctx, disabledReason, debug, onTile, groupLabel = null }) {
   const s = disabledReason ? { ok: false, reason: disabledReason } : tileStatus(picker, t, activeSlot, ctx);
   const current = !disabledReason && sameTap(picker, activeSlot, t);
+  // Tuile carrée : l'icône remplace le texte (le libellé reste en infobulle et en nom accessible) ;
+  // raccourci (tuile large) : icône à gauche, puis le libellé et la combinaison.
+  const icon = tileIcon(t, { debug });
   const length = [...t.label].length;
-  const size = t.type === 'shortcut' ? '' : length > 11 ? ' tile-long3' : length > 6 ? ' tile-long2' : length > 3 ? ' tile-long' : '';
+  const size = t.type === 'shortcut' ? '' : icon ? ' has-icon' : length > 11 ? ' tile-long3' : length > 6 ? ' tile-long2' : length > 3 ? ' tile-long' : '';
   const title = [`${t.title}${groupLabel ? ` · ${groupLabel}` : ''}`, debug ? t.code : null, s.ok ? null : s.reason].filter(Boolean).join('\n');
   return h(
     'button',
@@ -207,8 +230,12 @@ function tileButton(t, { picker, activeSlot, ctx, disabledReason, debug, onTile,
         if (s.ok) onTile(t);
       },
     },
-    h('span', { class: 'tile-main' }, t.label),
-    t.sub ? h('span', { class: 'tile-sub' }, t.sub) : null,
+    t.type === 'shortcut'
+      ? [
+          icon ? actionIconContent(icon) : null,
+          h('span', { class: 'tile-text' }, h('span', { class: 'tile-main' }, t.label), t.sub ? h('span', { class: 'tile-sub' }, t.sub) : null),
+        ]
+      : [h('span', { class: 'tile-main' }, icon ? actionIconContent(icon) : t.label), t.sub ? h('span', { class: 'tile-sub' }, t.sub) : null],
   );
 }
 

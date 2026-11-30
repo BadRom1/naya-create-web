@@ -9,7 +9,8 @@
  * texte (`currentColor`).
  *
  * API publique : `icon(name, { label? }) → SVGElement` (décorative, `aria-hidden`,
- * sauf si `label` est fourni).
+ * sauf si `label` est fourni) ; `iconRootAttrs` et `iconSvg`, constructeur commun
+ * avec les icônes des actions (`action-icons.js`).
  */
 
 import { svg } from './dom.js';
@@ -61,13 +62,22 @@ const PATHS = {
   ],
 };
 
-export function icon(name, { label = null, className = 'icon' } = {}) {
-  const paths = PATHS[name];
-  if (!paths) return null;
+/**
+ * Attributs de la racine d'une icône 24×24 : décorative (`aria-hidden`), ou
+ * image nommée si `label` est fourni. Partagé avec `action-icons.js`.
+ */
+export function iconRootAttrs({ className = 'icon', label = null } = {}) {
   const a11y = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' };
-  return svg(
-    'svg',
-    { class: className, viewBox: '0 0 24 24', width: '24', height: '24', focusable: 'false', ...a11y },
-    paths.map((p) => svg('path', { fill: 'currentColor', ...p })),
-  );
+  return { class: className, viewBox: '0 0 24 24', width: '24', height: '24', focusable: 'false', ...a11y };
+}
+
+/** Construit le SVG d'une icône : `shapes` = `[[balise, attributs], …]`. Partagé avec `action-icons.js`. */
+export function iconSvg(attrs, shapes) {
+  return svg('svg', attrs, shapes.map(([tag, a]) => svg(tag, a)));
+}
+
+export function icon(name, { label = null, className = 'icon' } = {}) {
+  const paths = Object.hasOwn(PATHS, name) ? PATHS[name] : null;
+  if (!paths) return null;
+  return iconSvg(iconRootAttrs({ className, label }), paths.map((p) => ['path', { fill: 'currentColor', ...p }]));
 }
