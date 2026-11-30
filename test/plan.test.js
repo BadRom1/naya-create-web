@@ -155,12 +155,18 @@ test('refusal: record added or removed', () => {
   refuses(original, t, /ensemble d'enregistrements différent/);
 });
 
-test('refusal: trans on layer 0 and right modifiers (plan as well as editing)', () => {
+test('refusal: trans on layer 0; right modifiers only on a plain key, never in a hold-tap tap', () => {
   refuses(original, replaceRaw(original, 'layers', 0, 5, concatBytes(5, encodeTrans())), /couche 0/);
   assert.throws(() => setKey(original, 0, 5, encodeTrans()), fr(/couche 0/));
-  const rctrl = concatBytes(5, [0x01, 0x04, 0x04, 0x00, 0x07, 0x10]);
-  refuses(original, replaceRaw(original, 'layers', 1, 5, rctrl), /modificateurs droits/);
-  assert.throws(() => encodeKey({ usage: 0x04, mods: 0x10 }), fr(/modificateurs droits/));
+  // Plain key + RCTRL (0x10): accepted by the plan and by editing.
+  const rctrl = [0x01, 0x04, 0x04, 0x00, 0x07, 0x10];
+  const planned = diffToWritePlan(original, replaceRaw(original, 'layers', 1, 5, concatBytes(5, rctrl)));
+  assert.equal(planned.length, 1);
+  assert.equal(toHex(setKey(original, 1, 5, Uint8Array.from(rctrl)).layer(1).records.find((r) => r.index === 5).raw), '05 01 04 04 00 07 10');
+  // Hold-tap whose tap carries a right modifier: still refused.
+  const ht = encodeHoldTap({ layer: 1, tap: { usage: 0x04 } });
+  ht[18] = 0x10;
+  refuses(original, replaceRaw(original, 'layers', 1, 5, concatBytes(5, ht)), /modificateurs droits|modificateur/);
 });
 
 test('refusal: MO or hold-tap to a non-existent layer', () => {

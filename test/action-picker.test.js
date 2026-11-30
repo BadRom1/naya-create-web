@@ -6,7 +6,7 @@ import { toHex } from '../src/protocol/bytes.js';
 import { MODIFIER_BITS, PAGE } from '../src/protocol/hid.js';
 import { actionOf, decodeAction, encodeHoldTap, encodeKey, encodeMo, encodeNone, encodeTrans, writableKeyActionProblems } from '../src/protocol/records.js';
 import { compareProfiles, diffToWritePlan, setKey } from '../src/model/profile.js';
-import { EDITOR_KINDS, EDITOR_MODIFIERS, editorStateFromAction, usageOptions } from '../src/ui/editor-model.js';
+import { EDITOR_KINDS, EDITOR_MODIFIERS, KEY_MODIFIERS, editorStateFromAction, usageOptions } from '../src/ui/editor-model.js';
 import {
   PICKER_TABS,
   SHORTCUTS,
@@ -80,12 +80,14 @@ test('catalog: covers everything the old picker offered', () => {
   reached.add(pickerToEditorState(applyTile(p0, key(0x06), 'tap', ctx(1))).kind); // key
   reached.add(pickerToEditorState(toggleModifier(applyTile(p0, key(0x06), 'tap', ctx(1)), 'LCTRL')).kind); // combo
   reached.add(pickerToEditorState(applyTile(p0, tile('l-2'), 'tap', ctx(1))).kind); // mo
+  for (const a of ['sticky', 'to', 'toggle']) reached.add(pickerToEditorState(applyTile(p0, tile(`l-${a}-2`), 'tap', ctx(1))).kind);
   reached.add(pickerToEditorState(applyTile(applyTile(p0, key(0x06), 'tap', ctx(1)), tile('l-2'), 'hold', ctx(1))).kind); // holdtap
   reached.add(pickerToEditorState(setSpecial(p0, 'trans', ctx(1))).kind);
   reached.add(pickerToEditorState(setSpecial(p0, 'none', ctx(1))).kind);
   assert.deepEqual(reached, new Set(EDITOR_KINDS.map((k) => k.kind)));
-  // Chips: exactly the old editor's (left-hand) modifiers.
+  // Chips: the left-hand modifiers (gestures), plus the right-hand ones on a key.
   assert.deepEqual(EDITOR_MODIFIERS, ['LCTRL', 'LSHIFT', 'LALT', 'LGUI']);
+  assert.deepEqual(KEY_MODIFIERS, ['LCTRL', 'LSHIFT', 'LALT', 'LGUI', 'RCTRL', 'RSHIFT', 'RALT', 'RGUI']);
 });
 
 test('search: plain name, raw name, keywords, case- and accent-insensitive', () => {
@@ -133,8 +135,9 @@ test('transformations: key, adding and removing modifiers', () => {
   assert.equal(modifierStatus(p, 'LCTRL').ok, false);
   assert.match(modifierStatus(p, 'LCTRL').reason, /média/);
   assert.throws(() => toggleModifier(p, 'LCTRL'), fr(/média/));
-  // Right-hand modifier: never offered as a chip.
-  assert.equal(modifierStatus(start(encodeKey({ usage: 4 })), 'RCTRL').ok, false);
+  // Right-hand modifier: offered as a chip on a key, bit 0x10.
+  assert.equal(modifierStatus(start(encodeKey({ usage: 4 })), 'RCTRL').ok, true);
+  assert.equal(hexOf(toggleModifier(start(encodeKey({ usage: 4 })), 'RCTRL')), '01 04 04 00 07 10');
 });
 
 test('transformations: momentary layer, hold = layer, ✕', () => {
@@ -187,7 +190,6 @@ test('unrepresentable actions: nothing wrong displayed, a tile replaces them', (
   for (const action of [
     [0x0f, 8, 3, 0, 0, 0, 2, 0, 0, 0], // mouse button
     encodeHoldTap({ layer: 2, tap: { usage: 0x28 }, termMs: 250 }),
-    Uint8Array.from([0x01, 4, 0x04, 0, 0x07, MODIFIER_BITS.RCTRL]), // right Ctrl (unconfirmed)
   ]) {
     const p = start(action);
     assert.equal(p.supported, false);

@@ -45,7 +45,7 @@ export default {
       notAnAction: 'actionOf: a {kind} record is not an action',
       hidPage: 'HID page 0x{page} not supported (0x07 or 0x0C)',
       modsInvalid: 'invalid modifier mask: {mods}',
-      rightMods: 'right-hand modifiers (0x{mask}) refused: their encoding is not confirmed',
+      rightMods: 'right-hand modifiers (0x{mask}) refused here: only accepted on a plain key of a layer',
       keyboardUsage: 'unknown keyboard usage 0x{usage}',
       consumerUsage: 'consumer usage 0x{usage} is not in the supported set',
       consumerMods: 'modifiers on a consumer usage: never observed',
@@ -561,6 +561,10 @@ export default {
         writeRefused: 'write refused ({description}): {reason}; stopping and reading back',
         readbackImpossible: 'read-back after flash impossible: {error}; writing locked, reconnect the keyboard',
         readbackMismatch: 'the read-back does not match the target profile: writing locked',
+        secondSlotsAdded: {
+          one: 'layer {layer}: the keyboard added {count} second-slot record ({from}–{to}, none); accepted',
+          other: 'layer {layer}: the keyboard added the second slot set, {count} records ({from}–{to}, all none); accepted',
+        },
         timeoutsFailed: 'SET/GET ACTIVITY TIMEOUTS: {error}',
         timeoutsChanged: 'GET ACTIVITY TIMEOUTS does not return the bytes written',
         flashDone: {
@@ -900,7 +904,7 @@ export default {
         moFull: 'Layer {layer} while the key is held',
         sticky: 'Layer {layer} ×1',
         stickyFull: 'Layer {layer} for the next key',
-        to: '→ Layer {layer}',
+        to: 'To layer {layer}',
         toFull: 'Switch to layer {layer}',
         toggle: '⇄ Layer {layer}',
         toggleFull: 'Toggle layer {layer}',
@@ -1105,6 +1109,8 @@ export default {
         RSHIFT: 'R Shift',
         RGUI: 'R Win',
       },
+      // Side tag drawn next to a right modifier's icon (e.g. Shift icon + « R »).
+      rightTag: 'R',
     },
   },
   layout: {
@@ -1363,12 +1369,32 @@ export default {
       international: 'International',
       system: 'System',
       layers: 'Layer active while held',
+      sticky: 'One-shot layer (next key only)',
+      to: 'Switch to layer',
+      toggle: 'Toggle layer',
       shortcuts: 'Shortcuts (Windows and Linux)',
     },
     mediaTitle: '{name} (media)',
     layerTile: {
       label: 'Layer {layer}',
       keywords: 'layer {layer}',
+    },
+    layerActions: {
+      sticky: {
+        label: 'One-shot layer {layer}',
+        title: 'One-shot layer {layer}: the next key comes from layer {layer}',
+        keywords: 'layer {layer} one-shot sticky next key osl',
+      },
+      to: {
+        label: 'Switch to layer {layer}',
+        title: 'Switch to layer {layer}: it stays active until another layer key',
+        keywords: 'layer {layer} switch go to',
+      },
+      toggle: {
+        label: 'Toggle layer {layer}',
+        title: 'Toggle layer {layer}: one press turns it on, the next one turns it off',
+        keywords: 'layer {layer} toggle lock tg',
+      },
     },
     shortcutTile: {
       title: '{label} ({combo}, QWERTY positions: on an AZERTY layout, you get the letter in the same place)',
@@ -1378,6 +1404,7 @@ export default {
       layerMissing: 'Layer {layer} does not exist.',
       chooseTapFirst: 'Choose a key for the tap first.',
       holdLayerOnly: 'Hold only accepts a layer.',
+      holdMoOnly: 'Hold only accepts a layer active while held.',
       holdNoModifiers: 'Hold can’t be combined with Ctrl, Shift, Alt or Win: remove them first.',
       unknownSlot: 'Unknown slot.',
       layerWithHold: 'A layer can’t be the tap of a key with a hold: clear the hold first.',
@@ -1738,6 +1765,9 @@ export default {
       key: 'Key',
       combo: 'Combination (key + modifiers)',
       mo: 'Momentary layer (MO)',
+      sticky: 'One-shot layer (OSL, sticky_layer)',
+      to: 'Switch to layer (TO, to_layer)',
+      toggle: 'Toggle layer (TG, toggle_layer)',
       holdtap: 'Hold-tap (hold = MO, tap = key)',
       trans: 'Transparent',
       none: 'No action',
@@ -1747,6 +1777,9 @@ export default {
     plainKinds: {
       combo: 'Combination (key + Ctrl, Shift, Alt, Win)',
       mo: 'Layer (while the key is held)',
+      sticky: 'One-shot layer (next key only)',
+      to: 'Switch to layer',
+      toggle: 'Toggle layer',
       holdtap: 'Dual action (tap: key, hold: layer)',
     },
     mouseButtons: {
@@ -1777,7 +1810,7 @@ export default {
       searchDebug: 'Search (name or code)',
       search: 'Search',
       chosen: 'Selected: {name}',
-      modifiersDebug: 'Modifiers (left only)',
+      modifiersDebug: 'Modifiers (HID mask; right-hand ones on keys only)',
       modifiers: 'Modifiers',
       button: 'Button',
       holdtapHintDebug: 'Tap without modifier, hold-preferred flavour (0) and 200 ms tapping term: the only form observed, fixed in v1.',

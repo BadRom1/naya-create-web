@@ -8,28 +8,32 @@
  *
  * Rules:
  * - the picker only offers what `editor-model.js` can write: key, combination
- *   (left modifiers), momentary layer (MO), hold = layer with tap = key
- *   (hold-tap), transparent and no action; the action is always built by
- *   `buildAction` (core encoders);
+ *   (left and right modifiers), momentary layer (MO),
+ *   one-shot / switch to layer, toggle layer, hold = MO layer with
+ *   tap = key (hold-tap), transparent and no action; the action is always
+ *   built by `buildAction` (core encoders);
  * - key tiles derive from the HID tables (`usageOptions()`), labels from
  *   `format.js` (those of the keyboard view); only groups, a few keywords and
  *   the shortcuts are written here;
- * - no right modifier: their encoding is not confirmed (`checkKey`); the
- *   right Ctrl, right Shift, AltGr and right Win keys stay standalone tiles;
- * - the hold only accepts a layer, and only on a key tap without modifier
- *   (only verified hold-tap form);
+ * - right modifiers (RCTRL, RSHIFT, RALT, RGUI) are offered as chips (standard
+ *   HID bits, on a key only); the right Ctrl, right Shift, AltGr and right Win
+ *   keys also stay standalone tiles;
+ * - the hold only accepts a momentary layer (MO), and only on a key tap without
+ *   modifier (only verified hold-tap form);
  * - reassigning the read value reuses the read record as is (empty plan).
  *
  * Picker state: `{ supported, tap, mods, hold }` with
- * `tap` = `{ type: 'usage', page, usage }` | `{ type: 'layer', layer }` |
+ * `tap` = `{ type: 'usage', page, usage }` | `{ type: 'layer', layer, action }` |
  * `{ type: 'trans' }` | `{ type: 'none' }` | null (non-representable action),
- * `mods` = left modifiers (`EDITOR_MODIFIERS`), `hold` = hold layer or null.
+ * `action` = `'mo'` | `'sticky'` | `'to'` | `'toggle'` (`LAYER_KINDS`),
+ * `mods` = modifiers (`KEY_MODIFIERS`), `hold` = hold layer (MO) or null.
  *
  * Public API:
  * - `PICKER_TABS`: tabs `[{ key, label }]`.
  * - `pickerCatalog({ layerIndices }) → { tabs: [{ key, label, groups: [{ key, label, tiles }] }], tiles }`.
  *   Tile: `{ id, type: 'usage'|'layer'|'shortcut', tab, group, label, title, raw, keywords,
- *   page?, usage?, mods?, layer?, key? }` (`key`: shortcut key in `SHORTCUTS`).
+ *   page?, usage?, mods?, layer?, action?, key? }` (`key`: shortcut key in
+ *   `SHORTCUTS`; `action`: layer action of a layer tile).
  * - `searchTiles(catalog, query) → tile[]`: across all tabs, case- and accent-insensitive.
  * - `pickerFromAction(action, ctx) → picker`; `pickerToEditorState(picker)`;
  *   `pickerAction(picker, ctx) → Uint8Array` (via `buildAction`).
@@ -48,7 +52,7 @@ import { PAGE } from '../protocol/hid.js';
 import { actionOf } from '../protocol/records.js';
 import { toHex } from '../protocol/bytes.js';
 import { setKey } from '../model/profile.js';
-import { EDITOR_MODIFIERS, buildAction, editorStateFromAction, sameEditorState, usageOptions } from './editor-model.js';
+import { KEY_MODIFIERS, LAYER_KINDS, buildAction, editorStateFromAction, isLayerKind, sameEditorState, usageOptions } from './editor-model.js';
 import { plainUsageName } from './format.js';
 import { KEY_LAYOUT } from './layout.js';
 import { getLocale, hasKey, localizedError, t } from '../i18n/index.js';
@@ -67,7 +71,7 @@ export const SLOT_NAMES = Object.freeze({
 });
 
 /** Modifier names (chips): those of the keyboard view. */
-export const MODIFIER_LABELS = Object.freeze(Object.defineProperties({}, Object.fromEntries(EDITOR_MODIFIERS.map((m) => [m, { enumerable: true, get: () => plainUsageName(m) }]))));
+export const MODIFIER_LABELS = Object.freeze(Object.defineProperties({}, Object.fromEntries(KEY_MODIFIERS.map((m) => [m, { enumerable: true, get: () => plainUsageName(m) }]))));
 
 
 /*
@@ -170,7 +174,7 @@ export function normalizeSearch(text) {
 
 /** Combination label (e.g. "Ctrl+Shift+T"), as on the keyboard view. */
 export function comboLabel(mods, usageName) {
-  return [...EDITOR_MODIFIERS.filter((m) => mods.includes(m)).map((m) => MODIFIER_LABELS[m]), plainUsageName(usageName)].join('+');
+  return [...KEY_MODIFIERS.filter((m) => mods.includes(m)).map((m) => MODIFIER_LABELS[m]), plainUsageName(usageName)].join('+');
 }
 
 const USAGE_NAME_BY_KEY = new Map(usageOptions().map((o) => [`${o.page}:${o.usage}`, o.name]));
@@ -222,18 +226,35 @@ function usageGroups() {
   return groups;
 }
 
-function layerTile(layer) {
+/** Debug code of a layer action (as `decodeAction` labels it). */
+const LAYER_CODES = Object.freeze({ mo: 'MO', sticky: 'OSL', to: 'TO', toggle: 'TG' });
+/** Library group of each layer action (MO keeps the historical `layers` group). */
+const LAYER_GROUPS = Object.freeze({ mo: 'layers', sticky: 'sticky', to: 'to', toggle: 'toggle' });
+
+/** Short label of a layer action (`Layer 1`, `Toggle layer 1`…). */
+export function layerActionLabel(action, layer) {
+  return action === 'mo' || !action ? t('picker.layerTile.label', { layer }) : t(`picker.layerActions.${action}.label`, { layer });
+}
+
+/** Full description of a layer action (tooltip, slot title). */
+export function layerActionTitle(action, layer) {
+  return action === 'mo' || !action ? t('picker.slot.layerTitle', { layer }) : t(`picker.layerActions.${action}.title`, { layer });
+}
+
+function layerTile(layer, action = 'mo') {
+  const code = `${LAYER_CODES[action]}(${layer})`;
   return {
-    id: `l-${layer}`,
+    id: action === 'mo' ? `l-${layer}` : `l-${action}-${layer}`,
     type: 'layer',
     tab: 'layers',
-    group: 'layers',
+    group: LAYER_GROUPS[action],
     layer,
-    raw: `MO(${layer})`,
-    label: t('picker.layerTile.label', { layer }),
-    title: t('picker.layerTile.label', { layer }),
-    code: `MO(${layer})`,
-    keywords: t('picker.layerTile.keywords', { layer }),
+    action,
+    raw: code,
+    label: layerActionLabel(action, layer),
+    title: action === 'mo' ? t('picker.layerTile.label', { layer }) : layerActionTitle(action, layer),
+    code,
+    keywords: action === 'mo' ? t('picker.layerTile.keywords', { layer }) : t(`picker.layerActions.${action}.keywords`, { layer }),
   };
 }
 
@@ -262,7 +283,17 @@ function shortcutTile(s) {
 export function pickerCatalog({ layerIndices = [] } = {}) {
   const groups = usageGroups();
   const tabs = PICKER_TABS.map((tb) => {
-    if (tb.key === 'layers') return { ...tb, groups: [{ key: 'layers', label: t('picker.groups.layers'), tiles: [...layerIndices].sort((a, b) => a - b).map(layerTile) }] };
+    if (tb.key === 'layers') {
+      const sorted = [...layerIndices].sort((a, b) => a - b);
+      return {
+        ...tb,
+        groups: Object.keys(LAYER_KINDS).map((action) => ({
+          key: LAYER_GROUPS[action],
+          label: t(`picker.groups.${LAYER_GROUPS[action]}`),
+          tiles: sorted.map((l) => layerTile(l, action)),
+        })),
+      };
+    }
     if (tb.key === 'shortcuts') return { ...tb, groups: [{ key: 'shortcuts', label: t('picker.groups.shortcuts'), tiles: SHORTCUTS.map(shortcutTile) }] };
     return { ...tb, groups: groups.filter((g) => g.tab === tb.key).map(({ key, label, tiles }) => ({ key, label, tiles })) };
   });
@@ -312,7 +343,10 @@ export function pickerFromAction(action, ctx) {
     case 'combo':
       return { supported: true, tap: { type: 'usage', page: ed.page, usage: ed.usage }, mods: [...ed.mods], hold: null };
     case 'mo':
-      return { supported: true, tap: { type: 'layer', layer: ed.layer }, mods: [], hold: null };
+    case 'sticky':
+    case 'to':
+    case 'toggle':
+      return { supported: true, tap: { type: 'layer', layer: ed.layer, action: ed.kind }, mods: [], hold: null };
     case 'holdtap':
       return { supported: true, tap: { type: 'usage', page: ed.page, usage: ed.usage }, mods: [], hold: ed.layer };
     case 'trans':
@@ -331,10 +365,10 @@ export function pickerToEditorState(p) {
   switch (tap.type) {
     case 'usage':
       if (p.hold !== null && p.hold !== undefined) return { kind: 'holdtap', page: tap.page, usage: tap.usage, mods: [], layer: p.hold };
-      if (p.mods.length) return { kind: 'combo', page: tap.page, usage: tap.usage, mods: EDITOR_MODIFIERS.filter((m) => p.mods.includes(m)) };
+      if (p.mods.length) return { kind: 'combo', page: tap.page, usage: tap.usage, mods: KEY_MODIFIERS.filter((m) => p.mods.includes(m)) };
       return { kind: 'key', page: tap.page, usage: tap.usage, mods: [] };
     case 'layer':
-      return { kind: 'mo', layer: tap.layer, mods: [] };
+      return { kind: isLayerKind(tap.action) ? tap.action : 'mo', layer: tap.layer, mods: [] };
     case 'trans':
       return { kind: 'trans', mods: [] };
     case 'none':
@@ -367,6 +401,8 @@ export function tileStatus(p, tile, slot, ctx = {}) {
   if (slot === 'hold') {
     if (!holdAvailable(p)) return no('picker.reasons.chooseTapFirst');
     if (tile.type !== 'layer') return no('picker.reasons.holdLayerOnly');
+    // The hold-tap encoder only writes MO as the hold (only verified form).
+    if ((tile.action ?? 'mo') !== 'mo') return no('picker.reasons.holdMoOnly');
     if (p.mods.length) return no('picker.reasons.holdNoModifiers');
     return ok;
   }
@@ -393,7 +429,7 @@ export function applyTile(p, tile, slot, ctx = {}) {
     case 'shortcut':
       return { supported: true, tap: { type: 'usage', page: tile.page, usage: tile.usage }, mods: [...tile.mods], hold: null };
     case 'layer':
-      return { supported: true, tap: { type: 'layer', layer: tile.layer }, mods: [], hold: null };
+      return { supported: true, tap: { type: 'layer', layer: tile.layer, action: tile.action ?? 'mo' }, mods: [], hold: null };
     default:
       throw localizedError(RangeError, 'picker.errors.unknownTile', { type: tile.type });
   }
@@ -402,7 +438,7 @@ export function applyTile(p, tile, slot, ctx = {}) {
 /** Modifier chip: pressed, and usable? */
 export function modifierStatus(p, mod) {
   const pressed = Boolean(p?.mods?.includes(mod));
-  if (!EDITOR_MODIFIERS.includes(mod)) return { ...no('picker.reasons.modifierNotOffered'), pressed };
+  if (!KEY_MODIFIERS.includes(mod)) return { ...no('picker.reasons.modifierNotOffered'), pressed };
   if (p?.tap?.type !== 'usage') return { ...no('picker.reasons.chooseTapFirst'), pressed };
   if (p.tap.page !== PAGE.KEYBOARD) return { ...no('picker.reasons.mediaNoModifiers'), pressed };
   if (hasHold(p)) return { ...no('picker.reasons.holdTakesNoModifier'), pressed };
@@ -416,7 +452,7 @@ export function toggleModifier(p, mod) {
   const set = new Set(p.mods);
   if (set.has(mod)) set.delete(mod);
   else set.add(mod);
-  return { ...p, mods: EDITOR_MODIFIERS.filter((m) => set.has(m)) };
+  return { ...p, mods: KEY_MODIFIERS.filter((m) => set.has(m)) };
 }
 
 /** Slot ✕: clearing the tap gives "no action"; clearing the hold makes it a plain key. */
@@ -455,7 +491,7 @@ export function slotView(p, slot, { debug = false } = {}) {
       return { label: debug ? name : label, title: `${shown}${debug ? ` · ${tap.page.toString(16).padStart(2, '0')}:${tap.usage.toString(16).padStart(2, '0')}` : ''}`, empty: false };
     }
     case 'layer':
-      return { label: t('picker.layerTile.label', { layer: tap.layer }), title: t('picker.slot.layerTitle', { layer: tap.layer }), empty: false };
+      return { label: layerActionLabel(tap.action, tap.layer), title: layerActionTitle(tap.action, tap.layer), empty: false };
     case 'trans':
       return { label: t('picker.slot.transLabel'), title: t('picker.slot.transTitle'), empty: false };
     case 'none':

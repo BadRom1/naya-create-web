@@ -370,6 +370,8 @@ Le flux réassemblé est une suite d'enregistrements :
 
 **Index 0x52 à 0x9B : second jeu d'emplacements** de la touche `index − 0x52`, pour double-tap et tap-hold (G). En capture, seule la couche 2 les contient, tous à `07 00` (none). Les couches 0 et 1 s'arrêtent à 0x51.
 
+**Le clavier peut ajouter ce jeu de lui-même** (C, firmware 0.3.41.0, 30/11/2026, écrit par naya-create-web). Un WRITE LAYER DATA (0x1004) pour la couche 0 avec un seul enregistrement, `49 0d 04 01 00 00 00` (touche 0x49 → toggle_layer 1), a été accusé. La relecture de la couche 0 contenait ensuite tous les enregistrements précédents inchangés, la touche 0x49 mise à jour, et 74 nouveaux enregistrements 0x52 à 0x9B, chacun à `07 00` (none). Avant l'écriture, la couche 0 s'arrêtait à 0x51. On ne sait pas si toute écriture de couche le déclenche ou seulement ce type d'action. L'écriture elle-même a fonctionné : un appui active la couche 1, le suivant la désactive. naya-create-web accepte exactement cet ajout dans sa vérification après écriture (enregistrements 0x52 à 0x9B absents du profil visé, tous à `07 00` ; tout le reste comparé octet pour octet) et garde la relecture, avec eux, comme nouvelle référence.
+
 ### 9.3 Codes d'action (TYPE d'un enregistrement)
 
 Ce sont les « behaviours » ZMK de NayaCore (G : initialiseur de la table et fonctions de sérialisation). Les paramètres sont `param1` (u32 LE) puis, si LEN = 8, `param2` (u32 LE, signé pour la souris).
@@ -387,13 +389,13 @@ Ce sont les « behaviours » ZMK de NayaCore (G : initialiseur de la table et fo
 | 0x08 | outputs | 4 | p1 : 1 = USB_DEVICE, 2 = BT_OUT | `out` | C+B (valeurs 1 et 2 en capture, couche 2, touches 0x30 et 0x2F ; noms par la base) |
 | 0x09 | rgb_ug | 8 | Voir ci-dessous | `LED` | C, G |
 | 0x0A | sticky_key | | Jamais émis | | G |
-| 0x0B | sticky_layer | 4 | p1 = couche | `layer_polite_oneshot` | G |
-| 0x0C | to_layer | 4 | p1 = couche | `layer_rude_toggle` | G |
-| 0x0D | toggle_layer | 4 | p1 = couche | `layer_polite_toggle` | G |
+| 0x0B | sticky_layer | 4 | p1 = couche | `layer_polite_oneshot` | G ; vérifié au clavier le 30/11/2026 (C, écrit par naya-create-web, firmware 0.3.41.0 : couche pour une touche, seule la touche suivante vient de la couche cible) |
+| 0x0C | to_layer | 4 | p1 = couche | `layer_rude_toggle` | G ; vérifié au clavier le 30/11/2026 (C, écrit par naya-create-web, firmware 0.3.41.0 : le clavier reste sur la couche cible) |
+| 0x0D | toggle_layer | 4 | p1 = couche | `layer_polite_toggle` | G ; vérifié au clavier le 30/11/2026 (C, écrit par naya-create-web : `49 0d 04 01 00 00 00` sur la couche 0, un appui active la couche 1, le suivant la désactive ; voir §9.2 pour le second jeu d'emplacements ajouté lors de cette écriture) |
 | 0x0E | trans | 0 | — | Transparent, ou touche non définie sur une couche non-base : une liaison supprimée dans NayaFlow est écrite ainsi (C+B+J, §10.5) | C, G |
 | 0x0F | mouse | 8 | p1 = sous-type, p2 = valeur signée : 0 X, 1 Y, 2 position statique, 3 boutons (masque 1/2/4/8/0x10 = M1 à M5), 4 molette verticale (+ = haut), 5 et 7 défilement statique, 6 molette horizontale (+ = droite), 8 zoom | `mouse`, `value` (modules) | C (0, 1, 3, 4, 6), G. Bouton M2 = `03 00 00 00 02 00 00 00`, écrit sur une touche (C+J, §10.5) |
 
-**Touche HID (TYPE 0x01).** Les 4 octets sont : usage HID sur les octets 0-1 (little-endian), page HID sur l'octet 2, masque de modificateurs sur l'octet 3 (C+G). Les modificateurs sont ceux du HID standard : 0x01 LCTRL, 0x02 LSHIFT, 0x04 LALT, 0x08 LGUI ; 0x10 à 0x80 pour leurs équivalents droits (H pour la partie droite). Exemples confirmés contre la base (C+B) :
+**Touche HID (TYPE 0x01).** Les 4 octets sont : usage HID sur les octets 0-1 (little-endian), page HID sur l'octet 2, masque de modificateurs sur l'octet 3 (C+G). Les modificateurs sont ceux du HID standard : 0x01 LCTRL, 0x02 LSHIFT, 0x04 LALT, 0x08 LGUI ; 0x10 à 0x80 pour leurs équivalents droits (partie droite d'après la disposition HID standard ; vérifié au clavier le 30/11/2026 : C, écrit par naya-create-web sur une touche simple, firmware 0.3.41.0, chaque bit vu comme ControlRight, ShiftRight, AltRight, MetaRight). Exemples confirmés contre la base (C+B) :
 
 | Octets | Action |
 |---|---|

@@ -77,16 +77,18 @@
  * `FlashReport = { ok, simulated, frames?, followUp?: { description, frame: hex | null },
  *   written: [{ description, frame, ack }],
  *   failure: null | { command, description, reason }, verification: null |
- *   { identical, differences: Difference[] | null, problems, error? },
+ *   { identical, differences: Difference[] | null, problems, error?, addedSecondSlots? },
+ *   where `addedSecondSlots: [{ layer, indices }]` lists the none second-slot
+ *   records the keyboard added on its own (§9.2), tolerated by `identical`;
  *   readback: null | { differences, error? },
  *   activityTimeouts: null | { set, readBack, unchanged, error? }, profile }`.
  */
 
-import { bytesEqual, fromHex, toHex } from '../protocol/bytes.js';
+import { bytesEqual, fromHex, hex2, toHex } from '../protocol/bytes.js';
 import { ADDR, CMD, FrameParser, STATUS, TYPE, commandName, decodeFrame, encodeFrame, statusName, typeName } from '../protocol/frame.js';
 import { assertAllowed } from '../protocol/whitelist.js';
 import { joinPackets, parseList } from '../protocol/records.js';
-import { checkCleanRead, compareProfiles, diffToWritePlan, fwToString, profileFromReadBlocks } from '../model/profile.js';
+import { checkCleanRead, compareProfiles, diffToWritePlan, fwToString, profileFromReadBlocks, verifyReadback } from '../model/profile.js';
 import { moduleConfigTypes } from '../model/module-settings.js';
 import { localize, localizedError, msg, translate } from '../i18n/index.js';
 import { errText, joinMsgs } from '../protocol/messages.js';
@@ -671,13 +673,22 @@ export class Session {
       this._event('error', msg('device.session.events.readbackImpossible', { error: errText(e) }));
       return report;
     }
-    const differences = compareProfiles(target, readback);
+    // Second slot set (0x52-0x9B, all none) added by the keyboard to a written
+    // layer (§9.2, observed 2026-11-30): accepted only if, without those
+    // records, the read-back equals the target byte for byte. The full
+    // read-back (with them) stays the new reference.
+    const { differences, addedSecondSlots } = verifyReadback(target, readback);
     report.profile = readback;
-    report.verification = { identical: differences.length === 0, differences, problems: this.readProblems };
+    report.verification = { identical: differences.length === 0, differences, problems: this.readProblems, addedSecondSlots };
     if (differences.length || this._readProblems.length) {
       this._writeLocked = true;
       this._event('error', msg('device.session.events.readbackMismatch'));
       return report;
+    }
+    for (const { layer, indices } of addedSecondSlots) {
+      const from = `0x${hex2(indices[0])}`;
+      const to = `0x${hex2(indices[indices.length - 1])}`;
+      this._event('info', msg('device.session.events.secondSlotsAdded', { layer, count: indices.length, from, to }));
     }
 
     // SET then GET ACTIVITY TIMEOUTS with the 12 bytes read (§10.2, steps 8-9).

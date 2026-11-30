@@ -23,7 +23,7 @@
 
 import { toHex } from '../protocol/bytes.js';
 import { actionOf, decodeAction } from '../protocol/records.js';
-import { PlanError, compareProfiles, diffToWritePlan, fromBackup, setKey, toBackup } from '../model/profile.js';
+import { PlanError, adoptDeviceSecondSlots, compareProfiles, diffToWritePlan, fromBackup, setKey, toBackup } from '../model/profile.js';
 import { TICK_ANGLE_INDEX } from '../model/module-settings.js';
 import { Session, planToFrames, writeContext } from '../device/session.js';
 import { FakeKeyboard } from '../device/fake-keyboard.js';
@@ -64,7 +64,7 @@ import {
 } from './format.js';
 import { changeGroups } from './change-summary.js';
 import { EditHistory, commitEdit, historyShortcut, isMacPlatform, stepLabel } from './edit-history.js';
-import { buildAction, editorStateFromAction, kindsForLayer } from './editor-model.js';
+import { KEY_MODIFIERS, buildAction, editorStateFromAction, kindsForLayer } from './editor-model.js';
 import { actionEditorView } from './action-editor.js';
 import {
   applyTile,
@@ -624,7 +624,10 @@ async function onReread() {
   const keepTarget = isDirty();
   await run(() => t('app.status.rereading'), async () => {
     await state.session.readProfile();
-    if (!keepTarget || !state.target) state.target = state.session.profile.clone();
+    // A kept target from before the keyboard added the second slot set takes
+    // those none records from the new read (same rule as a backup import).
+    const read = state.session.profile;
+    state.target = !keepTarget || !state.target ? read.clone() : adoptDeviceSecondSlots(read, state.target);
     // New reference: earlier steps are measured against an older read.
     resetHistory();
     // Fresh read: the byte read is authoritative for the tick display.
@@ -667,7 +670,10 @@ async function onImport(ev) {
   if (!file || !reference() || actionsLocked()) return;
   const name = file.name;
   await run(() => t('app.status.importing', { name }), async () => {
-    const profile = fromBackup(await file.text());
+    // A backup made before the keyboard added the second slot set (0x52-0x9B,
+    // all none) takes those records from the device: equal on both sides,
+    // neither written nor counted as a change.
+    const profile = adoptDeviceSecondSlots(reference(), fromBackup(await file.text()));
     // Undoable edit: the imported backup becomes the target.
     commitTarget(profile, msg('app.history.import', { name }));
     state.moduleTicks = new Map();
@@ -2343,6 +2349,7 @@ function editorView() {
   return actionEditorView({
     ed,
     kinds: kindsForLayer(state.layer),
+    modifiers: KEY_MODIFIERS,
     layerIndices: state.target.layerIndices,
     query: state.editorQuery,
     error: state.editorError,

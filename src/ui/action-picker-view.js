@@ -36,7 +36,7 @@
 
 import { h } from './dom.js';
 import { usageName } from '../protocol/hid.js';
-import { EDITOR_MODIFIERS } from './editor-model.js';
+import { EDITOR_MODIFIERS, KEY_MODIFIERS } from './editor-model.js';
 import { SPECIAL_ICONS, actionIcon, actionIconContent, comboParts, comboView, pickerSlotIcon, tileIcon } from './action-icons.js';
 import { MODIFIER_LABELS, SLOT_NAMES, comboLabel, holdAvailable, modifierStatus, searchTiles, slotView, specialStatus, tileStatus } from './action-picker-model.js';
 import { t } from '../i18n/index.js';
@@ -161,16 +161,19 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
 /**
  * Ctrl, Shift, Alt and Win chips. Shared with the gesture panel:
  * `idPrefix` (ids `<prefix>-mod-<name>`), `statusOf(mod) → { ok, pressed, reason }`,
- * `ariaLabel` (group name), `locked` (operation in progress, read-only).
+ * `ariaLabel` (group name), `locked` (operation in progress, read-only),
+ * `modifiers` (offered chips: left ones by default; a key also gets the right
+ * ones).
  */
-export function modifierPillsView({ idPrefix, statusOf, ariaLabel, locked, onToggleModifier }) {
+export function modifierPillsView({ idPrefix, statusOf, ariaLabel, locked, onToggleModifier, modifiers = EDITOR_MODIFIERS }) {
   return h(
     'div',
     { class: 'mod-pills', role: 'group', 'aria-label': ariaLabel },
     h('span', { class: 'mod-plus', 'aria-hidden': 'true' }, '+'),
-    EDITOR_MODIFIERS.map((m) => {
+    modifiers.map((m) => {
       const s = statusOf(m);
       const usable = s.ok && !locked;
+      const label = MODIFIER_LABELS[m];
       return h(
         'button',
         {
@@ -179,13 +182,13 @@ export function modifierPillsView({ idPrefix, statusOf, ariaLabel, locked, onTog
           class: 'pill',
           'aria-pressed': String(s.pressed),
           'aria-disabled': usable ? null : 'true',
-          'aria-label': usable ? MODIFIER_LABELS[m] : t('picker.view.pillUnavailable', { label: MODIFIER_LABELS[m], reason: s.reason ?? t('picker.view.busy') }),
-          title: usable ? t(s.pressed ? 'picker.view.pillRemove' : 'picker.view.pillAdd', { label: MODIFIER_LABELS[m] }) : s.reason ?? t('picker.view.busyTitle'),
+          'aria-label': usable ? label : t('picker.view.pillUnavailable', { label, reason: s.reason ?? t('picker.view.busy') }),
+          title: `${usable ? t(s.pressed ? 'picker.view.pillRemove' : 'picker.view.pillAdd', { label }) : s.reason ?? t('picker.view.busyTitle')}`,
           onclick: () => {
             if (usable) onToggleModifier(m);
           },
         },
-        MODIFIER_LABELS[m],
+        label,
       );
     }),
   );
@@ -218,7 +221,7 @@ export function keyPickerView({
       slotBlock({
         ...common,
         slot: 'tap',
-        children: modifierPillsView({ idPrefix: 'kp', statusOf: (m) => modifierStatus(picker, m), ariaLabel: t('picker.view.modifiersAria'), locked, onToggleModifier }),
+        children: modifierPillsView({ idPrefix: 'kp', statusOf: (m) => modifierStatus(picker, m), ariaLabel: t('picker.view.modifiersAria'), locked, onToggleModifier, modifiers: KEY_MODIFIERS }),
       }),
       holdAvailable(picker)
         ? slotBlock({
@@ -267,11 +270,11 @@ export function keyPickerView({
 // ---------------------------------------------------------------------------
 
 function sameTap(picker, activeSlot, t) {
-  if (activeSlot === 'hold') return t.type === 'layer' && picker.hold === t.layer;
+  if (activeSlot === 'hold') return t.type === 'layer' && (t.action ?? 'mo') === 'mo' && picker.hold === t.layer;
   const tap = picker?.tap;
   if (!tap) return false;
   if (t.type === 'usage') return tap.type === 'usage' && tap.page === t.page && tap.usage === t.usage && (picker.hold === null || picker.hold === undefined);
-  if (t.type === 'layer') return tap.type === 'layer' && tap.layer === t.layer;
+  if (t.type === 'layer') return tap.type === 'layer' && tap.layer === t.layer && (tap.action ?? 'mo') === (t.action ?? 'mo');
   if (t.type === 'shortcut') return tap.type === 'usage' && tap.usage === t.usage && picker.mods.join() === t.mods.join();
   return false;
 }

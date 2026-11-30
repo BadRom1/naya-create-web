@@ -36,8 +36,10 @@
  * - `tileIcon(tile, { debug }) → info | null`: library tile (keys, shortcuts,
  *   layers; mouse buttons and combined values of the gesture library).
  * - `actionIconInfo(decoded, { debug }) → info | null`: decoded action
- *   (`decodeAction`); plain key, exact shortcut, momentary layer (MO), or the
- *   tap of a hold-tap.
+ *   (`decodeAction`); plain key, exact shortcut, layer action (MO, and the
+ *   one-shot / switch to layer, toggle layer), or the tap of a hold-tap.
+ * - `LAYER_ACTION_ICONS` (layer action kind → id), `RIGHT_MODIFIER_ICONS`
+ *   (right modifier → the left one's id, drawn with a side tag).
  * - `holdIconInfo(decoded, { debug }) → info | null`: hold (layer) of a hold-tap.
  * - `pickerSlotIcon(picker, slot, { debug }) → info | null`: panel slot (a
  *   gesture's mouse button included).
@@ -53,7 +55,9 @@ import { BEHAVIOUR } from '../protocol/records.js';
 import { h } from './dom.js';
 import { DOT, REVERT_SHAPES, circle, iconSvg, path as p, rect, strokeIconSpec } from './icons.js';
 import { SHORTCUTS } from './action-picker-model.js';
+import { KEY_MODIFIERS, LAYER_KINDS } from './editor-model.js';
 import { plainUsageName } from './format.js';
+import { t } from '../i18n/index.js';
 
 
 // Speaker (volume, mute) and tab window, reused.
@@ -66,6 +70,8 @@ const MOUSE_SPLIT = p('M6.5 10h11M12 3.5V10');
 const POINTER = p('M4.5 3.5v11l2.9-2.7 1.9 4.3 1.8-.8-1.9-4.2H13Z');
 // LED: the diode with its two legs (LED combined values).
 const LED = [p('M8.5 13.5V10a3.5 3.5 0 0 1 7 0v3.5Z'), p('M7 13.5h10M10.5 13.5v6M13.5 13.5v4.5')];
+// Flat two-layer stack (layer actions with an arrow above).
+const FLAT_LAYERS = [p('M12 12 3 15.5l9 3.5 9-3.5Z'), p('M3 19l9 3.5 9-3.5')];
 // Brightness sun, offset to the top left to leave room for the + or −.
 const SUN = { x: 9.5, y: 10 };
 const SUN_CORE = circle(SUN.x, SUN.y, 3);
@@ -146,8 +152,15 @@ export const ACTION_ICON_SHAPES = Object.freeze({
   'arrows-horizontal': [p('M3.5 12h17M8.5 7l-5 5 5 5M15.5 7l5 5-5 5')],
   'led-brightness': [...LED, p('M12 2.5V4M5.6 5.1l1.1 1.1M18.4 5.1l-1.1 1.1M3.5 10.5H5M19 10.5h1.5')],
   'led-speed': [...LED, p('M2.5 8h3M2 11h3.5M2.5 14h3M18.5 8h3M18.5 11h3.5M18.5 14h3')],
-  // Layers
+  // Layers: momentary (MO), then the other layer actions, drawn on a
+  // flatter two-layer stack so an arrow fits above it.
   layers: [p('M12 3.5 3 8l9 4.5L21 8Z'), p('M3 12l9 4.5 9-4.5'), p('M3 16l9 4.5 9-4.5')],
+  // One-shot layer: the top layer is dashed (active for the next key only).
+  'layer-sticky': [p('M12 3.5 3 8l9 4.5L21 8Z', { 'stroke-dasharray': '2.5 2.5' }), p('M3 12l9 4.5 9-4.5'), p('M3 16l9 4.5 9-4.5')],
+  // Switch to layer: an arrow going down onto the stack.
+  'layer-to': [...FLAT_LAYERS, p('M12 2.5V10M8.5 6.5 12 10l3.5-3.5')],
+  // Toggle layer: two opposite arrows (on / off) above the stack.
+  'layer-toggle': [...FLAT_LAYERS, p('M5 4h12.5M15 1.5 17.5 4 15 6.5'), p('M19 9H6.5M9 6.5 6.5 9 9 11.5')],
   // Key panel buttons
   transparent: [rect(3.5, 3.5, 17, 11, 2, { 'stroke-dasharray': '2.5 3' }), p('M12 7.5v12M8.5 16l3.5 3.5 3.5-3.5')],
   'no-action': [circle(12, 12, 8), p('M6.4 17.6 17.6 6.4')],
@@ -227,7 +240,18 @@ export const SPECIAL_ICONS = Object.freeze({
 
 /** Left modifiers (`EDITOR_MODIFIERS` names) → icon. */
 export const MODIFIER_ICONS = Object.freeze({ LCTRL: 'mod-ctrl', LSHIFT: 'mod-shift', LALT: 'mod-alt', LGUI: 'mod-win' });
-const MODIFIER_ORDER = ['LCTRL', 'LSHIFT', 'LALT', 'LGUI'];
+/**
+ * Right modifiers (`RIGHT_MODIFIERS`) → the same icon as the
+ * left one; `comboParts` adds the side tag (« R », translated) next to it.
+ */
+export const RIGHT_MODIFIER_ICONS = Object.freeze({ RCTRL: 'mod-ctrl', RSHIFT: 'mod-shift', RALT: 'mod-alt', RGUI: 'mod-win' });
+const MODIFIER_ORDER = KEY_MODIFIERS;
+const modifierPart = (m) => (Object.hasOwn(MODIFIER_ICONS, m) ? { icon: MODIFIER_ICONS[m] } : { icon: RIGHT_MODIFIER_ICONS[m], side: t('keys.mod.rightTag') });
+
+/** Layer actions (`LAYER_KINDS` of `editor-model.js`) → icon. */
+export const LAYER_ACTION_ICONS = Object.freeze({ mo: 'layers', sticky: 'layer-sticky', to: 'layer-to', toggle: 'layer-toggle' });
+/** Layer action TYPE (`LAYER_KINDS[kind].type`) → icon. */
+const LAYER_ICON_BY_TYPE = Object.freeze(Object.fromEntries(Object.entries(LAYER_KINDS).map(([kind, { type }]) => [type, LAYER_ACTION_ICONS[kind]])));
 
 /**
  * Parts of a key or combination, for `comboView`: a recognised shortcut gives
@@ -238,8 +262,8 @@ const MODIFIER_ORDER = ['LCTRL', 'LSHIFT', 'LALT', 'LGUI'];
 export function comboParts(page, usage, modifiers = []) {
   const s = shortcutFor(page, usage, modifiers);
   if (s && SHORTCUT_ICONS[s.key]) return [{ icon: SHORTCUT_ICONS[s.key], shortcut: s }];
-  const parts = MODIFIER_ORDER.filter((m) => modifiers.includes(m)).map((m) => ({ icon: MODIFIER_ICONS[m] }));
-  // Right modifiers (read from the keyboard, never written here): their short name.
+  // Left then right modifiers (a right one: same icon plus the side tag, `side`).
+  const parts = MODIFIER_ORDER.filter((m) => modifiers.includes(m)).map(modifierPart);
   for (const m of modifiers.filter((x) => !MODIFIER_ORDER.includes(x))) parts.push({ text: plainUsageName(m) });
   const name = usageName(page, usage);
   const id = usageIconId(name);
@@ -260,7 +284,10 @@ export function actionParts(decoded) {
       if (params.page !== PAGE.KEYBOARD && params.page !== PAGE.CONSUMER) return null;
       return comboParts(params.page, params.usage, params.modifiers ?? []);
     case BEHAVIOUR.MO:
-      return [{ icon: LAYER_ICON, layer: params.layer ?? null }];
+    case BEHAVIOUR.STICKY_LAYER:
+    case BEHAVIOUR.TO_LAYER:
+    case BEHAVIOUR.TOGGLE_LAYER:
+      return [{ icon: LAYER_ICON_BY_TYPE[decoded.type], layer: params.layer ?? null }];
     case BEHAVIOUR.HOLD_TAP:
       return params.tap ? actionParts(params.tap) : null;
     case BEHAVIOUR.TRANS:
@@ -286,7 +313,11 @@ export function comboView(parts, { className = '' } = {}) {
   const nodes = [];
   parts.forEach((part, i) => {
     if (i) nodes.push(h('span', { class: 'combo-plus' }, '+'));
-    nodes.push(part.icon ? h('span', { class: 'combo-key combo-icon', 'data-part': part.icon }, actionIconContent({ id: part.icon, layer: part.layer ?? null })) : h('span', { class: 'combo-key combo-text' }, part.text));
+    nodes.push(
+      part.icon
+        ? h('span', { class: 'combo-key combo-icon', 'data-part': part.icon, 'data-side': part.side ?? null }, actionIconContent({ id: part.icon, layer: part.layer ?? null, side: part.side ?? null }))
+        : h('span', { class: 'combo-key combo-text' }, part.text),
+    );
   });
   return h('span', { class: `combo${className ? ` ${className}` : ''}`, 'aria-hidden': 'true' }, nodes);
 }
@@ -343,7 +374,7 @@ export function tileIcon(tile, { debug = false } = {}) {
     case 'usage':
       return info(usageIconId(tile.raw));
     case 'layer':
-      return info(LAYER_ICON, tile.layer);
+      return info(LAYER_ACTION_ICONS[tile.action ?? 'mo'] ?? LAYER_ICON, tile.layer);
     default:
       return null;
   }
@@ -360,7 +391,10 @@ export function actionIconInfo(decoded, { debug = false } = {}) {
     case BEHAVIOUR.KEY_PRESS:
       return keyIcon(decoded.params?.page, decoded.params?.usage, decoded.params?.modifiers ?? []);
     case BEHAVIOUR.MO:
-      return info(LAYER_ICON, decoded.params?.layer ?? null);
+    case BEHAVIOUR.STICKY_LAYER:
+    case BEHAVIOUR.TO_LAYER:
+    case BEHAVIOUR.TOGGLE_LAYER:
+      return info(LAYER_ICON_BY_TYPE[decoded.type], decoded.params?.layer ?? null);
     case BEHAVIOUR.HOLD_TAP:
       return decoded.params?.tap ? actionIconInfo(decoded.params.tap) : null;
     default:
@@ -387,7 +421,7 @@ export function pickerSlotIcon(picker, slot, { debug = false } = {}) {
     case 'usage':
       return keyIcon(tap.page, tap.usage, picker.mods ?? []);
     case 'layer':
-      return info(LAYER_ICON, tap.layer);
+      return info(LAYER_ACTION_ICONS[tap.action ?? 'mo'] ?? LAYER_ICON, tap.layer);
     case 'trans':
       return info(SPECIAL_ICONS.trans);
     case 'none':
@@ -413,12 +447,14 @@ export function actionIcon(id, options = {}) {
 }
 
 /**
- * Graphic content of an action: the icon alone, or for a layer the icon
- * followed by its number (`<span class="ai-layer">`). Decorative: the parent
- * element carries the accessible name.
+ * Graphic content of an action: the icon alone, for a layer the icon
+ * followed by its number (`<span class="ai-layer">`), for a right modifier the
+ * icon followed by its side tag (`side`, `<span class="ai-side">`).
+ * Decorative: the parent element carries the accessible name.
  */
-export function actionIconContent({ id, layer = null }, options = {}) {
+export function actionIconContent({ id, layer = null, side = null }, options = {}) {
   const el = actionIcon(id, options);
+  if (side) return h('span', { class: 'ai-side', 'aria-hidden': 'true' }, el, h('span', { class: 'ai-side-tag' }, side));
   if (layer === null || layer === undefined) return el;
   return h('span', { class: 'ai-layer', 'aria-hidden': 'true' }, el, h('span', { class: 'ai-layer-n' }, String(layer)));
 }

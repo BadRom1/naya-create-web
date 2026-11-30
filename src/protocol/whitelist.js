@@ -7,6 +7,13 @@
  * `00 00 96` (NayaFlow 1.25 "LED OFF", G) is the only accepted out-of-range LED
  * value; it is confirmed on the keyboard (C, 2026-11-30: LED switched off,
  * read back `00 00 96`).
+ * Key actions beyond the captured shapes, on keys only and checked by
+ * `writableKeyActionProblems` (records.js) when the plan is built (this module
+ * checks the size of WRITE LAYER DATA, not its content): sticky_layer,
+ * to_layer and toggle_layer (`0b`/`0c`/`0d 04 [existing layer u32 LE]`, G)
+ * and right-hand modifier bits on a plain key (H, standard HID layout), all
+ * verified on the keyboard on 2026-11-30. Module gestures (checked here) still
+ * refuse right-hand modifiers.
  *
  * Allowed:
  * - SRC = 0x00 (host), DST = 0x50 (Left) only;

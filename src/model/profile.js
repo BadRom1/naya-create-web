@@ -54,6 +54,17 @@
  *   `ledValueProblems` refuses it or an LED is missing from the map.
  * - `compareProfiles(expected, actual) → Difference[]`: differences in REMAP
  *   data (lists, layers, configs, LED maps), record by record.
+ * - `secondSlotAdditions(target, readback) → { profile, layers } | null`: the
+ *   read-back without the second-slot records (0x52-0x9B) the keyboard added
+ *   on its own (absent from the target, all `07 00`), and per layer what was
+ *   removed (`[{ layer, indices }]`); null if nothing qualifies.
+ * - `verifyReadback(target, readback) → { differences, addedSecondSlots }`:
+ *   post-write verification: `compareProfiles`, except that the none second
+ *   slots added by the keyboard (`secondSlotAdditions`) are accepted when,
+ *   without them, the read-back equals the target exactly.
+ * - `adoptDeviceSecondSlots(device, imported) → Profile`: an imported profile
+ *   completed with the device's none second-slot records it lacks (older
+ *   backup), in the device's record order.
  * - `diffToWritePlan(deviceProfile, targetProfile) → WriteCommand[]`; throws
  *   `PlanError` (field `errors`: msg[]) instead of producing a partial plan.
  *   `WriteCommand = { type: 0x30, cmd, index, data: Uint8Array, description }`.
@@ -88,6 +99,8 @@ import {
   parseLedStream,
   parseList,
   parseModuleConfigStream,
+  SECOND_SET_FIRST,
+  SECOND_SET_LAST,
   serializeRecords,
   writableKeyActionProblems,
 } from '../protocol/records.js';
@@ -484,6 +497,86 @@ export function compareProfiles(expected, actual) {
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Second slot set added by the keyboard (§9.2)
+// ---------------------------------------------------------------------------
+
+/** Layer record of the second slot set (0x52-0x9B) whose action is none (`[k] 07 00`). */
+function isNoneSecondSlot(record) {
+  const { index, raw } = record;
+  return index >= SECOND_SET_FIRST && index <= SECOND_SET_LAST && raw.length === 3 && raw[0] === index && raw[1] === 0x07 && raw[2] === 0x00;
+}
+
+/** Copy of `profile` whose layers get the records returned by `recordsOf(layer)`. */
+function withLayerRecords(profile, recordsOf) {
+  const next = profile.clone();
+  for (const l of next.layers) l.records = recordsOf(l);
+  return next;
+}
+
+/**
+ * Observed on firmware 0.3.41.0 (2026-11-30): after a WRITE LAYER DATA, the
+ * keyboard may add the whole second slot set (0x52-0x9B, all `07 00`) to the
+ * written layer. Returns the read-back without the records that are in that
+ * range, absent from the target's layer and exactly none, plus what was
+ * removed (`layers: [{ layer, indices }]`); null if no record qualifies. The
+ * caller still compares the stripped profile with the target, byte for byte
+ * (any other difference, including a changed record order, still shows).
+ */
+export function secondSlotAdditions(target, readback) {
+  const layers = [];
+  const profile = withLayerRecords(readback, (l) => {
+    const expected = new Set((target.layer(l.index)?.records ?? []).map((r) => r.index));
+    const added = l.records.filter((r) => !expected.has(r.index) && isNoneSecondSlot(r));
+    if (!added.length) return l.records;
+    layers.push({ layer: l.index, indices: added.map((r) => r.index) });
+    const drop = new Set(added);
+    return l.records.filter((r) => !drop.has(r));
+  });
+  return layers.length ? { profile, layers } : null;
+}
+
+/**
+ * Post-write verification (§10.2, step 7): differences target → read-back.
+ * The second slot set the keyboard may add to a written layer (§9.2) is
+ * accepted only if, without those records, the read-back equals the target
+ * byte for byte; it is then listed in `addedSecondSlots` (`[{ layer, indices }]`)
+ * and `differences` is empty. Anything else: the full `compareProfiles` list.
+ */
+export function verifyReadback(target, readback) {
+  const differences = compareProfiles(target, readback);
+  if (!differences.length) return { differences, addedSecondSlots: [] };
+  const added = secondSlotAdditions(target, readback);
+  if (added && compareProfiles(target, added.profile).length === 0) return { differences: [], addedSecondSlots: added.layers };
+  return { differences, addedSecondSlots: [] };
+}
+
+/**
+ * An imported profile (backup made before the keyboard added the second slot
+ * set) completed with the device's none second-slot records it lacks: for
+ * each layer whose imported indices all exist on the device and whose
+ * device-only records are all none second slots, the records are rebuilt in
+ * the device's order (imported record when present, device record otherwise).
+ * These records are then equal on both sides: never written, never shown as a
+ * change. Any other layer is left as imported (the plan refuses it as before).
+ * Returns `imported` itself when nothing changes.
+ */
+export function adoptDeviceSecondSlots(device, imported) {
+  let changed = false;
+  const next = withLayerRecords(imported, (l) => {
+    const dev = device.layer(l.index)?.records;
+    if (!dev) return l.records;
+    const mine = new Map(l.records.map((r) => [r.index, r]));
+    const devIdx = new Set(dev.map((r) => r.index));
+    if (mine.size !== l.records.length || [...mine.keys()].some((k) => !devIdx.has(k))) return l.records;
+    const missing = dev.filter((r) => !mine.has(r.index));
+    if (!missing.length || !missing.every(isNoneSecondSlot)) return l.records;
+    changed = true;
+    return parseLayerStream(serializeRecords(dev.map((r) => mine.get(r.index) ?? r)));
+  });
+  return changed ? next : imported;
 }
 
 // ---------------------------------------------------------------------------

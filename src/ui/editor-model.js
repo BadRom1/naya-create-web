@@ -8,8 +8,12 @@
  *
  * Offered kinds:
  * - `key`: plain key (keyboard or consumer page, no modifier);
- * - `combo`: keyboard key + LCTRL/LSHIFT/LALT/LGUI;
+ * - `combo`: keyboard key + LCTRL/LSHIFT/LALT/LGUI, and on a key of a layer
+ *   also RCTRL/RSHIFT/RALT/RGUI (`KEY_MODIFIERS`);
  * - `mo`: MO(layer), existing layers;
+ * - `sticky`, `to`, `toggle` (keys only): one-shot layer (sticky_layer),
+ *   switch to layer (to_layer), toggle layer (toggle_layer), existing layers,
+ *   same rules as `mo`;
  * - `holdtap`: hold = MO(layer), tap = key without modifier;
  *   fixed flavour 0 and 200 ms (only captured form);
  * - `trans`: transparent (never on layer 0);
@@ -29,6 +33,9 @@ import {
   encodeMo,
   encodeMouse,
   encodeNone,
+  encodeStickyLayer,
+  encodeToLayer,
+  encodeToggleLayer,
   encodeTrans,
 } from '../protocol/records.js';
 import { plainUsageName } from './format.js';
@@ -37,7 +44,31 @@ import { localizedError, t } from '../i18n/index.js';
 // Label translated when read.
 const kindEntry = (kind, key = kind) => ({ kind, get label() { return t(`editor.kinds.${key}`); } });
 
-export const EDITOR_KINDS = Object.freeze([kindEntry('key'), kindEntry('combo'), kindEntry('mo'), kindEntry('holdtap'), kindEntry('trans'), kindEntry('none')]);
+/**
+ * Layer actions (target = an existing layer): kind → TYPE and encoder. `mo`
+ * is captured; `sticky`, `to` and `toggle` (encodings from the NayaFlow binary
+ * analysis) were verified on the keyboard on 2026-11-30.
+ */
+export const LAYER_KINDS = Object.freeze({
+  mo: Object.freeze({ type: BEHAVIOUR.MO, encode: encodeMo }),
+  sticky: Object.freeze({ type: BEHAVIOUR.STICKY_LAYER, encode: encodeStickyLayer }),
+  to: Object.freeze({ type: BEHAVIOUR.TO_LAYER, encode: encodeToLayer }),
+  toggle: Object.freeze({ type: BEHAVIOUR.TOGGLE_LAYER, encode: encodeToggleLayer }),
+});
+const LAYER_KIND_BY_TYPE = new Map(Object.entries(LAYER_KINDS).map(([kind, k]) => [k.type, kind]));
+export const isLayerKind = (kind) => Object.hasOwn(LAYER_KINDS, kind ?? '');
+
+export const EDITOR_KINDS = Object.freeze([
+  kindEntry('key'),
+  kindEntry('combo'),
+  kindEntry('mo'),
+  kindEntry('sticky'),
+  kindEntry('to'),
+  kindEntry('toggle'),
+  kindEntry('holdtap'),
+  kindEntry('trans'),
+  kindEntry('none'),
+]);
 
 /** Kinds offered for a module gesture: forms seen in captured configs. */
 export const GESTURE_KINDS = Object.freeze([kindEntry('key'), kindEntry('combo'), kindEntry('mouse'), kindEntry('none', 'noneGesture')]);
@@ -53,8 +84,14 @@ export const MOUSE_BUTTONS = Object.freeze(
   })),
 );
 
-/** Offered modifiers (right ones are not confirmed: excluded). */
+/** Left modifiers (confirmed): the only ones offered for a module gesture. */
 export const EDITOR_MODIFIERS = Object.freeze(['LCTRL', 'LSHIFT', 'LALT', 'LGUI']);
+/** Right modifiers (standard HID bits, verified on the keyboard), keys only. */
+export const RIGHT_MODIFIERS = Object.freeze(['RCTRL', 'RSHIFT', 'RALT', 'RGUI']);
+/** Modifiers offered on a key of a layer: left, then right. */
+export const KEY_MODIFIERS = Object.freeze([...EDITOR_MODIFIERS, ...RIGHT_MODIFIERS]);
+/** Modifiers offered in a context (`gesture`: left only). */
+export const modifiersFor = ({ gesture = false } = {}) => (gesture ? EDITOR_MODIFIERS : KEY_MODIFIERS);
 
 export { HOLD_TAP_FLAVOUR, HOLD_TAP_TERM_MS };
 
@@ -119,7 +156,7 @@ export function usageValue(page, usage) {
 }
 
 function modsToList(mask) {
-  return EDITOR_MODIFIERS.filter((m) => mask & MODIFIER_BITS[m]);
+  return KEY_MODIFIERS.filter((m) => mask & MODIFIER_BITS[m]);
 }
 
 /**
@@ -142,7 +179,8 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
   switch (d.type) {
     case BEHAVIOUR.KEY_PRESS: {
       const { usage, page, mods } = d.params;
-      const onlyLeft = (mods & ~0x0f) === 0;
+      // Right modifiers: representable on a key, not in a gesture.
+      const modsOk = gesture ? (mods & ~0x0f) === 0 : true;
       return {
         ...base,
         kind: mods ? 'combo' : 'key',
@@ -150,11 +188,16 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
         usage,
         mods: modsToList(mods),
         // Page other than keyboard/consumer (e.g. null key 01 04 00 00 00 00 of a simple LED action): not representable.
-        supported: onlyLeft && (page === PAGE.KEYBOARD || page === PAGE.CONSUMER),
+        supported: modsOk && (page === PAGE.KEYBOARD || page === PAGE.CONSUMER),
       };
     }
     case BEHAVIOUR.MO:
       return { ...base, kind: 'mo', layer: d.params.layer };
+    case BEHAVIOUR.STICKY_LAYER:
+    case BEHAVIOUR.TO_LAYER:
+    case BEHAVIOUR.TOGGLE_LAYER:
+      // Layer actions other than MO: keys only (never offered in a gesture).
+      return gesture ? { ...base, supported: false } : { ...base, kind: LAYER_KIND_BY_TYPE.get(d.type), layer: d.params.layer };
     case BEHAVIOUR.HOLD_TAP: {
       const p = d.params;
       if (p.holdType !== BEHAVIOUR.MO || p.tapType !== BEHAVIOUR.KEY_PRESS) return { ...base, kind: 'holdtap', supported: false };
@@ -194,6 +237,9 @@ export function sameEditorState(a, b) {
     case 'mouse':
       return a.button === b.button;
     case 'mo':
+    case 'sticky':
+    case 'to':
+    case 'toggle':
       return a.layer === b.layer;
     case 'holdtap':
       return a.layer === b.layer && a.page === b.page && a.usage === b.usage;
@@ -202,10 +248,10 @@ export function sameEditorState(a, b) {
   }
 }
 
-function modsMask(mods) {
+function modsMask(mods, offered) {
   let m = 0;
   for (const name of mods ?? []) {
-    if (!EDITOR_MODIFIERS.includes(name)) throw localizedError(RangeError, 'editor.errors.modifierNotOffered', { name });
+    if (!offered.includes(name)) throw localizedError(RangeError, 'editor.errors.modifierNotOffered', { name });
     m |= MODIFIER_BITS[name];
   }
   return m;
@@ -222,13 +268,16 @@ export function buildAction(state, { layer = 0, layerIndices = [], gesture = fal
       return encodeKey({ usage: state.usage, page: state.page, mods: 0 });
     case 'combo': {
       if (state.page !== PAGE.KEYBOARD) throw localizedError(RangeError, 'editor.errors.comboKeyboardOnly');
-      const mods = modsMask(state.mods);
+      const mods = modsMask(state.mods, modifiersFor({ gesture }));
       if (!mods) throw localizedError(RangeError, 'editor.errors.comboNoModifier');
       return encodeKey({ usage: state.usage, page: state.page, mods });
     }
     case 'mo':
+    case 'sticky':
+    case 'to':
+    case 'toggle':
       if (!layerIndices.includes(state.layer)) throw localizedError(RangeError, 'editor.errors.layerMissing', { layer: state.layer });
-      return encodeMo(state.layer);
+      return LAYER_KINDS[state.kind].encode(state.layer);
     case 'holdtap':
       if (!layerIndices.includes(state.layer)) throw localizedError(RangeError, 'editor.errors.layerMissing', { layer: state.layer });
       return encodeHoldTap({

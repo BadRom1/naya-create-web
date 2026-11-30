@@ -2569,3 +2569,15 @@ button.tile.wide:hover:not([aria-disabled='true']) .action-icon,
 .slot-select.static {
   cursor: default;
 }
+
+/* Right-hand modifier: the left modifier icon followed by a small side tag. */
+.ai-side {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0.05em;
+  line-height: 1;
+}
+.ai-side-tag {
+  font-size: 0.62em;
+  font-weight: 700;
+}

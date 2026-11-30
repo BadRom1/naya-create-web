@@ -998,10 +998,13 @@ test('gesture panel and key panel: same structure, classes and buttons (facts, s
   const screen = await screenFor(r, t, 1, '3_fingers', 0x17, handlers);
   const gesture = nodesOf(screen).find((n) => n.getAttribute?.('id') === 'gesture-details');
   const gestureShape = shape(gesture);
-  // Same sequence, minus the Keymap « Hold » card (empty here: slot, row, select, name) and the
-  // « Transparent » button: a gesture has neither a hold nor a transparent action.
+  // Same sequence, minus the four right-hand modifier chips, the Keymap « Hold » card (empty
+  // here: slot, row, select, name) and the « Transparent » button: a gesture has neither right-hand
+  // modifiers, a hold nor a transparent action.
   const keyShape = shape(key);
   const keyWithoutTrans = [...keyShape];
+  const firstPill = keyWithoutTrans.indexOf('pill');
+  assert.deepEqual(keyWithoutTrans.splice(firstPill + 4, 4), ['pill', 'pill', 'pill', 'pill']);
   const hold = keyWithoutTrans.indexOf('slot');
   assert.deepEqual(keyWithoutTrans.splice(hold, 4), ['slot', 'slot-row', 'slot-select', 'slot-name']);
   keyWithoutTrans.splice(keyWithoutTrans.lastIndexOf('toolbar picker-toolbar') + 1, 1);
@@ -1016,16 +1019,18 @@ test('gesture panel and key panel: same structure, classes and buttons (facts, s
   assert.deepEqual(tileParts(key), ['mod-shift', 'tab']);
 });
 
-test('right modifiers: rendered as text (« Ctrl d. », « AltGr »), never with the left modifier icon', async () => {
+test('right modifiers: the left modifier icon plus a side tag (« D » in French), never the bare left icon', async () => {
   const { comboParts, actionParts } = await import('../src/ui/action-icons.js');
   const { decodeAction } = await import('../src/protocol/records.js');
   const parts = comboParts(PAGE.KEYBOARD, 0x2b, ['RCTRL', 'RALT']);
-  assert.deepEqual(parts.map((x) => x.icon ?? null), [null, null, 'tab']);
-  assert.deepEqual(parts.slice(0, 2).map((x) => x.text), ['Ctrl d.', 'AltGr']);
+  assert.deepEqual(parts.map((x) => x.icon ?? null), ['mod-ctrl', 'mod-alt', 'tab']);
+  assert.deepEqual(parts.map((x) => x.side ?? null), ['D', 'D', null]);
+  // Left and right together: left first, each right one tagged.
+  assert.deepEqual(comboParts(PAGE.KEYBOARD, 0x04, ['RSHIFT', 'LSHIFT']).map((x) => [x.icon ?? x.text, x.side ?? null]), [['mod-shift', null], ['mod-shift', 'D'], ['A', null]]);
   // Read from the keyboard: right Ctrl + Tab (bit 0x10), as decoded.
   const read = actionParts(decodeAction(Uint8Array.of(0x01, 4, 0x2b, 0x00, 0x07, 0x10)));
-  assert.equal(read.some((x) => x.icon === 'mod-ctrl'), false);
-  assert.ok(read.some((x) => x.text === 'Ctrl d.'));
+  assert.ok(read.every((x) => x.icon !== 'mod-ctrl' || x.side === 'D'));
+  assert.ok(read.some((x) => x.icon === 'mod-ctrl' && x.side === 'D'));
 });
 
 test('gesture panel: accessible names (section, Action card, ✕, chips, row buttons); the card is not a button', async () => {

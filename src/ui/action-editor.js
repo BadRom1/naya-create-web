@@ -2,7 +2,7 @@
  * @module ui/action-editor
  *
  * Action selector shared by the key editor (Keymap tab) and the module
- * gesture editor (Modules tab): action kind, layer, HID key with search, left
+ * gesture editor (Modules tab): action kind, layer, HID key with search,
  * modifiers, mouse button. The offered kinds come from `editor-model.js`
  * (`kindsForLayer` for a key, `GESTURE_KINDS` for a gesture); the action is
  * built by `buildAction`, this is only the form.
@@ -20,7 +20,7 @@
 
 import { PAGE } from '../protocol/hid.js';
 import { h, replace } from './dom.js';
-import { EDITOR_MODIFIERS, MOUSE_BUTTONS, filterUsages, parseUsageValue, usageOptions, usageValue } from './editor-model.js';
+import { EDITOR_MODIFIERS, MOUSE_BUTTONS, filterUsages, isLayerKind, parseUsageValue, usageOptions, usageValue } from './editor-model.js';
 import { plainUsageName } from './format.js';
 import { t } from '../i18n/index.js';
 import { withIcon } from './button-icons.js';
@@ -29,7 +29,7 @@ import { withIcon } from './button-icons.js';
 const USAGE_OPTIONS = usageOptions();
 
 /** Normal-mode labels (debug mode keeps those of `editor-model.js`). */
-const PLAIN_KINDS = new Set(['combo', 'mo', 'holdtap']);
+const PLAIN_KINDS = new Set(['combo', 'mo', 'sticky', 'to', 'toggle', 'holdtap']);
 const kindLabel = (k, debug) => (!debug && PLAIN_KINDS.has(k.kind) ? t(`editor.plainKinds.${k.kind}`) : k.label);
 const groupLabel = (o, debug) => (!debug && o.groupKey === 'consumer' ? t('editor.usageGroups.consumerPlain') : o.group);
 
@@ -73,11 +73,12 @@ export function actionEditorView({
   onSubmit,
   extra = null,
   debug = true,
+  modifiers = EDITOR_MODIFIERS,
 }) {
   if (!ed) return null;
   const id = (s) => `${idPrefix}-${s}`;
   const needsKey = ['key', 'combo', 'holdtap'].includes(ed.kind);
-  const needsLayer = ['mo', 'holdtap'].includes(ed.kind);
+  const needsLayer = isLayerKind(ed.kind) || ed.kind === 'holdtap';
   const currentValue = usageValue(ed.page, ed.usage);
   let currentQuery = query;
   const usageSelect = h('select', {
@@ -159,8 +160,9 @@ export function actionEditorView({
           h(
             'div',
             { class: 'mods' },
-            EDITOR_MODIFIERS.map((m) =>
-              h(
+            modifiers.map((m) => {
+              const name = debug ? m : plainUsageName(m);
+              return h(
                 'label',
                 {},
                 h('input', {
@@ -171,12 +173,12 @@ export function actionEditorView({
                     const set = new Set(ed.mods);
                     if (e.target.checked) set.add(m);
                     else set.delete(m);
-                    onPatch({ mods: EDITOR_MODIFIERS.filter((x) => set.has(x)) });
+                    onPatch({ mods: modifiers.filter((x) => set.has(x)) });
                   },
                 }),
-                debug ? m : plainUsageName(m),
-              ),
-            ),
+                name,
+              );
+            }),
           ),
         )
       : null,

@@ -38,7 +38,8 @@
  * - `actionOf(record) → Uint8Array`: `[TYPE][LEN][data]` of a TLV record.
  * - `decodeAction(action) → { type, behaviour, known, params, label }`.
  * - Encoders (return an action): `encodeKey({usage, page = 0x07, mods = 0})`,
- *   `encodeMo(layer)`, `encodeTrans()`, `encodeNone()`, `encodeMouse(p1, p2)`,
+ *   `encodeMo(layer)`, `encodeStickyLayer(layer)`, `encodeToLayer(layer)`,
+ *   `encodeToggleLayer(layer)` (all three verified on the keyboard), `encodeTrans()`, `encodeNone()`, `encodeMouse(p1, p2)`,
  *   `encodeRgb(operation, argument = 0)` (LED rgb_ug, `09 08 [p1 u32 LE][p2 u32 LE]`),
  *   `encodeHoldTap({layer, tap: {usage, page, mods}, termMs = 200, flavour = 0})`.
  * - `HOLD_TAP_FLAVOUR` (0), `HOLD_TAP_TERM_MS` (200): the only writable hold-tap shape.
@@ -56,6 +57,7 @@
  * - `GESTURE_LED_OPERATIONS`: rgb_ug operations allowed in a gesture (LED combined
  *   values; a test checks that the LED entries of the `COMBINED_VALUES` catalogue are among them).
  * - `isNoneAction(action)`: true for "no action" (`07 00`).
+ * - `ALLOWED_MODS_MASK` (0x0f, left modifiers), `RIGHT_MODS_MASK` (0xf0, right ones).
  * - `MOUSE_BUTTON_MASKS` (M1-M4), `MOUSE_MOVEMENT`: mouse subtypes (p1) of movements and scrolls
  *   seen in module configs: X 0, Y 1, vertical wheel 4, horizontal 6.
  *
@@ -447,15 +449,24 @@ export function decodeAction(action) {
 export const HOLD_TAP_FLAVOUR = 0;
 export const HOLD_TAP_TERM_MS = 200;
 
-/** Allowed modifier mask: LCTRL, LSHIFT, LALT, LGUI. Right-hand bits = (H). */
+/** Confirmed modifier mask: LCTRL, LSHIFT, LALT, LGUI. */
 export const ALLOWED_MODS_MASK = 0x0f;
+/**
+ * Right-hand modifier bits (RCTRL 0x10, RSHIFT 0x20, RALT 0x40, RGUI 0x80):
+ * standard HID layout, verified on the keyboard on 2026-11-30 (firmware
+ * 0.3.41.0; written by naya-create-web, never captured on the wire). Only
+ * accepted on a plain key of a layer (`writableKeyActionProblems`, `encodeKey`),
+ * never in a module gesture nor in a hold-tap's tap.
+ */
+export const RIGHT_MODS_MASK = 0xf0;
 
-function checkKey({ usage, page, mods }) {
+/** `rightMods`: also accept the right-hand bits (plain key of a layer only). */
+function checkKey({ usage, page, mods }, { rightMods = false } = {}) {
   if (page !== PAGE.KEYBOARD && page !== PAGE.CONSUMER) {
     throw localizedError(RangeError, 'errors.records.hidPage', { page: hex2(page) });
   }
   if (!Number.isInteger(mods) || mods < 0 || mods > 0xff) throw localizedError(RangeError, 'errors.records.modsInvalid', { mods: String(mods) });
-  if (mods & ~ALLOWED_MODS_MASK) {
+  if (mods & ~(rightMods ? ALLOWED_MODS_MASK | RIGHT_MODS_MASK : ALLOWED_MODS_MASK)) {
     throw localizedError(RangeError, 'errors.records.rightMods', { mask: hex2(mods & 0xf0) });
   }
   if (page === PAGE.KEYBOARD && !(usage in KEYBOARD_USAGES)) {
@@ -467,9 +478,13 @@ function checkKey({ usage, page, mods }) {
   }
 }
 
-/** HID key (TYPE 0x01): `01 04 [usage LE16] [page] [mods]`. */
+/**
+ * HID key (TYPE 0x01): `01 04 [usage LE16] [page] [mods]`. Right-hand
+ * modifier bits are accepted (keys only): the write gates
+ * (`writableKeyActionProblems`, `writableGestureActionProblems`) decide where.
+ */
 export function encodeKey({ usage, page = PAGE.KEYBOARD, mods = 0 }) {
-  checkKey({ usage, page, mods });
+  checkKey({ usage, page, mods }, { rightMods: true });
   return concatBytes(BEHAVIOUR.KEY_PRESS, 4, u16le(usage), page, mods);
 }
 
@@ -481,6 +496,24 @@ function checkLayer(layer) {
 export function encodeMo(layer) {
   checkLayer(layer);
   return concatBytes(BEHAVIOUR.MO, 4, u32le(layer));
+}
+
+/** One-shot layer (sticky_layer, TYPE 0x0B, verified on the keyboard 2026-11-30): `0b 04 [layer u32 LE]`. */
+export function encodeStickyLayer(layer) {
+  checkLayer(layer);
+  return concatBytes(BEHAVIOUR.STICKY_LAYER, 4, u32le(layer));
+}
+
+/** Switch to layer (to_layer, TYPE 0x0C, verified on the keyboard 2026-11-30): `0c 04 [layer u32 LE]`. */
+export function encodeToLayer(layer) {
+  checkLayer(layer);
+  return concatBytes(BEHAVIOUR.TO_LAYER, 4, u32le(layer));
+}
+
+/** Toggle layer (toggle_layer, TYPE 0x0D, verified on the keyboard 2026-11-30): `0d 04 [layer u32 LE]`. */
+export function encodeToggleLayer(layer) {
+  checkLayer(layer);
+  return concatBytes(BEHAVIOUR.TOGGLE_LAYER, 4, u32le(layer));
 }
 
 /** Transparent (TYPE 0x0E): `0e 00`. */
@@ -590,9 +623,9 @@ export function writableGestureActionProblems(action, { movement = false } = {})
   }
 }
 
-function keyPressProblems(usage, page, mods) {
+function keyPressProblems(usage, page, mods, options) {
   try {
-    checkKey({ usage, page, mods });
+    checkKey({ usage, page, mods }, options);
     return [];
   } catch (e) {
     return [errText(e)];
@@ -602,7 +635,9 @@ function keyPressProblems(usage, page, mods) {
 /**
  * Problems that forbid writing `action` to a key of layer `layer`. Only
  * shapes and values seen in captures (C) are allowed, plus the layer changes
- * known from the decompiled code (G); right-hand modifiers, never-seen
+ * known from the decompiled code (G: sticky_layer, to_layer, toggle_layer,
+ * verified on the keyboard) and right-hand modifiers on a plain key (verified);
+ * right-hand modifiers elsewhere, never-seen
  * sub-codes, mouse actions other than a button (subtype 3) and any hold-tap
  * other than MO + key, flavour 0, 200 ms, tap without modifier are refused.
  * Also forbidden: trans on layer 0, and any reference to a layer missing from
@@ -620,7 +655,8 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
   const data = bytes.subarray(2);
   switch (d.type) {
     case BEHAVIOUR.KEY_PRESS:
-      problems.push(...keyPressProblems(d.params.usage, d.params.page, d.params.mods));
+      // Right-hand modifiers: plain key only (H, standard HID bits, verified on the keyboard).
+      problems.push(...keyPressProblems(d.params.usage, d.params.page, d.params.mods, { rightMods: true }));
       break;
     case BEHAVIOUR.HOLD_TAP: {
       const p = d.params;
@@ -638,6 +674,7 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
       break;
     }
     case BEHAVIOUR.MO:
+    // Same shape as MO (G, verified on the keyboard), LEN 4 enforced by `decodeAction`.
     case BEHAVIOUR.STICKY_LAYER:
     case BEHAVIOUR.TO_LAYER:
     case BEHAVIOUR.TOGGLE_LAYER:

@@ -165,7 +165,9 @@ test('editor: readable errors', () => {
   assert.throws(() => buildAction({ kind: 'combo', page: 0x07, usage: 4, mods: [] }, ctx(0)), fr(/au moins un modificateur/));
   assert.throws(() => buildAction({ kind: 'combo', page: 0x0c, usage: 0xe9, mods: ['LCTRL'] }, ctx(0)), fr(/page clavier/));
   assert.throws(() => buildAction({ kind: 'mo', layer: 7 }, ctx(0)), fr(/inexistante/));
-  assert.throws(() => buildAction({ kind: 'combo', page: 0x07, usage: 4, mods: ['RCTRL'] }, ctx(0)), fr(/non proposé/));
+  // Right-hand modifiers: keys only, never in a gesture.
+  assert.equal(toHex(buildAction({ kind: 'combo', page: 0x07, usage: 4, mods: ['RCTRL'] }, ctx(0))), '01 04 04 00 07 10');
+  assert.throws(() => buildAction({ kind: 'combo', page: 0x07, usage: 4, mods: ['RCTRL'] }, { ...ctx(0), gesture: true }), fr(/non proposé/));
 });
 
 test('demo profile: valid backup, identical to the fixture, no plan', () => {

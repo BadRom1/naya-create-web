@@ -47,7 +47,9 @@ test('encoders: exact formats of §9.3 and §10.5', () => {
 });
 
 test('encoders: refusals', () => {
-  for (const mods of [0x10, 0x20, 0x40, 0x80, 0x11]) assert.throws(() => encodeKey({ usage: 4, mods }), fr(/droits/));
+  // Right-hand modifiers: encodable (keys only); refused in a hold-tap's tap.
+  for (const mods of [0x10, 0x20, 0x40, 0x80, 0x11]) assert.equal(encodeKey({ usage: 4, mods })[5], mods);
+  assert.throws(() => encodeKey({ usage: 0xe9, page: 0x0c, mods: 0x20 }), fr(/modificateur/));
   assert.throws(() => encodeKey({ usage: 4, page: 0x01 }), fr(/page/));
   assert.throws(() => encodeKey({ usage: 0xa5 }), fr(/inconnu/));
   assert.throws(() => encodeKey({ usage: 0x31, page: 0x0c }), fr(/sélection/));
@@ -108,7 +110,6 @@ test('writableKeyActionProblems: observed values only', () => {
   ok('00 08 03 00 00 00 04 00 00 00');
   ok('09 08 0f 00 00 00 64 64 f0 00');
   ok('06 04 91 01 00 00');
-  ok('0d 04 01 00 00 00');
   ko('0f 08 03 00 00 00 03 00 00 00'); // button mask never seen
   ko('0f 08 08 00 00 00 01 00 00 00'); // zoom: never seen
   ko('00 08 03 00 00 00 05 00 00 00');
@@ -116,6 +117,13 @@ test('writableKeyActionProblems: observed values only', () => {
   ko('08 04 03 00 00 00');
   ko('02 00');
   ko('03 15 0c 01 00 c8 00 02 00 00 00 00 00 00 00 28 00 07 00 00 00 00 00'); // hold = TO
+});
+
+test('writableKeyActionProblems: layer actions other than MO (verified on the keyboard)', () => {
+  const ctx = { layer: 2, layerIndices: [0, 1, 2] };
+  const ok = (hex) => assert.deepEqual(writableKeyActionProblems(fromHex(hex), ctx), [], hex);
+  const ko = (hex) => assert.notDeepEqual(writableKeyActionProblems(fromHex(hex), ctx), [], hex);
+  ok('0d 04 01 00 00 00'); // toggle layer 1
   ko('0c 04 05 00 00 00'); // non-existent layer
 });
 

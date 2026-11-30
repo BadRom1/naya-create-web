@@ -370,6 +370,8 @@ The reassembled stream is a sequence of records:
 
 **Indexes 0x52 to 0x9B: second set of slots** for key `index − 0x52`, for double-tap and tap-hold (G). In captures, only layer 2 contains them, all at `07 00` (none). Layers 0 and 1 stop at 0x51.
 
+**The keyboard can add this set on its own** (C, firmware 0.3.41.0, 2026-11-30, written by naya-create-web). WRITE LAYER DATA (0x1004) for layer 0 with a single record, `49 0d 04 01 00 00 00` (key 0x49 → toggle_layer 1), was acknowledged. The read-back of layer 0 then held every previous record unchanged, key 0x49 updated, and 74 new records 0x52 to 0x9B, each `07 00` (none). Before the write, layer 0 stopped at 0x51. It is not known whether any layer write triggers this or only this action type. The write itself worked: one press turns layer 1 on, the next one turns it off. naya-create-web accepts exactly this addition in its post-write verification (records 0x52 to 0x9B absent from the target, all `07 00`; everything else compared byte for byte) and keeps the read-back, with them, as the new reference.
+
 ### 9.3 Action codes (TYPE of a record)
 
 These are the NayaCore ZMK "behaviours" (G: table initialiser and serialisation functions). The parameters are `param1` (u32 LE) then, if LEN = 8, `param2` (u32 LE, signed for the mouse).
@@ -387,13 +389,13 @@ These are the NayaCore ZMK "behaviours" (G: table initialiser and serialisation 
 | 0x08 | outputs | 4 | p1: 1 = USB_DEVICE, 2 = BT_OUT | `out` | C+B (values 1 and 2 in the capture, layer 2, keys 0x30 and 0x2F; names from the database) |
 | 0x09 | rgb_ug | 8 | See below | `LED` | C, G |
 | 0x0A | sticky_key | | Never sent | | G |
-| 0x0B | sticky_layer | 4 | p1 = layer | `layer_polite_oneshot` | G |
-| 0x0C | to_layer | 4 | p1 = layer | `layer_rude_toggle` | G |
-| 0x0D | toggle_layer | 4 | p1 = layer | `layer_polite_toggle` | G |
+| 0x0B | sticky_layer | 4 | p1 = layer | `layer_polite_oneshot` | G; verified on the keyboard on 2026-11-30 (C, written by naya-create-web, firmware 0.3.41.0: one-shot layer, only the next key comes from the target layer) |
+| 0x0C | to_layer | 4 | p1 = layer | `layer_rude_toggle` | G; verified on the keyboard on 2026-11-30 (C, written by naya-create-web, firmware 0.3.41.0: the keyboard stays on the target layer) |
+| 0x0D | toggle_layer | 4 | p1 = layer | `layer_polite_toggle` | G; verified on the keyboard on 2026-11-30 (C, written by naya-create-web: `49 0d 04 01 00 00 00` on layer 0, one press turns layer 1 on, the next one off; see §9.2 for the second slot set added on that write) |
 | 0x0E | trans | 0 | — | Transparent, or key not defined on a non-base layer: a binding deleted in NayaFlow is written this way (C+B+J, §10.5) | C, G |
 | 0x0F | mouse | 8 | p1 = sub-type, p2 = signed value: 0 X, 1 Y, 2 static position, 3 buttons (mask 1/2/4/8/0x10 = M1 to M5), 4 vertical wheel (+ = up), 5 and 7 static scroll, 6 horizontal wheel (+ = right), 8 zoom | `mouse`, `value` (modules) | C (0, 1, 3, 4, 6), G. Button M2 = `03 00 00 00 02 00 00 00`, written on a key (C+J, §10.5) |
 
-**HID key (TYPE 0x01).** The 4 bytes are: HID usage in bytes 0-1 (little-endian), HID page in byte 2, modifier mask in byte 3 (C+G). The modifiers are the standard HID ones: 0x01 LCTRL, 0x02 LSHIFT, 0x04 LALT, 0x08 LGUI; 0x10 to 0x80 for their right-hand equivalents (H for the right-hand part). Examples confirmed against the database (C+B):
+**HID key (TYPE 0x01).** The 4 bytes are: HID usage in bytes 0-1 (little-endian), HID page in byte 2, modifier mask in byte 3 (C+G). The modifiers are the standard HID ones: 0x01 LCTRL, 0x02 LSHIFT, 0x04 LALT, 0x08 LGUI; 0x10 to 0x80 for their right-hand equivalents (right-hand part from the standard HID layout; verified on the keyboard on 2026-11-30: C, written by naya-create-web on a plain key, firmware 0.3.41.0, each bit seen as ControlRight, ShiftRight, AltRight, MetaRight). Examples confirmed against the database (C+B):
 
 | Bytes | Action |
 |---|---|
