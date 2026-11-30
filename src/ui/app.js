@@ -56,6 +56,17 @@ import {
 import { changeSummary } from './change-summary.js';
 import { buildAction, editorStateFromAction, kindsForLayer } from './editor-model.js';
 import { actionEditorView } from './action-editor.js';
+import {
+  applyTile,
+  assignKeyPicker,
+  clearSlot,
+  holdAvailable,
+  pickerCatalog,
+  pickerFromAction,
+  setSpecial,
+  toggleModifier,
+} from './action-picker-model.js';
+import { actionLibraryView, keyPickerView, libraryBodyView } from './action-picker-view.js';
 import { BOARD, KEY_LAYOUT, MODULE_ROWS, MODULE_SLOTS, SIDE_NAMES, describePlace, describePosition, neighborKey } from './layout.js';
 import { findKeyPositions, findMessage, shouldInterceptFindKey, usageForCode, usagesForCode } from './keycodes.js';
 import { deviceBriefView, deviceInfoView, deviceSummaryView, flashReportView, keyFactsView, keymapExtraView, ledView, modulesView, planView, simulationView } from './views.js';
@@ -93,6 +104,12 @@ const state = {
   editor: null,
   editorError: null,
   editorQuery: '',
+  pickerSlot: 'tap', // emplacement actif du sélecteur : 'tap' (Appui) | 'hold' (Appui long)
+  pickerError: null,
+  libraryTab: 'basic', // onglet de la bibliothèque d'actions
+  libraryQuery: '',
+  libraryClosed: new Set(), // groupes repliés ('onglet:groupe')
+  detailedEditorOpen: false, // bloc « Éditeur détaillé » (mode debug)
   busy: false,
   disconnected: false,
   report: null,
@@ -567,6 +584,7 @@ function editorCtx() {
 
 function syncEditorWithSelection() {
   state.editorError = null;
+  state.pickerError = null;
   if (state.selectedKey === null || !state.target) {
     state.editor = null;
     return;
@@ -586,6 +604,7 @@ function clearSelection() {
 
 function selectKey(index) {
   state.selectedKey = index;
+  state.pickerSlot = 'tap';
   syncEditorWithSelection();
   renderKeymap();
   renderDetails();
@@ -593,6 +612,7 @@ function selectKey(index) {
 
 function selectLayer(layer) {
   state.layer = layer;
+  state.pickerSlot = 'tap';
   syncEditorWithSelection();
   const tabFocused = $('#layer-tabs').contains(document.activeElement);
   renderLayerTabs();
@@ -615,6 +635,106 @@ function applyEditor() {
     $('#ed-apply')?.focus();
   } catch (e) {
     state.editorError = e.message;
+    renderDetails();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sélecteur graphique (panneau de la touche et bibliothèque d'actions)
+// ---------------------------------------------------------------------------
+
+/** État du sélecteur pour la touche choisie (déduit de la cible : pas de brouillon). */
+function currentPicker() {
+  const rec = state.selectedKey === null || !state.target ? null : layerRecord(state.target, state.layer, state.selectedKey);
+  return rec ? pickerFromAction(actionOf(rec), editorCtx()) : null;
+}
+
+let catalogCache = { key: null, catalog: null };
+
+function libraryCatalog() {
+  const layers = state.target?.layerIndices ?? [];
+  const key = layers.join(',');
+  if (catalogCache.key !== key) catalogCache = { key, catalog: pickerCatalog({ layerIndices: layers }) };
+  return catalogCache.catalog;
+}
+
+/** Annonce courte (zone `role=status` dédiée) : le panneau et la bibliothèque ne sont pas des zones live. */
+function announcePicker(text) {
+  const el = $('#picker-status');
+  if (!el) return;
+  el.textContent = '';
+  requestAnimationFrame(() => {
+    el.textContent = text;
+  });
+}
+
+/** Écrit un nouvel état du sélecteur sur la touche choisie (mêmes fonctions du modèle : setKey, diff, plan). */
+function applyPicker(next) {
+  if (!canEdit() || state.selectedKey === null) return;
+  try {
+    const target = assignKeyPicker(reference(), state.target, state.layer, state.selectedKey, next);
+    if (target !== state.target) {
+      state.target = target;
+      state.report = null;
+      state.simulation = null;
+    }
+    syncEditorWithSelection();
+    if (state.pickerSlot === 'hold' && !holdAvailable(currentPicker())) state.pickerSlot = 'tap';
+    renderAll();
+    const rec = layerRecord(state.target, state.layer, state.selectedKey);
+    const d = decodeAction(actionOf(rec));
+    announcePicker(`Touche : ${state.debug ? d.label : plainActionLabel(d).full}`);
+  } catch (e) {
+    state.pickerError = e.message;
+    renderDetails();
+  }
+}
+
+function onPickerTile(tile) {
+  const p = currentPicker();
+  if (!p) return;
+  try {
+    applyPicker(applyTile(p, tile, state.pickerSlot, editorCtx()));
+  } catch (e) {
+    state.pickerError = e.message;
+    renderDetails();
+  }
+}
+
+function onPickerSlot(slot) {
+  state.pickerSlot = slot;
+  state.pickerError = null;
+  renderDetails();
+}
+
+function onPickerClear(slot) {
+  const p = currentPicker();
+  if (!p) return;
+  state.pickerSlot = 'tap';
+  applyPicker(clearSlot(p, slot));
+  // Le bouton ✕ disparaît avec le contenu : le focus va à l'emplacement « Appui ».
+  if (!document.activeElement || document.activeElement === document.body) $('#kp-slot-tap')?.focus();
+}
+
+function onPickerModifier(mod) {
+  const p = currentPicker();
+  if (!p) return;
+  try {
+    applyPicker(toggleModifier(p, mod));
+  } catch (e) {
+    state.pickerError = e.message;
+    renderDetails();
+  }
+}
+
+function onPickerSpecial(kind) {
+  const p = currentPicker();
+  if (!p) return;
+  try {
+    state.pickerSlot = 'tap';
+    applyPicker(setSpecial(p, kind, editorCtx()));
+  } catch (e) {
+    state.pickerError = e.message;
     renderDetails();
   }
 }
@@ -1437,8 +1557,9 @@ function renderKeymapExtra() {
 
 function renderDetails() {
   const el = $('#key-details');
+  renderLibrary();
   if (!state.target || state.selectedKey === null) {
-    replace(el, h('p', { class: 'hint' }, 'Aucune touche sélectionnée. Choisissez une touche pour voir ses détails.'));
+    replace(el, h('p', { class: 'hint' }, 'Aucune touche sélectionnée. Choisissez une touche du plateau, puis une action dans la bibliothèque.'));
     return;
   }
   const rec = layerRecord(state.target, state.layer, state.selectedKey);
@@ -1447,25 +1568,118 @@ function renderDetails() {
     return;
   }
   const refRec = layerRecord(reference(), state.layer, state.selectedKey);
-  const modified = refRec && toHex(refRec.raw) !== toHex(rec.raw);
+  const modified = Boolean(refRec && toHex(refRec.raw) !== toHex(rec.raw));
   const focusedId = document.activeElement?.id;
+  const picker = currentPicker();
+  if (state.pickerSlot === 'hold' && !holdAvailable(picker)) state.pickerSlot = 'tap';
+  const d = decodeAction(actionOf(rec));
   replace(
     el,
     keyFactsView({ layer: state.layer, record: rec, refRecord: refRec, debug: state.debug }),
-    modified ? h('button', { type: 'button', id: 'ed-revert-key', onclick: revertKey, disabled: actionsLocked() }, 'Rétablir la valeur lue') : null,
     canEdit()
-      ? editorView()
-      : h(
-          'p',
-          { class: 'hint' },
-          state.busy
-            ? 'Opération en cours…'
-            : state.debug
-              ? 'Édition indisponible : l’écriture n’est pas autorisée sur ce clavier (voir « Appareil »). Tout reste consultable.'
-              : 'Édition indisponible : ce clavier est en lecture seule (voir le badge en haut).',
-        ),
+      ? [
+          keyPickerView({
+            picker,
+            activeSlot: state.pickerSlot,
+            layer: state.layer,
+            currentLabel: state.debug ? d.label : plainActionLabel(d).main || plainActionLabel(d).full,
+            modified,
+            locked: actionsLocked(),
+            error: state.pickerError,
+            debug: state.debug,
+            onSelectSlot: onPickerSlot,
+            onClearSlot: onPickerClear,
+            onToggleModifier: onPickerModifier,
+            onSpecial: onPickerSpecial,
+            onRevert: revertKey,
+          }),
+          state.debug
+            ? h(
+                'details',
+                { class: 'detailed-editor debug-only', open: state.detailedEditorOpen, ontoggle: (e) => (state.detailedEditorOpen = e.target.open) },
+                h('summary', {}, 'Éditeur détaillé'),
+                editorView(),
+              )
+            : null,
+        ]
+      : [
+          modified ? h('button', { type: 'button', id: 'ed-revert-key', onclick: revertKey, disabled: actionsLocked() }, 'Rétablir la valeur lue') : null,
+          h(
+            'p',
+            { class: 'hint' },
+            state.busy
+              ? 'Opération en cours…'
+              : state.debug
+                ? 'Édition indisponible : l’écriture n’est pas autorisée sur ce clavier (voir « Appareil »). Tout reste consultable.'
+                : 'Édition indisponible : ce clavier est en lecture seule (voir le badge en haut).',
+          ),
+        ],
   );
-  if (focusedId && focusedId.startsWith('ed-')) document.getElementById(focusedId)?.focus();
+  if (focusedId && (focusedId.startsWith('ed-') || focusedId.startsWith('kp-'))) document.getElementById(focusedId)?.focus();
+}
+
+/** Raison pour laquelle aucune tuile n'est utilisable (ou null). */
+function libraryDisabledReason() {
+  if (!state.target) return 'Aucun profil lu.';
+  if (state.selectedKey === null) return 'Choisissez d’abord une touche du plateau.';
+  if (!layerRecord(state.target, state.layer, state.selectedKey)) return 'Touche absente de cette couche.';
+  if (state.busy) return 'Opération en cours.';
+  if (!canEdit()) return 'Ce clavier est en lecture seule.';
+  return null;
+}
+
+function libraryProps() {
+  return {
+    catalog: libraryCatalog(),
+    tab: state.libraryTab,
+    query: state.libraryQuery,
+    closed: state.libraryClosed,
+    picker: currentPicker() ?? { supported: false, tap: null, mods: [], hold: null },
+    activeSlot: state.pickerSlot,
+    ctx: editorCtx(),
+    disabledReason: libraryDisabledReason(),
+    debug: state.debug,
+    onTab: (key, { focus }) => {
+      state.libraryTab = key;
+      state.libraryQuery = '';
+      renderLibrary();
+      if (focus) $(`#lib-tab-${key}`)?.focus();
+    },
+    onQuery: (q) => {
+      state.libraryQuery = q;
+      // Seul le corps est redessiné : le champ garde le focus et le curseur.
+      $('#lib-panel')?.replaceWith(libraryBodyView(libraryProps()));
+      for (const t of document.querySelectorAll('#action-library [role="tab"]')) t.setAttribute('aria-selected', String(!q.trim() && t.id === `lib-tab-${state.libraryTab}`));
+    },
+    onTile: onPickerTile,
+    onToggleGroup: (key, open) => {
+      if (open) state.libraryClosed.delete(key);
+      else state.libraryClosed.add(key);
+    },
+  };
+}
+
+/** Bibliothèque d'actions : redessinée en gardant le focus (même tuile, même onglet) et le défilement. */
+function renderLibrary() {
+  const el = $('#action-library');
+  if (!el) return;
+  el.hidden = !state.target;
+  if (!state.target) return;
+  const active = document.activeElement;
+  const tileId = el.contains(active) ? active?.dataset?.tile : null;
+  const focusId = el.contains(active) ? active?.id : null;
+  const body = $('#lib-panel');
+  const scroll = body ? body.scrollTop : 0;
+  replace(el, actionLibraryView(libraryProps()));
+  const nextBody = $('#lib-panel');
+  if (nextBody) nextBody.scrollTop = scroll;
+  if (tileId) {
+    const t = el.querySelector(`[data-tile="${CSS.escape(tileId)}"]`);
+    if (t) {
+      for (const b of el.querySelectorAll('button.tile[data-tile]')) b.setAttribute('tabindex', b === t ? '0' : '-1');
+      t.focus();
+    }
+  } else if (focusId) document.getElementById(focusId)?.focus();
 }
 
 function editorView() {

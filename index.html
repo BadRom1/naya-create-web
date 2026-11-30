@@ -114,8 +114,8 @@
             <div id="view-keymap" class="view" role="tabpanel" aria-labelledby="tab-keymap">
               <div class="tabs layer-tabs" role="tablist" aria-label="Couches" id="layer-tabs"></div>
               <p class="hint normal-only">
-                Cliquez sur une touche pour la modifier. Sur les couches 1 et suivantes, « ⌂ » rappelle la touche de la
-                couche 0 au même endroit.
+                Cliquez sur une touche, puis sur une action de la bibliothèque à droite. Sur les couches 1 et suivantes,
+                « ⌂ » rappelle la touche de la couche 0 au même endroit.
               </p>
               <p class="hint debug-only">
                 Le plateau montre les 74 touches (index 0x00 à 0x49, le <code>position_id</code> de NayaFlow) à leur place
@@ -155,10 +155,14 @@
                 <li class="modified-sample">modifiée</li>
               </ul>
               <div class="keymap-layout">
-                <div id="keymap-grid" class="keymap-grid" tabindex="-1"></div>
-                <aside id="key-details" class="key-details" aria-live="polite" aria-label="Détails de la touche">
-                  <p class="hint">Choisissez une touche pour voir ses détails.</p>
-                </aside>
+                <div class="keymap-main">
+                  <div id="keymap-grid" class="keymap-grid" tabindex="-1"></div>
+                  <section id="key-details" class="key-details" aria-label="Touche choisie">
+                    <p class="hint">Choisissez une touche pour voir ses détails.</p>
+                  </section>
+                  <p id="picker-status" class="visually-hidden" role="status" aria-live="polite"></p>
+                </div>
+                <aside id="action-library" class="action-library" aria-labelledby="lib-title" hidden></aside>
               </div>
               <div id="keymap-extra" class="debug-only"></div>
             </div>
