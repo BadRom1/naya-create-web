@@ -2,7 +2,8 @@
  * @module ui/led-view
  *
  * Rendu de l'onglet « LED » : choix de la carte (une par couche), effet LED
- * de la couche (Solid, Breathe, Spectrum, Swirl), plateau des
+ * de la couche (Solid, Breathe, Spectrum, Swirl : boutons-radio graphiques,
+ * `effect-picker.js`), plateau des
  * touches coloré d'après la carte, sélecteur de couleur de la LED choisie, des
  * deux barres lumineuses, ligne « Tout le clavier » (une couleur pour toute la
  * carte ou pour toutes les cartes, remise de toute la carte à la valeur lue),
@@ -27,7 +28,8 @@
  * Identifiants stables (le focus est rendu après chaque rendu) : `led-map-N`,
  * `led-key-N`, `led-pick`, `led-color-sel`, `led-reset-sel`, `led-bar-KEY`,
  * `led-bar-KEY-reset`, `led-all-color`, `led-all-apply`, `led-all-apply-maps`,
- * `led-all-reset`, `led-effect`, `led-effect-reset`.
+ * `led-all-reset`, `led-effect` (groupe radio de `effect-picker.js`, radios
+ * `led-effect-N`), `led-effect-reset`.
  *
  * Plateau : chaque touche est dessinée par son contour (`KEY_LAYOUT[].path`),
  * seul à recevoir le pointeur (les boîtes englobantes de 0x07/0x24, 0x08/0x27,
@@ -38,6 +40,8 @@
 import { t } from '../i18n/index.js';
 import { h, svg } from './dom.js';
 import { actionIconContent } from './action-icons.js';
+import { withIcon } from './button-icons.js';
+import { effectPickerView } from './effect-picker.js';
 import { hexIndex } from './format.js';
 import { BOARD, KEY_LAYOUT, neighborKey } from './layout.js';
 import { allLedIndices, layerEffectModel, ledMapModel } from './led-editor-model.js';
@@ -110,8 +114,8 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
     target.ledMaps.map(({ index }) =>
       h(
         'button',
-        { type: 'button', id: `led-map-${index}`, 'aria-pressed': String(index === mapIndex), onclick: () => handlers.onSelectMap(index) },
-        layerName(index),
+        { type: 'button', id: `led-map-${index}`, class: 'with-icon', 'aria-pressed': String(index === mapIndex), onclick: () => handlers.onSelectMap(index) },
+        withIcon('layers', layerName(index)),
       ),
     ),
   );
@@ -123,22 +127,10 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
     h('h3', { id: 'led-effect-title' }, t('led.effect.title', { layer: layerName(mapIndex) })),
     effect
       ? [
+          effectPickerView({ effect, editable, debug, onChoose: (value) => handlers.onEffect(value) }),
           h(
             'p',
             { class: `led-edit-row${effect.modified ? ' modified' : ''}` },
-            h('label', { for: 'led-effect' }, t('led.effect.label', { layer: layerName(mapIndex) })),
-            h(
-              'select',
-              {
-                id: 'led-effect',
-                disabled: !editable,
-                'aria-describedby': 'led-effect-help',
-                onchange: (e) => handlers.onEffect(Number(e.target.value)),
-              },
-              // Valeur lue hors 0..3 : affichée, jamais proposée à l'écriture.
-              effect.known ? null : h('option', { value: String(effect.value), selected: true, disabled: true }, effect.label),
-              effect.options.map((o) => h('option', { value: String(o.value), selected: o.value === effect.value }, o.name)),
-            ),
             effect.modified
               ? h('span', { class: 'hint' }, effect.readLabel === null ? t('led.effect.readMissing') : t('led.effect.read', { value: effect.readLabel }))
               : null,
@@ -146,22 +138,11 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
             ' ',
             h(
               'button',
-              { type: 'button', id: 'led-effect-reset', disabled: !editable || !effect.modified, onclick: () => handlers.onEffectReset() },
-              t('led.restore'),
+              { type: 'button', id: 'led-effect-reset', class: 'with-icon', disabled: !editable || !effect.modified, onclick: () => handlers.onEffectReset() },
+              withIcon('revert', t('led.restore')),
             ),
           ),
-          h(
-            'div',
-            { class: 'hint', id: 'led-effect-help' },
-            h('ul', {}, effect.options.map((o) => h('li', {}, h('strong', {}, o.name), t('led.effect.helpItem', { help: o.help })))),
-            debug
-              ? h(
-                  'p',
-                  {},
-                  t('led.effect.speedNote'),
-                )
-              : null,
-          ),
+          debug ? h('p', { class: 'hint' }, t('led.effect.speedNote')) : null,
         ]
       : h('p', { class: 'hint' }, t('led.effect.missing', { layer: layerName(mapIndex) })),
   );
@@ -269,8 +250,8 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
           ' ',
           h(
             'button',
-            { type: 'button', id: 'led-reset-sel', disabled: !editable || !sel.modified, onclick: () => handlers.onReset([sel.index]) },
-            t('led.restore'),
+            { type: 'button', id: 'led-reset-sel', class: 'with-icon', disabled: !editable || !sel.modified, onclick: () => handlers.onReset([sel.index]) },
+            withIcon('revert', t('led.restore')),
           ),
         ),
       )
@@ -298,8 +279,8 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         ' ',
         h(
           'button',
-          { type: 'button', id: `led-bar-${b.key}-reset`, disabled: !editable || !b.modified, onclick: () => handlers.onReset(b.indices) },
-          t('led.restore'),
+          { type: 'button', id: `led-bar-${b.key}-reset`, class: 'with-icon', disabled: !editable || !b.modified, onclick: () => handlers.onReset(b.indices) },
+          withIcon('revert', t('led.restore')),
         ),
       ),
     ),
@@ -339,34 +320,37 @@ export function ledScreenView({ reference, target, mapIndex, selected, editable,
         'button',
         {
           type: 'button',
+          class: 'with-icon',
           id: 'led-all-apply',
           disabled: !editable || !allIndices.length,
           title: t('led.all.applyLayerTitle', { layer: layerName(mapIndex) }),
           onclick: () => handlers.onColorWholeMap(document.getElementById('led-all-color')?.value ?? allColor),
         },
-        t('led.all.applyLayer'),
+        withIcon('apply-layer', t('led.all.applyLayer')),
       ),
       h(
         'button',
         {
           type: 'button',
+          class: 'with-icon',
           id: 'led-all-apply-maps',
           disabled: !editable,
           title: t('led.all.applyAllTitle'),
           onclick: () => handlers.onColorAllMaps(document.getElementById('led-all-color')?.value ?? allColor),
         },
-        t('led.all.applyAll'),
+        withIcon('apply-all-layers', t('led.all.applyAll')),
       ),
       h(
         'button',
         {
           type: 'button',
+          class: 'with-icon',
           id: 'led-all-reset',
           disabled: !editable || !model.modified,
           title: t('led.all.resetTitle', { layer: layerName(mapIndex) }),
           onclick: () => handlers.onReset(allIndices),
         },
-        t('led.all.reset'),
+        withIcon('revert-layer', t('led.all.reset')),
       ),
     ),
   );

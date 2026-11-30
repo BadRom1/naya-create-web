@@ -106,3 +106,11 @@ export function selectContents(el) {
   sel.addRange(range);
   return true;
 }
+
+/**
+ * Touche combinée à Alt, Ctrl ou Meta : raccourci du navigateur ou du système
+ * (Alt+← = page précédente…), que les groupes radio ne doivent pas intercepter.
+ */
+export function hasCommandModifier(e) {
+  return Boolean(e?.altKey || e?.ctrlKey || e?.metaKey);
+}

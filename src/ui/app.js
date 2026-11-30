@@ -32,7 +32,7 @@ import {
   isWebSerialAvailable,
   requestLeftPort,
 } from '../device/webserial-transport.js';
-import { $, copyText, downloadText, h, replace, safeLocalStorage, selectContents, svg } from './dom.js';
+import { $, copyText, downloadText, h, hasCommandModifier, replace, safeLocalStorage, selectContents, svg } from './dom.js';
 import {
   CATEGORY_NAMES,
   actionCategory,
@@ -75,6 +75,7 @@ import {
 } from './action-picker-model.js';
 import { actionLibraryView, keyPickerView, libraryBodyView } from './action-picker-view.js';
 import { actionIconContent, actionIconInfo, holdIconInfo } from './action-icons.js';
+import { decorateButtonIcons, setIconLabel, withIcon } from './button-icons.js';
 import { BOARD, KEY_LAYOUT, MODULE_ROWS, MODULE_SLOTS, SIDE_NAMES, describePlace, describePosition, neighborKey } from './layout.js';
 import { findKeyPositions, findMessage, shouldInterceptFindKey, usageForCode, usagesForCode } from './keycodes.js';
 import { deviceBriefView, deviceInfoView, deviceSummaryView, flashReportView, keyFactsView, keymapExtraView, ledView, modulesView, planView, simulationView } from './views.js';
@@ -991,6 +992,8 @@ function chooseTheme(choice) {
 
 /** Groupe radio du thème : flèches, Début et Fin choisissent le voisin et lui donnent le focus. */
 function onThemeKeydown(e) {
+  // Alt+←, Ctrl+… : raccourcis du navigateur, pas un choix de thème.
+  if (hasCommandModifier(e)) return;
   const current = document.activeElement?.dataset?.theme;
   const next = current ? nextThemeChoice(current, e.key) : null;
   if (!next) return;
@@ -1022,6 +1025,7 @@ function chooseLocale(locale) {
 
 /** Groupe radio de la langue : flèches, Début et Fin choisissent la voisine et lui donnent le focus. */
 function onLocaleKeydown(e) {
+  if (hasCommandModifier(e)) return;
   const current = document.activeElement?.dataset?.locale;
   const next = current ? nextLocaleChoice(current, e.key) : null;
   if (!next) return;
@@ -1174,9 +1178,10 @@ const LED_HANDLERS = {
     if (!ref || !state.target || actionsLocked()) return;
     LED_HANDLERS._change(() => resetLeds(ref, state.target, state.ledMap, leds));
   },
+  /** Vrai si l'effet est accepté (le groupe radio déplace alors le focus). */
   onEffect(value) {
-    if (!canEdit()) return;
-    LED_HANDLERS._change(() => applyLayerEffect(reference(), state.target, state.ledMap, value));
+    if (!canEdit()) return false;
+    return LED_HANDLERS._change(() => applyLayerEffect(reference(), state.target, state.ledMap, value));
   },
   onEffectReset() {
     const ref = reference();
@@ -1186,22 +1191,24 @@ const LED_HANDLERS = {
   onRawToggle(open) {
     state.ledRawOpen = open;
   },
-  /** Applique une modification de la cible ; une erreur s'affiche dans l'onglet. */
+  /** Applique une modification de la cible ; une erreur s'affiche dans l'onglet. Vrai si elle est acceptée. */
   _change(fn) {
     try {
       const next = fn();
       state.ledError = null;
       if (next === state.target) {
         renderLed();
-        return;
+        return true;
       }
       state.target = next;
       state.report = null;
       state.simulation = null;
       renderAll();
+      return true;
     } catch (e) {
       state.ledError = errorLabel(e);
       renderLed();
+      return false;
     }
   },
 };
@@ -1267,9 +1274,11 @@ function focusLedControl(id) {
   const usable = (el) => (el && !el.disabled ? el : null);
   const explicit = { 'led-reset-sel': 'led-color-sel', 'led-all-reset': 'led-all-color' };
   const fallback = explicit[id] ?? (id.endsWith('-reset') ? id.slice(0, -'-reset'.length) : null);
+  // « Rétablir » de l'effet : le focus va au radio de l'effet rétabli (arrêt de tabulation du groupe).
+  const fallbackEl = fallback === 'led-effect' ? document.querySelector('#led-effect [tabindex="0"]') : fallback ? document.getElementById(fallback) : null;
   const el =
     usable(document.getElementById(id)) ??
-    (fallback ? usable(document.getElementById(fallback)) : null) ??
+    usable(fallbackEl) ??
     (state.ledSelected !== null ? usable(document.getElementById(`led-key-${state.ledSelected}`)) : null);
   el?.focus();
 }
@@ -1474,12 +1483,12 @@ function renderLayerTabs() {
           'aria-selected': String(sel),
           tabindex: sel ? '0' : '-1',
           'aria-controls': 'keymap-grid',
+          class: 'with-icon',
           title: !state.debug ? null : entry ? t('app.keymap.layerId', { name: formatListName(entry.name) }) : t('app.keymap.layerNotListed'),
           dataset: { layer: String(index) },
           onclick: () => selectLayer(index),
         },
-        t('app.keymap.layer', { index }),
-        n ? ` ${t('app.keymap.layerChanges', { count: n })}` : '',
+        withIcon('layers', n ? `${t('app.keymap.layer', { index })} ${t('app.keymap.layerChanges', { count: n })}` : t('app.keymap.layer', { index })),
       );
     }),
   );
@@ -1819,7 +1828,7 @@ function renderDetails() {
             : null,
         ]
       : [
-          modified ? h('button', { type: 'button', id: 'ed-revert-key', onclick: revertKey, disabled: actionsLocked() }, t('app.details.revert')) : null,
+          modified ? h('button', { type: 'button', id: 'ed-revert-key', class: 'with-icon', onclick: revertKey, disabled: actionsLocked() }, withIcon('revert', t('app.details.revert'))) : null,
           h(
             'p',
             { class: 'hint' },
@@ -1965,8 +1974,10 @@ function renderFlash() {
   replace($('#flash-plan'), planView({ dirty, ...info, summary, debug: state.debug }));
   const simulate = simulateChecked();
   const btn = $('#btn-flash');
-  btn.textContent = t(simulate ? 'app.flash.simulateButton' : 'app.flash.writeButton');
-  btn.className = simulate ? 'primary' : 'danger';
+  // Icône et libellé : « Simuler » ou « Écrire sur le clavier… » (remplacés seulement s'ils changent).
+  const label = t(simulate ? 'app.flash.simulateButton' : 'app.flash.writeButton');
+  setIconLabel(btn, simulate ? 'simulate' : 'write', label);
+  btn.className = `with-icon ${simulate ? 'primary' : 'danger'}`;
   const writable = state.session?.canWrite() ?? false;
   btn.disabled = actionsLocked() || !info.plan.length || info.errors.length > 0 || (!simulate && !writable);
   $('#chk-simulate').disabled = actionsLocked();
@@ -2137,6 +2148,8 @@ function showSupportNotice() {
 function init() {
   // Langue avant tout rendu : le HTML statique et les vues sont écrits dans cette langue.
   setLocale(preferredLocale());
+  // Icônes des boutons du HTML statique (avant les traductions, qui ne touchent que les libellés).
+  decorateButtonIcons(document);
   replace($('#locale-picker'), ...localePickerView(getLocale(), chooseLocale));
   $('#locale-picker').addEventListener('keydown', onLocaleKeydown);
   applyLocale();

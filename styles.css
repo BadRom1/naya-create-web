@@ -2053,15 +2053,94 @@ body.debug .normal-only {
   font-weight: 650;
   line-height: 1;
 }
-/* Boutons texte du panneau de la touche : icône à gauche, puis le libellé. */
-button.with-icon {
+/* Boutons texte avec icône (src/ui/button-icons.js) : icône à gauche, puis le
+   libellé, qui reste affiché ; l'icône ne rétrécit pas, le libellé peut passer
+   à la ligne. */
+button.with-icon,
+.file-button.with-icon {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
 }
-button.with-icon .action-icon {
+button.with-icon .action-icon,
+.file-button.with-icon .action-icon {
   width: 1.1rem;
   height: 1.1rem;
+}
+.file-button.with-icon {
+  position: relative;
+}
+/* Fermer le tiroir : icône seule. */
+.icon-button .button-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Effet LED de la couche (src/ui/effect-picker.js) : quatre boutons-radio
+   graphiques. L'actif a une bordure épaisse, un fond et une coche (pas
+   seulement une couleur). */
+.effect-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.4rem 0;
+}
+.effect-option {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 6rem;
+  padding: 0.6rem 0.8rem 0.5rem;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  background: var(--popup);
+  color: var(--text);
+}
+.effect-option .effect-icon {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+.effect-option .effect-name {
+  font-size: 0.9rem;
+}
+.effect-option .effect-check {
+  position: absolute;
+  top: 0.2rem;
+  right: 0.25rem;
+  display: none;
+}
+.effect-option .effect-check .action-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.effect-option[aria-checked='true'],
+.effect-option[aria-checked='true']:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--nf-selected);
+  color: var(--accent);
+}
+.effect-option[aria-checked='true'] .effect-name {
+  font-weight: 700;
+}
+.effect-option[aria-checked='true'] .effect-check {
+  display: block;
+}
+/* Lecture seule : radios toujours atteignables au clavier (aria-disabled, pas disabled). */
+.effect-option[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.effect-option[aria-disabled='true']:hover {
+  background: var(--popup);
+  border-color: var(--border);
+}
+.effect-option[aria-checked='true'][aria-disabled='true'],
+.effect-option[aria-checked='true'][aria-disabled='true']:hover {
+  opacity: 0.85;
+  background: var(--nf-selected);
+  border-color: var(--accent);
 }
 .slot-clear {
   display: inline-grid;

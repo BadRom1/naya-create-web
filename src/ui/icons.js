@@ -11,6 +11,14 @@
  * API publique : `icon(name, { label? }) → SVGElement` (décorative, `aria-hidden`,
  * sauf si `label` est fourni) ; `iconRootAttrs` et `iconSvg`, constructeur commun
  * avec les icônes des actions (`action-icons.js`).
+ *
+ * Icônes au trait dessinées pour le projet (actions, boutons, effets, thème) :
+ * - `STROKE` : attributs de la racine (trait `currentColor` de 1,75, bouts et
+ *   angles arrondis, pas de remplissage) ; `DOT` : petit détail plein ;
+ * - `path(d, extra?)`, `rect(x, y, w, h, rx, extra?)`, `circle(cx, cy, r, extra?)` :
+ *   formes `[balise, attributs]` ;
+ * - `strokeIconSpec(id, shapes, className) → { attrs, shapes }` : description
+ *   pure du SVG (racine 24×24 décorative, `data-icon`, `STROKE`).
  */
 
 import { svg } from './dom.js';
@@ -74,6 +82,26 @@ export function iconRootAttrs({ className = 'icon', label = null } = {}) {
 /** Construit le SVG d'une icône : `shapes` = `[[balise, attributs], …]`. Partagé avec `action-icons.js`. */
 export function iconSvg(attrs, shapes) {
   return svg('svg', attrs, shapes.map(([tag, a]) => svg(tag, a)));
+}
+
+export const STROKE = Object.freeze({
+  fill: 'none',
+  stroke: 'currentColor',
+  'stroke-width': '1.75',
+  'stroke-linecap': 'round',
+  'stroke-linejoin': 'round',
+});
+
+/** Petit détail plein (point, trou de serrure, goutte). */
+export const DOT = Object.freeze({ fill: 'currentColor', stroke: 'none' });
+
+export const path = (d, extra = {}) => ['path', { d, ...extra }];
+export const rect = (x, y, width, height, rx, extra = {}) => ['rect', { x, y, width, height, rx, ...extra }];
+export const circle = (cx, cy, r, extra = {}) => ['circle', { cx, cy, r, ...extra }];
+
+/** Description pure d'une icône au trait : racine 24×24 décorative, `data-icon` et `STROKE`. */
+export function strokeIconSpec(id, shapes, className) {
+  return { attrs: { ...iconRootAttrs({ className }), 'data-icon': id, ...STROKE }, shapes };
 }
 
 export function icon(name, { label = null, className = 'icon' } = {}) {

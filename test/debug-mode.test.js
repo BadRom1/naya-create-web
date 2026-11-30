@@ -223,7 +223,8 @@ test('index.html : cases sans `checked`, simulation en debug-only, sauvegarde da
   assert.doesNotMatch(input('chk-auto-backup'), /\bchecked\b/);
   // La case de simulation n'est visible qu'en mode debug ; le bouton dit « Écrire » par défaut.
   assert.match(html, /<label class="[^"]*\bdebug-only\b[^"]*"><input type="checkbox" id="chk-simulate"/);
-  assert.match(html, /<button[^>]*id="btn-flash"[^>]*>Write to keyboard…<\/button>/);
+  // Libellé dans un <span> (l'icône « write » est ajoutée devant par decorateButtonIcons).
+  assert.match(html, /<button[^>]*id="btn-flash"[^>]*data-button-icon="write"[^>]*><span class="btn-label">Write to keyboard…<\/span><\/button>/);
   // La sauvegarde avant flash est dans un bloc « Options » replié (sans `open`), visible dans les deux modes.
   const options = html.match(/<details class="dialog-options">[\s\S]*?<\/details>/)?.[0];
   assert.ok(options);

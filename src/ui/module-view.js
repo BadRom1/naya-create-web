@@ -33,6 +33,7 @@ import { combinedOptions, gestureModel, moduleConfigEntries, settingRows } from 
 import { GESTURE_KINDS } from './editor-model.js';
 import { actionEditorView } from './action-editor.js';
 import { TICK_ANGLE_INDEX, angleToTicks, moduleTypeInfo, ticksToAngle } from '../model/module-settings.js';
+import { withIcon } from './button-icons.js';
 
 const fmt = (row, v) => (v === null || v === undefined ? '?' : `${v}${row.def.unit ? ` ${row.def.unit}` : ''}`);
 const controlId = (cfg, index, part = '') => `ms-${cfg}-${index}${part}`;
@@ -407,24 +408,26 @@ function gestureBlock({ g, cfg, edit, disabled, handlers, debug }) {
                             {
                               type: 'button',
                               id: `ges-${cfg}-${x.slot}-edit`,
+                              class: 'with-icon',
                               'aria-label': x.label ? t('gestures.edit.ariaHalf', { gesture: g.label, half: x.label }) : t('gestures.edit.aria', { gesture: g.label }),
                               'aria-expanded': String(editing?.slot === x.slot),
                               'aria-controls': `ged-${cfg}-${x.slot}-form`,
                               disabled,
                               onclick: () => handlers.onGestureEdit(cfg, x.slot),
                             },
-                            t('gestures.edit.button'),
+                            withIcon('edit', t('gestures.edit.button')),
                           ),
                           h(
                             'button',
                             {
                               type: 'button',
                               id: `ges-${cfg}-${x.slot}-clear`,
+                              class: 'with-icon',
                               'aria-label': x.label ? t('gestures.clear.ariaHalf', { gesture: g.label, half: x.label }) : t('gestures.clear.aria', { gesture: g.label }),
                               disabled,
                               onclick: () => handlers.onGestureClear(cfg, x.slot),
                             },
-                            t('gestures.clear.button'),
+                            withIcon('erase', t('gestures.clear.button')),
                           ),
                         ]
                       : null,
@@ -473,7 +476,7 @@ function gestureBlock({ g, cfg, edit, disabled, handlers, debug }) {
           onPatch: handlers.onGestureEditorPatch,
           onQuery: handlers.onGestureEditorQuery,
           onSubmit: handlers.onGestureApply,
-          extra: h('button', { type: 'button', id: `ged-${cfg}-${editing.slot}-cancel`, onclick: handlers.onGestureClose }, t('gestures.editor.close')),
+          extra: h('button', { type: 'button', id: `ged-${cfg}-${editing.slot}-cancel`, class: 'with-icon', onclick: handlers.onGestureClose }, withIcon('close', t('gestures.editor.close'))),
           debug,
         })
       : null,

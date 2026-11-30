@@ -43,15 +43,15 @@
           <div id="device-info" class="device-popover" role="group" aria-labelledby="device-title"></div>
         </details>
 
-        <button type="button" id="btn-changes" class="changes-button" aria-expanded="false" aria-controls="changes-drawer" disabled>
-          <span data-i18n="page.changes.label">Changes</span> (<span id="changes-count">0</span>)<span id="changes-alert" class="changes-alert" hidden data-i18n="page.changes.failed"> — write failed</span>
+        <button type="button" id="btn-changes" class="changes-button with-icon" aria-expanded="false" aria-controls="changes-drawer" disabled data-button-icon="changes">
+          <span class="btn-label"><span data-i18n="page.changes.label">Changes</span> (<span id="changes-count">0</span>)<span id="changes-alert" class="changes-alert" hidden data-i18n="page.changes.failed"> — write failed</span></span>
         </button>
 
         <div class="toolbar connection-toolbar">
-          <button type="button" id="btn-connect" class="primary" disabled data-i18n="page.connect">Connect the Create Left</button>
-          <button type="button" id="btn-demo" disabled data-i18n="page.demo">Demo mode</button>
-          <button type="button" id="btn-reread" hidden data-i18n="page.reread">Read the keyboard again</button>
-          <button type="button" id="btn-disconnect" hidden data-i18n="page.disconnect">Disconnect</button>
+          <button type="button" id="btn-connect" class="primary with-icon" disabled data-button-icon="connect"><span data-i18n="page.connect">Connect the Create Left</span></button>
+          <button type="button" id="btn-demo" class="with-icon" disabled data-button-icon="demo"><span data-i18n="page.demo">Demo mode</span></button>
+          <button type="button" id="btn-reread" class="with-icon" hidden data-button-icon="reread"><span data-i18n="page.reread">Read the keyboard again</span></button>
+          <button type="button" id="btn-disconnect" class="with-icon" hidden data-button-icon="disconnect"><span data-i18n="page.disconnect">Disconnect</span></button>
           <p id="status" class="status" role="status" aria-live="polite">No keyboard connected.</p>
         </div>
       </header>
@@ -133,7 +133,7 @@
                 On the other layers, “⌂” shows the layer 0 key at the same position.
               </p>
               <div class="toolbar find-toolbar">
-                <button type="button" id="btn-find" aria-pressed="false" aria-describedby="find-help" data-i18n="page.find.button">Find a key</button>
+                <button type="button" id="btn-find" class="with-icon" aria-pressed="false" aria-describedby="find-help" data-button-icon="find-key"><span data-i18n="page.find.button">Find a key</span></button>
                 <span id="find-status" class="status" role="status" aria-live="polite"></span>
               </div>
               <p id="find-help-short" class="hint normal-only" data-i18n="page.find.help">
@@ -180,13 +180,13 @@
               <section id="backup" class="panel" aria-labelledby="backup-title" hidden>
                 <h2 id="backup-title" data-i18n="page.backup.title">Backup</h2>
                 <div class="toolbar">
-                  <button type="button" id="btn-export" data-i18n="page.backup.export">Export JSON backup</button>
-                  <button type="button" id="btn-export-target" hidden data-i18n="page.backup.exportTarget">Export the modified version</button>
-                  <label class="file-button">
+                  <button type="button" id="btn-export" class="with-icon" data-button-icon="export"><span data-i18n="page.backup.export">Export JSON backup</span></button>
+                  <button type="button" id="btn-export-target" class="with-icon" hidden data-button-icon="export"><span data-i18n="page.backup.exportTarget">Export the modified version</span></button>
+                  <label class="file-button with-icon" data-button-icon="import">
                     <span data-i18n="page.backup.import">Import a backup…</span>
                     <input type="file" id="input-import" accept="application/json,.json" />
                   </label>
-                  <button type="button" id="btn-revert" data-i18n="page.backup.revert">Revert changes</button>
+                  <button type="button" id="btn-revert" class="with-icon" data-button-icon="revert"><span data-i18n="page.backup.revert">Revert changes</span></button>
                 </div>
                 <p id="backup-status" class="status" role="status" aria-live="polite"></p>
                 <p class="hint normal-only" data-i18n="page.backup.hint">
@@ -205,17 +205,13 @@
         <aside id="changes-drawer" class="drawer" aria-labelledby="flash-title" tabindex="-1" hidden>
           <div class="drawer-head">
             <h2 id="flash-title" data-i18n="page.drawer.title">Changes to write</h2>
-            <button type="button" id="btn-changes-close" class="icon-button" aria-label="Close the changes panel" data-i18n-attr="aria-label:page.drawer.close">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18" />
-              </svg>
-            </button>
+            <button type="button" id="btn-changes-close" class="icon-button" aria-label="Close the changes panel" data-i18n-attr="aria-label:page.drawer.close" data-button-icon="close"></button>
           </div>
           <div id="flash" class="drawer-body" hidden>
             <div id="flash-plan"></div>
             <div class="toolbar">
               <label class="check debug-only"><input type="checkbox" id="chk-simulate" /> <span data-i18n="page.drawer.simulate">Simulation (sends nothing)</span></label>
-              <button type="button" id="btn-flash" class="danger">Write to keyboard…</button>
+              <button type="button" id="btn-flash" class="with-icon danger" data-button-icon="write"><span class="btn-label">Write to keyboard…</span></button>
             </div>
             <div id="flash-report" aria-live="polite"></div>
           </div>
@@ -227,8 +223,8 @@
         <details id="log-panel" class="debug-only">
           <summary><h2 id="log-title" data-i18n="page.log.title">Frame log</h2></summary>
           <div class="toolbar">
-            <button type="button" id="btn-copy-log" data-i18n="page.log.copy">Copy log</button>
-            <button type="button" id="btn-clear-log" data-i18n="page.log.clear">Clear</button>
+            <button type="button" id="btn-copy-log" class="with-icon" data-button-icon="copy"><span data-i18n="page.log.copy">Copy log</span></button>
+            <button type="button" id="btn-clear-log" class="with-icon" data-button-icon="erase"><span data-i18n="page.log.clear">Clear</span></button>
             <span id="log-status" class="status" role="status" aria-live="polite"></span>
           </div>
           <pre id="log" class="log" tabindex="0" aria-label="Exchanged frames" data-i18n-attr="aria-label:page.log.label"></pre>
@@ -272,8 +268,8 @@
           unplug the keyboard during the operation.
         </p>
         <div class="toolbar">
-          <button type="submit" value="cancel" id="btn-flash-cancel" data-i18n="page.dialog.cancel">Cancel</button>
-          <button type="button" id="btn-flash-confirm" class="danger" data-i18n="page.dialog.confirm">Write</button>
+          <button type="submit" value="cancel" id="btn-flash-cancel" class="with-icon" data-button-icon="close"><span data-i18n="page.dialog.cancel">Cancel</span></button>
+          <button type="button" id="btn-flash-confirm" class="with-icon danger" data-button-icon="write"><span data-i18n="page.dialog.confirm">Write</span></button>
         </div>
       </form>
     </dialog>

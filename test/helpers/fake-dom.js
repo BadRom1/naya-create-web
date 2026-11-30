@@ -36,6 +36,9 @@ export class FakeNode {
   append(...nodes) {
     this.children.push(...nodes);
   }
+  prepend(...nodes) {
+    this.children.unshift(...nodes);
+  }
   replaceChildren(...nodes) {
     this.children = nodes.map((n) => (typeof n === 'string' ? Object.assign(new FakeNode('#text'), { text: n }) : n));
   }

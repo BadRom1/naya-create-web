@@ -23,6 +23,7 @@ import { h, replace } from './dom.js';
 import { EDITOR_MODIFIERS, MOUSE_BUTTONS, filterUsages, parseUsageValue, usageOptions, usageValue } from './editor-model.js';
 import { plainUsageName } from './format.js';
 import { t } from '../i18n/index.js';
+import { withIcon } from './button-icons.js';
 
 // Libellés lus dans la langue courante (getters de `usageOptions()`).
 const USAGE_OPTIONS = usageOptions();
@@ -205,7 +206,7 @@ export function actionEditorView({
     h(
       'div',
       { class: 'toolbar' },
-      h('button', { type: 'submit', id: id('apply'), class: 'primary', disabled: !ed.kind, title: ed.kind ? null : t('editor.form.chooseKindFirst') }, submitLabel),
+      h('button', { type: 'submit', id: id('apply'), class: 'primary with-icon', disabled: !ed.kind, title: ed.kind ? null : t('editor.form.chooseKindFirst') }, withIcon('apply', submitLabel)),
       extra,
     ),
     footnote ? h('p', { class: 'hint' }, footnote) : null,

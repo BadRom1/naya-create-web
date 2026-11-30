@@ -8,7 +8,7 @@
  *
  * Icônes dessinées pour le projet dans le style de `action-icons.js` : grille
  * 24×24, trait `currentColor` de 1,75, bouts et angles arrondis ; construites
- * avec `iconRootAttrs` / `iconSvg` de `icons.js`.
+ * avec `strokeIconSpec` / `iconSvg` de `icons.js`.
  *
  * - `THEME_OPTIONS` : `{ value, label, title, icon }` dans l'ordre d'affichage ;
  * - `themeIconSpec(name) → { attrs, shapes } | null` (pur, testable) ;
@@ -18,21 +18,10 @@
  */
 
 import { h } from './dom.js';
-import { iconRootAttrs, iconSvg } from './icons.js';
+import { circle, iconSvg, path as p, rect, strokeIconSpec } from './icons.js';
 import { THEME_CHOICES } from './format.js';
 import { t } from '../i18n/index.js';
 
-const STROKE = Object.freeze({
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': '1.75',
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-});
-
-const p = (d) => ['path', { d }];
-const rect = (x, y, width, height, rx) => ['rect', { x, y, width, height, rx }];
-const circle = (cx, cy, r) => ['circle', { cx, cy, r }];
 
 /** Écran (système), soleil (clair), croissant de lune (sombre). */
 export const THEME_ICON_SHAPES = Object.freeze({
@@ -61,7 +50,7 @@ export const THEME_OPTIONS = Object.freeze([themeOption('system'), themeOption('
 export function themeIconSpec(name) {
   const shapes = Object.hasOwn(THEME_ICON_SHAPES, name) ? THEME_ICON_SHAPES[name] : null;
   if (!shapes) return null;
-  return { attrs: { ...iconRootAttrs({ className: 'icon theme-icon' }), 'data-icon': name, ...STROKE }, shapes };
+  return strokeIconSpec(name, shapes, 'icon theme-icon');
 }
 
 function themeIcon(name) {

@@ -46,23 +46,9 @@
 import { PAGE, usageName } from '../protocol/hid.js';
 import { BEHAVIOUR } from '../protocol/records.js';
 import { h } from './dom.js';
-import { iconRootAttrs, iconSvg } from './icons.js';
+import { DOT, circle, iconSvg, path as p, rect, strokeIconSpec } from './icons.js';
 import { SHORTCUTS } from './action-picker-model.js';
 
-const STROKE = Object.freeze({
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': '1.75',
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-});
-
-/** Petit détail plein (point, trou de serrure). */
-const DOT = Object.freeze({ fill: 'currentColor', stroke: 'none' });
-
-const p = (d, extra = {}) => ['path', { d, ...extra }];
-const rect = (x, y, width, height, rx, extra = {}) => ['rect', { x, y, width, height, rx, ...extra }];
-const circle = (cx, cy, r, extra = {}) => ['circle', { cx, cy, r, ...extra }];
 
 // Haut-parleur (volume, muet) et fenêtre d'onglets, réutilisés.
 const SPEAKER = p('M4 9.5h3.2L11.5 6v12l-4.3-3.5H4Z');
@@ -292,7 +278,7 @@ export function pickerSlotIcon(picker, slot, { debug = false } = {}) {
 export function actionIconSpec(id, { className = 'action-icon' } = {}) {
   const shapes = Object.hasOwn(ACTION_ICON_SHAPES, id) ? ACTION_ICON_SHAPES[id] : null;
   if (!shapes) return null;
-  return { attrs: { ...iconRootAttrs({ className }), 'data-icon': id, ...STROKE }, shapes };
+  return strokeIconSpec(id, shapes, className);
 }
 
 /** Nœud SVG de l'icône, ou null si l'id est inconnu (constructeur commun avec `icons.js`). */
