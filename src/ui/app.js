@@ -89,9 +89,12 @@ import {
   tapHoldTileStatus,
   tileDropStatus,
   toggleDoubleModifier,
+  toggleHoldModifier,
   toggleModifier,
+  toggleTapHoldModifier,
 } from './action-picker-model.js';
 import { actionLibraryView, keyPickerView, libraryBodyView } from './action-picker-view.js';
+import { closeHintPopover, focusQuietly } from './hint-popover.js';
 import { actionIconContent, actionIconInfo, actionParts, comboView, holdIconInfo } from './action-icons.js';
 import { decorateButtonIcons, setIconLabel, withIcon } from './button-icons.js';
 import { BOARD, KEY_LAYOUT, MODULE_ROWS, MODULE_SLOTS, SIDE_NAMES, describePlace, describePosition, neighborKey } from './layout.js';
@@ -130,6 +133,16 @@ import { DEFAULT_LED_COLOR, ledScreenView } from './led-view.js';
 import { nextThemeChoice, syncThemePicker, themePickerView } from './theme-picker.js';
 import { localePickerView, nextLocaleChoice, syncLocalePicker } from './locale-picker.js';
 import { applyStaticTranslations } from './i18n-dom.js';
+import {
+  afterChangesDialogClose,
+  closeChangesDialog,
+  isDialogOpen,
+  mirrorMessage,
+  openChangesDialog,
+  setupChangesDialogClose,
+  shouldReopenChangesDialog,
+  syncChangesDialogLock,
+} from './changes-dialog.js';
 import { errorMessage, getLocale, localizedError, msg, onLocaleChange, resolveLocale, setLocale, t } from '../i18n/index.js';
 
 const LOG_MAX_LINES = 5000;
@@ -368,10 +381,12 @@ function renderHistoryControls() {
 /**
  * Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z (Cmd on macOS) outside text fields, dialogs
  * and "Find a key" mode. The default effect is blocked only if the shortcut
- * was handled.
+ * was handled. The "Changes to write" dialog does not count: undo/redo stay
+ * available there (outside its fields), its list follows.
  */
 function onHistoryKeydown(e) {
-  const direction = historyShortcut(e, { mac: MAC, dialogOpen: Boolean(document.querySelector('dialog[open]')), findMode: state.findMode });
+  const dialogOpen = Boolean(document.querySelector('dialog[open]:not(#changes-dialog)'));
+  const direction = historyShortcut(e, { mac: MAC, dialogOpen, findMode: state.findMode });
   if (!direction) return;
   if (!stepHistory(direction)) return;
   e.preventDefault();
@@ -384,6 +399,8 @@ function onHistoryKeydown(e) {
 // ---------------------------------------------------------------------------
 
 let statusView = () => t('app.status.noKeyboard');
+// Status set while the "Changes" dialog is open, mirrored inside it (null: none).
+let dialogStatusView = null;
 
 /**
  * Status line: a function returning a text or fragments (including
@@ -392,11 +409,13 @@ let statusView = () => t('app.status.noKeyboard');
  */
 function setStatus(view) {
   statusView = typeof view === 'function' ? view : () => view;
+  dialogStatusView = changesDialogOpen() ? statusView : null;
   renderStatus();
 }
 
 function renderStatus() {
   replace($('#status'), statusView());
+  renderDialogMessages();
 }
 
 function errorText(e) {
@@ -417,6 +436,19 @@ function renderError() {
   const el = $('#error');
   el.textContent = errorText(currentError);
   el.hidden = !currentError;
+  renderDialogMessages();
+}
+
+/**
+ * Error and status mirrored in the "Changes" dialog while it is open (the page
+ * banner and status line are inert behind its backdrop); emptied when closed,
+ * so nothing is announced twice. The status shown is only one set while open.
+ */
+function renderDialogMessages() {
+  const open = changesDialogOpen();
+  if (!open) dialogStatusView = null;
+  mirrorMessage($('#changes-error'), open && currentError ? errorText(currentError) : null);
+  mirrorMessage($('#changes-status'), dialogStatusView ? h('span', {}, dialogStatusView()) : null, { hide: false });
 }
 
 /** Status texts kept as functions (selector → function), rewritten on locale change. */
@@ -807,7 +839,7 @@ async function onFlashClick() {
     setError(localizedError(Error, 'app.errors.writeForbidden', { list: lazy(() => blockers.map(String).join('\n- ')) }));
     return;
   }
-  // Normal mode: number of changes in the drawer; debug mode: number of commands in the plan.
+  // Normal mode: number of changes in the dialog; debug mode: number of commands in the plan.
   const changes = differences().length;
   const commands = plan.length;
   const fw = state.session.fw;
@@ -890,8 +922,8 @@ async function runFlash(plan, target) {
       setError(localizedError(Error, 'app.errors.writeInterrupted'));
     }
   });
-  // Failed report while the drawer was closed during the write: reopen it to show the report.
-  if (flashFailed() && !changesDrawerOpen()) openChangesDrawer();
+  // Failed report while the dialog was closed during the write: reopen it to show the report.
+  if (shouldReopenChangesDialog({ failed: flashFailed(), open: changesDialogOpen(), available: !$('#flash').hidden })) openChangesDialogNow();
 }
 
 // ---------------------------------------------------------------------------
@@ -1115,6 +1147,15 @@ function onPickerSlot(slot) {
   renderDetails();
 }
 
+/**
+ * « Choose the double tap » button of the tap-hold notice: same as a click on
+ * « Double tap »; the button goes away with the notice, focus goes to that slot.
+ */
+function onPickerChooseDouble() {
+  onPickerSlot('double');
+  $('#kp-slot-double')?.focus();
+}
+
 function onPickerClear(slot) {
   const p = currentPicker();
   if (!p) return;
@@ -1137,6 +1178,30 @@ function onPickerModifier(mod) {
   if (!p) return;
   try {
     applyPicker(toggleModifier(p, mod));
+  } catch (e) {
+    state.pickerError = errorLabel(e);
+    renderDetails();
+  }
+}
+
+/** Modifier chip of the « Hold » slot (key hold). */
+function onPickerHoldModifier(mod) {
+  const p = currentPicker();
+  if (!p) return;
+  try {
+    applyPicker(toggleHoldModifier(p, mod));
+  } catch (e) {
+    state.pickerError = errorLabel(e);
+    renderDetails();
+  }
+}
+
+/** Modifier chip of the « Tap-hold » slot (key hold). */
+function onPickerTapHoldModifier(mod) {
+  const dt = currentDoubleTap();
+  if (!dt) return;
+  try {
+    applyPicker(null, { double: toggleTapHoldModifier(dt, mod), slot: 'tapHold' });
   } catch (e) {
     state.pickerError = errorLabel(e);
     renderDetails();
@@ -2425,6 +2490,8 @@ function renderKeymapExtra() {
 
 function renderDetails() {
   const el = $('#key-details');
+  // The open help popover belongs to the panel about to be replaced: closed first (no listener left behind).
+  closeHintPopover();
   renderLibrary();
   if (!state.target || state.selectedKey === null) {
     replace(el, h('p', { class: 'hint' }, t('app.details.none')));
@@ -2474,6 +2541,9 @@ function renderDetails() {
             onRevert: revertKey,
             doubleTap,
             onToggleDoubleModifier: onPickerDoubleModifier,
+            onToggleHoldModifier: onPickerHoldModifier,
+            onToggleTapHoldModifier: onPickerTapHoldModifier,
+            onChooseDouble: onPickerChooseDouble,
             delay,
             onDelay: onPickerDelay,
           }),
@@ -2495,7 +2565,8 @@ function renderDetails() {
           ),
         ],
   );
-  if (focusedId && (focusedId.startsWith('ed-') || focusedId.startsWith('kp-'))) document.getElementById(focusedId)?.focus();
+  // Focus restored by code, not moved by the user: a help icon (`*-info-btn`, `*-warn-btn`) does not reopen its popover.
+  if (focusedId && (focusedId.startsWith('ed-') || focusedId.startsWith('kp-'))) focusQuietly(document.getElementById(focusedId));
 }
 
 /** Why no tile is usable (or null). */
@@ -2663,13 +2734,10 @@ function renderFlash() {
 }
 
 // ---------------------------------------------------------------------------
-// "Changes to write" drawer and "Device" panel
+// "Changes to write" dialog and "Device" panel
 // ---------------------------------------------------------------------------
 
-const changesDrawerOpen = () => !$('#changes-drawer').hidden;
-
-/** Below 900 px, the drawer overlays the main area (see styles.css). */
-const DRAWER_OVERLAY_QUERY = '(max-width: 900px)';
+const changesDialogOpen = () => isDialogOpen($('#changes-dialog'));
 
 /** Did the last flash end badly? (failed report) */
 const flashFailed = () => Boolean(state.report && !state.report.ok);
@@ -2677,7 +2745,7 @@ const flashFailed = () => Boolean(state.report && !state.report.ok);
 /**
  * "Changes (n)" button in the top bar: n = number of differences with
  * the read (`differences()`), not plan commands. Neutral when n = 0 but
- * enabled while the drawer content is visible: a failed flash report must stay
+ * enabled while the dialog content is visible: a failed flash report must stay
  * reachable. A failed flash is flagged on the button (alert style and
  * "write failed" mention).
  */
@@ -2691,61 +2759,46 @@ function renderChangesButton() {
   btn.classList.toggle('has-changes', n > 0 && !failed);
   btn.classList.toggle('has-failure', failed);
   $('#changes-alert').hidden = !failed;
-  btn.setAttribute('aria-expanded', String(changesDrawerOpen()));
-  // Nothing left to show (disconnection): the drawer closes.
-  if (!available && changesDrawerOpen()) closeChangesDrawer({ restoreFocus: false });
+  btn.setAttribute('aria-expanded', String(changesDialogOpen()));
+  syncChangesDialogLock($('#btn-changes-close'), changesDialogLocked());
+  // Nothing left to show (disconnection): the dialog closes.
+  if (!available && changesDialogOpen()) closeChangesDialogNow();
 }
 
-/**
- * Overlay drawer (narrow screen): the main area and the rail, covered, become
- * inert while it is open.
- */
-function syncDrawerInert() {
-  const cover = changesDrawerOpen() && window.matchMedia(DRAWER_OVERLAY_QUERY).matches;
-  for (const el of [$('#main'), $('.rail')]) el.inert = cover;
-}
+const changesDialogParts = () => ({ dialog: $('#changes-dialog'), title: $('#flash-title'), button: $('#btn-changes'), content: $('#flash'), main: $('#main') });
 
-function openChangesDrawer() {
-  // As before a dialog: find mode must not capture input in the drawer.
+/** Operation running (a write): the user cannot close the dialog, its report will be shown. */
+const changesDialogLocked = () => state.busy;
+
+function openChangesDialogNow() {
+  // As before any dialog: find mode must not capture input in it.
   exitFindMode();
-  const drawer = $('#changes-drawer');
-  drawer.hidden = false;
-  $('#btn-changes').setAttribute('aria-expanded', 'true');
-  syncDrawerInert();
-  drawer.focus();
+  if (openChangesDialog(changesDialogParts())) renderDialogMessages();
 }
 
-/**
- * Closes the drawer. Focus: on the "Changes" button if enabled, else
- * on the main area. Automatic close (`restoreFocus: false`): only if focus
- * was in the drawer or lost (on `body`).
- */
-function closeChangesDrawer({ restoreFocus = true } = {}) {
-  const drawer = $('#changes-drawer');
-  if (drawer.hidden) return;
-  const active = document.activeElement;
-  const focusLost = drawer.contains(active) || !active || active === document.body;
-  drawer.hidden = true;
-  syncDrawerInert();
-  const btn = $('#btn-changes');
-  btn.setAttribute('aria-expanded', 'false');
-  if (restoreFocus || focusLost) (btn.disabled ? $('#main') : btn).focus();
+/** Closes without condition (also used when nothing is left to show). */
+function closeChangesDialogNow() {
+  closeChangesDialog(changesDialogParts());
+  renderDialogMessages();
 }
 
 function onChangesToggle() {
-  if (changesDrawerOpen()) closeChangesDrawer();
-  else openChangesDrawer();
+  if (!changesDialogOpen()) openChangesDialogNow();
+  else if (!changesDialogLocked()) closeChangesDialogNow();
 }
 
-/**
- * Escape closes the drawer wherever focus is, unless a dialog is open or the
- * key was already handled ("Device" panel, find mode).
- */
-function onDocumentKeydown(e) {
-  if (e.key !== 'Escape' || e.defaultPrevented || !changesDrawerOpen()) return;
-  if (document.querySelector('dialog[open]')) return;
-  e.preventDefault();
-  closeChangesDrawer();
+/** Close paths: Esc (native `cancel`), ×, backdrop click, refused while locked; all end with the `close` event. */
+function setupChangesDialog() {
+  setupChangesDialogClose({
+    dialog: $('#changes-dialog'),
+    closeButton: $('#btn-changes-close'),
+    isLocked: changesDialogLocked,
+    onClose: closeChangesDialogNow,
+    onAfterClose: () => {
+      afterChangesDialogClose(changesDialogParts());
+      renderDialogMessages();
+    },
+  });
 }
 
 /**
@@ -2887,9 +2940,7 @@ function init() {
   $('#btn-undo').addEventListener('click', onUndoClick);
   $('#btn-redo').addEventListener('click', onRedoClick);
   document.addEventListener('keydown', onHistoryKeydown);
-  $('#btn-changes-close').addEventListener('click', () => closeChangesDrawer());
-  document.addEventListener('keydown', onDocumentKeydown);
-  window.matchMedia(DRAWER_OVERLAY_QUERY).addEventListener('change', syncDrawerInert);
+  setupChangesDialog();
   setupDevicePanel();
   setupTabsKeyboard($('#view-tabs'));
   setupTabsKeyboard($('#layer-tabs'));

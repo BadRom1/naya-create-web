@@ -34,6 +34,7 @@ import {
   keyDelayOf,
   pickerCatalog,
   tapHoldAvailable,
+  tapHoldDoubleBlocker,
   tapHoldTileStatus,
   toggleDoubleModifier,
 } from '../src/ui/action-picker-model.js';
@@ -138,14 +139,16 @@ test('gate: a 0x10 wrapper of a hold-tap passing exactly the key hold-tap rules'
   ok(encodeDoubleTapWrapper(encodeModTap({ modifier: 0xe7, tap: b })));
   ok(encodeDoubleTapWrapper(encodeHoldTap({ layer: 2, tap: b })));
   ok(encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: b, termMs: 300 }), 300));
-  // Non-modifier hold (key_press A).
+  // Key hold (key_press A): accepted, as on a key; usage 0 is refused.
   const keyHold = encodeModTap({ modifier: 0xe1, tap: b });
   keyHold[7] = 0x04;
-  ko(encodeDoubleTapWrapper(keyHold), /not a single modifier key/);
+  ok(encodeDoubleTapWrapper(keyHold));
+  keyHold[7] = 0x00;
+  ko(encodeDoubleTapWrapper(keyHold), /key_press hold 00 00 07 00 refused: unknown keyboard usage/);
   // Tap (the double tap) with modifiers.
   ko(encodeDoubleTapWrapper(encodeModTap({ modifier: 0xe1, tap: { usage: 0x05, mods: 0x02 } })), /modifiers on the tap/);
   // TO (to_layer) hold.
-  ko(encodeDoubleTapWrapper(fromHex('03 15 0c 01 00 c8 00 01 00 00 00 00 00 00 00 05 00 07 00 00 00 00 00')), /only hold = MO or modifier key/);
+  ko(encodeDoubleTapWrapper(fromHex('03 15 0c 01 00 c8 00 01 00 00 00 00 00 00 00 05 00 07 00 00 00 00 00')), /only hold = MO or key \(key_press\)/);
   // Mismatched terms: wrapper 200, hold-tap 300.
   ko(encodeDoubleTapWrapper(encodeModTap({ modifier: 0xe1, tap: b, termMs: 300 })), /wrapper delay 200 ms differs from the hold delay 300 ms/);
   // Flavour other than 0.
@@ -170,7 +173,7 @@ test('gate: the double tap (tap side) of a second-set hold-tap is a keyboard key
   // Tap TYPE other than key_press (MO 0x05).
   const moTap = inner();
   moTap[3] = 0x05;
-  ko(encodeDoubleTapWrapper(moTap), /only hold = MO or modifier key, tap = key/);
+  ko(encodeDoubleTapWrapper(moTap), /only hold = MO or key \(key_press\), tap = key/);
   // Tap p2 ≠ 0.
   const tapP2 = inner();
   tapP2[2 + 13 + 4] = 0x01;
@@ -210,9 +213,10 @@ test('picker: same tiles as « Hold »; refused without a double tap that is a p
   assert.equal(tapHoldTileStatus(dt, tile('u-7-e1'), ctx(2)).ok, true);
   assert.equal(tapHoldTileStatus(dt, tile('u-7-e4'), ctx(2)).ok, true);
   assert.equal(tapHoldTileStatus(dt, tile('l-1'), ctx(2)).ok, true);
-  assert.match(tapHoldTileStatus(dt, tile('u-7-4'), ctx(2)).reason, /layer \(MO\) or a modifier/);
-  assert.match(tapHoldTileStatus(dt, tile('l-to-1'), ctx(2)).reason, /active while held \(MO\)/);
-  assert.equal(tapHoldTileStatus(dt, tile('s-copy'), ctx(2)).ok, false);
+  // Key hold: a key and a shortcut are accepted too; layer actions other than MO stay refused.
+  assert.equal(tapHoldTileStatus(dt, tile('u-7-4'), ctx(2)).ok, true);
+  assert.equal(tapHoldTileStatus(dt, tile('s-copy'), ctx(2)).ok, true);
+  assert.match(tapHoldTileStatus(dt, tile('l-to-1'), ctx(2)).reason, /active while held \(MO\), a key or a shortcut/);
   // No double tap: refused with a clear reason (no « none » tap side is invented).
   const empty = dtOf(original);
   assert.equal(empty.status, 'empty');
@@ -352,7 +356,7 @@ function texts(node, out = []) {
   return out;
 }
 
-const panel = (doubleTap, { debug = false, activeSlot = 'tap' } = {}) => {
+const panel = (doubleTap, { debug = false, activeSlot = 'tap', onSelectSlot = () => {}, onChooseDouble = undefined } = {}) => {
   const noop = () => {};
   return keyPickerView({
     picker: { supported: true, tap: { type: 'usage', page: 0x07, usage: GRAVE }, mods: [], hold: null },
@@ -362,12 +366,13 @@ const panel = (doubleTap, { debug = false, activeSlot = 'tap' } = {}) => {
     modified: false,
     locked: false,
     debug,
-    onSelectSlot: noop,
+    onSelectSlot,
     onClearSlot: noop,
     onToggleModifier: noop,
     onSpecial: noop,
     onRevert: noop,
     doubleTap,
+    onChooseDouble,
   });
 };
 
@@ -415,4 +420,148 @@ test('view: « Tap-hold » slot with icon, no experimental marking (EN, FR); deb
   } finally {
     setLocale('en');
   }
+});
+
+// ---------------------------------------------------------------------------
+// Double tap missing or unsuitable: notice under the slots, « needs a double tap »
+// ---------------------------------------------------------------------------
+
+/** Double-tap states of key KEY (layer 2): each reason keeping a tap-hold out, and a valid one. */
+const blockedCases = () => {
+  const withDouble = (picker, from = original) => dtOf(assignKeyPair(from, from, 2, KEY, { double: picker }), from);
+  return {
+    missing: dtOf(original),
+    notKey: withDouble(applyDoubleTile(dtOf(original), tile('l-1'), ctx(2))),
+    media: withDouble(applyDoubleTile(dtOf(original), tile('u-c-6f'), ctx(2))),
+    modifiers: withDouble(toggleDoubleModifier(dtOf(device), 'LCTRL'), device),
+  };
+};
+
+const clickOf = (el) => el.listeners.find(([type]) => type === 'click')[1];
+
+test('model: tapHoldDoubleBlocker names why the double tap keeps a tap-hold out (gates unchanged)', () => {
+  for (const [reason, dt] of Object.entries(blockedCases())) {
+    assert.equal(tapHoldAvailable(dt), true, reason);
+    assert.equal(tapHoldDoubleBlocker(dt), reason);
+    // Every tile stays refused, with the same reasons as before.
+    assert.equal(tapHoldTileStatus(dt, tile('l-1'), ctx(2)).ok, false);
+    assert.equal(tapHoldTileStatus(dt, tile('u-7-e1'), ctx(2)).ok, false);
+  }
+  assert.equal(tapHoldTileStatus(blockedCases().modifiers, tile('u-7-e1'), ctx(2)).code, 'picker.reasons.tapHoldNoModifiers');
+  assert.equal(tapHoldDoubleBlocker(dtOf(device)), null);
+  assert.equal(tapHoldDoubleBlocker(dtOf(withTapHold('u-7-e1'))), null);
+  assert.equal(tapHoldDoubleBlocker(doubleTapOf({ reference: original, target: original, layer: 0, index: KEY })), null);
+  assert.equal(tapHoldDoubleBlocker(null), null);
+});
+
+test('view: « Tap-hold » selected without a suitable double tap → notice with the reason and « Choose the double tap » (EN, FR)', () => {
+  const expected = {
+    en: {
+      intro: 'A tap-hold is stored in the same record as the double tap: the quick second tap sends the double tap, holding the second press activates the tap-hold.',
+      missing: /Choose a double tap first \(a plain key, without modifiers or media key\)\.$/,
+      notKey: /double tap is a layer: choose a plain key/,
+      media: /double tap is a media key: choose a plain keyboard key/,
+      modifiers: /double tap is combined with Ctrl, Shift, Alt or Win: choose a plain key as double tap first, without modifiers\.$/,
+      button: 'Choose the double tap',
+      needs: 'needs a double tap',
+      needsLong: 'Needs a double tap.',
+      warnAria: 'Warning: needs a double tap',
+    },
+    fr: {
+      intro: 'Le maintien après un appui s’écrit dans le même enregistrement que le double appui : un second appui bref envoie le double appui, un second appui maintenu active l’appui puis maintien.',
+      missing: /Choisissez d’abord un double appui \(une touche simple, sans modificateur ni touche média\)\.$/,
+      notKey: /double appui est une couche : choisissez d’abord une touche simple/,
+      media: /double appui est une touche média : choisissez d’abord une touche simple du clavier/,
+      modifiers: /double appui est combiné à Ctrl, Maj, Alt ou Win : choisissez d’abord une touche simple/,
+      button: 'Choisir le double appui',
+      needs: 'nécessite un double appui',
+      needsLong: 'Nécessite un double appui.',
+      warnAria: 'Attention : nécessite un double appui',
+    },
+  };
+  for (const locale of ['en', 'fr']) {
+    setLocale(locale);
+    try {
+      const x = expected[locale];
+      for (const [reason, dt] of Object.entries(blockedCases())) {
+        const node = panel(dt, { activeSlot: 'tapHold' });
+        const notice = node.querySelector('[id="kp-taphold-blocked"]');
+        assert.ok(notice, `${locale} ${reason}`);
+        assert.equal(notice.getAttribute('role'), 'status');
+        const text = texts(notice.querySelector('p')).join('');
+        assert.ok(text.startsWith(`${x.intro} `), `${locale} ${reason}: ${text}`);
+        assert.match(text, x[reason]);
+        // The other reasons' sentences are not there.
+        for (const other of Object.keys(blockedCases())) if (other !== reason) assert.doesNotMatch(text, x[other]);
+        const button = notice.querySelector('[id="kp-choose-double"]');
+        assert.equal(button.tagName.toLowerCase(), 'button');
+        assert.equal(button.getAttribute('type'), 'button');
+        assert.equal(texts(button).filter((s) => s === x.button).length >= 1, true);
+        // The notice comes right after the slots.
+        const kids = node.children;
+        assert.equal(kids[kids.indexOf(notice) - 1].getAttribute('class'), 'slots');
+        // « Tap-hold » slot: an amber warning icon next to the name (no visible sentence); its
+        // popover says why, and is the slot's accessible description.
+        const slot = node.querySelector('div.slot[data-slot="tapHold"]');
+        const warn = slot.querySelector('[id="kp-slot-taphold-warn-btn"]');
+        assert.ok(warn, `${locale} ${reason}: warning icon`);
+        assert.equal(warn.tagName.toLowerCase(), 'button');
+        assert.equal(warn.getAttribute('class'), 'slot-help warn');
+        assert.equal(warn.getAttribute('aria-label'), x.warnAria);
+        assert.equal(warn.querySelector('svg').getAttribute('data-icon'), 'warning');
+        assert.ok(warn.parentNode.getAttribute('class') === 'slot-name', 'next to the slot name');
+        const needs = slot.querySelector('[id="kp-taphold-needs"]');
+        assert.equal(warn.getAttribute('aria-describedby'), 'kp-taphold-needs');
+        assert.equal(needs.getAttribute('role'), 'tooltip');
+        assert.equal(needs.hidden, true, 'closed until hovered, focused or tapped');
+        const needsText = texts(needs).join('');
+        assert.ok(needsText.startsWith(`${x.needsLong} `), needsText);
+        assert.match(needsText, x[reason]);
+        const select = slot.querySelector('button.slot-select');
+        assert.ok(!select.getAttribute('aria-label').includes(x.needs));
+        assert.deepEqual(select.getAttribute('aria-describedby').split(' '), ['kp-slot-taphold-info', 'kp-taphold-needs']);
+        // Already the select button's description (the warning popover): not repeated in its tooltip.
+        assert.ok(!select.getAttribute('title').includes(x.needs));
+        // No visible sentence under the card any more.
+        assert.equal(slot.querySelectorAll('p.slot-needs').length, 0);
+        // Another slot selected: no notice, the warning icon stays.
+        const other = panel(dt, { activeSlot: 'tap' });
+        assert.equal(other.querySelector('[id="kp-taphold-blocked"]'), null);
+        assert.ok(other.querySelector('[id="kp-taphold-needs"]'));
+        assert.ok(other.querySelector('[id="kp-slot-taphold-warn-btn"]'));
+      }
+      // A valid double tap (with or without a tap-hold): no notice, no warning.
+      for (const dt of [dtOf(device), dtOf(withTapHold('u-7-e1'))]) {
+        const node = panel(dt, { activeSlot: 'tapHold' });
+        assert.equal(node.querySelector('[id="kp-taphold-blocked"]'), null);
+        assert.equal(node.querySelector('[id="kp-taphold-needs"]'), null);
+        assert.equal(node.querySelector('[id="kp-slot-taphold-warn-btn"]'), null);
+        assert.equal(node.querySelectorAll('button.slot-help.warn').length, 0);
+        assert.ok(!node.querySelector('[id="kp-slot-taphold"]').getAttribute('aria-label').includes(x.needs));
+        assert.equal(node.querySelector('[id="kp-slot-taphold"]').getAttribute('aria-describedby'), 'kp-slot-taphold-info');
+      }
+      // Double tap not editable: no « Tap-hold » slot, no notice.
+      const off = panel(doubleTapOf({ reference: original, target: original, layer: 0, index: KEY }), { activeSlot: 'tapHold' });
+      assert.equal(off.querySelector('[id="kp-taphold-blocked"]'), null);
+    } finally {
+      setLocale('en');
+    }
+  }
+});
+
+test('view: « Choose the double tap » selects the « Double tap » slot (onChooseDouble, else onSelectSlot)', () => {
+  const { missing, media } = blockedCases();
+  const selected = [];
+  clickOf(panel(missing, { activeSlot: 'tapHold', onSelectSlot: (s) => selected.push(s) }).querySelector('[id="kp-choose-double"]'))();
+  assert.deepEqual(selected, ['double']);
+  // With the app's callback (which also moves focus to « Double tap »): it is called instead.
+  let chosen = 0;
+  const node = panel(media, { activeSlot: 'tapHold', onSelectSlot: (s) => selected.push(s), onChooseDouble: () => chosen++ });
+  clickOf(node.querySelector('[id="kp-choose-double"]'))();
+  assert.equal(chosen, 1);
+  assert.deepEqual(selected, ['double']);
+  // Once « Double tap » is selected, the notice (and its button) goes away; the slot to focus exists.
+  const after = panel(media, { activeSlot: 'double' });
+  assert.equal(after.querySelector('[id="kp-choose-double"]'), null);
+  assert.ok(after.querySelector('[id="kp-slot-double"]'));
 });

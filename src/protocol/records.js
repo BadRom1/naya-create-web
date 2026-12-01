@@ -43,13 +43,15 @@
  *   `encodeRgb(operation, argument = 0)` (LED rgb_ug, `09 08 [p1 u32 LE][p2 u32 LE]`),
  *   `encodeHoldTap({layer, tap: {usage, page, mods}, termMs = 200, flavour = 0})`,
  *   `encodeModTap({modifier, tap: {usage, page, mods}, termMs = 200, flavour = 0})`
- *   (hold = a modifier key, verified on the keyboard, see below).
+ *   (hold = a modifier key, verified on the keyboard, see below),
+ *   `encodeKeyHold({hold: {usage, page, mods}, tap, termMs = 200, flavour = 0})`
+ *   (hold = any key or shortcut, a letter and a shortcut verified on the keyboard, see below).
  * - `HOLD_TAP_FLAVOUR` (0): the only writable flavour. `DEFAULT_TAPPING_TERM_MS` (200):
  *   default tapping term (NayaCore's global value). `TAPPING_TERM_MIN` /
  *   `_MAX` (100..1000 ms): per-key terms accepted when writing a hold-tap or a
  *   0x10 wrapper (NayaCore only writes one global term; a per-key value was
  *   verified on the keyboard on 2026-12-01, docs/PROTOCOL.md §9.3);
- *   `isExperimentalTerm(ms)` (historical name: term other than 200 ms),
+ *   `isNonDefaultTerm(ms)` (term other than the default 200 ms),
  *   `isWritableTerm(ms)`.
  * - Per-key term helpers: `holdTapTermOf(action) → ms | null` (a hold-tap, or
  *   the hold-tap inside a 0x10 wrapper), `withTappingTerm(action, ms)`: the
@@ -61,6 +63,11 @@
  *   naya-create-web, verified on the keyboard on 2026-11-30 (C). `MOD_TAP_HOLD_USAGES` (0xE0..0xE7),
  *   `isModTapHoldParams(holdParams)` (8 bytes p1 + p2), `isModTapAction(action)`
  *   (bytes or decoded action, a 0x10 wrapper is unwrapped).
+ * - Key hold (written by naya-create-web, verified on the keyboard on
+ *   2026-12-01: a letter and a shortcut on the hold side, a letter as
+ *   tap-hold): a hold-tap whose hold is key_press of any key a plain key
+ *   accepts, keyboard page (0x07) with any modifier mask 0x00..0xFF, or
+ *   consumer page (0x0C) with mask 0; p2 = 0.
  * - Double tap (G, verified on the keyboard on 2026-11-30; TYPE 0x10,
  *   `BEHAVIOUR.DOUBLE_TAP`): `decodeAction` gives `behaviour: 'double_tap'`,
  *   `params = { termMs, innerType, inner }` (`inner` decoded with the LEN
@@ -503,10 +510,11 @@ export const TAPPING_TERM_MIN = 100;
 export const TAPPING_TERM_MAX = 1000;
 
 /**
- * True for a term other than the default 200 ms. Historical name: such terms
- * were marked experimental until verified on the keyboard (2026-12-01).
+ * True for a term other than the default 200 ms (`DEFAULT_TAPPING_TERM_MS`,
+ * NayaCore's global value). The change summary uses it to show a delay given
+ * to a key that had no term field before.
  */
-export function isExperimentalTerm(ms) {
+export function isNonDefaultTerm(ms) {
   return ms !== DEFAULT_TAPPING_TERM_MS;
 }
 
@@ -521,8 +529,9 @@ export const ALLOWED_MODS_MASK = 0x0f;
  * Right-hand modifier bits (RCTRL 0x10, RSHIFT 0x20, RALT 0x40, RGUI 0x80):
  * standard HID layout, verified on the keyboard on 2026-11-30 (firmware
  * 0.3.41.0; written by naya-create-web, never captured on the wire). Only
- * accepted on a plain key of a layer (`writableKeyActionProblems`, `encodeKey`),
- * never in a module gesture nor in a hold-tap's tap.
+ * accepted on a plain key of a layer (`writableKeyActionProblems`, `encodeKey`)
+ * and on the key_press hold side of a hold-tap (key hold), never
+ * in a module gesture nor in a hold-tap's tap.
  */
 export const RIGHT_MODS_MASK = 0xf0;
 
@@ -683,6 +692,35 @@ export function encodeModTap({ modifier, tap, termMs = DEFAULT_TAPPING_TERM_MS, 
 }
 
 /**
+ * Key hold (written by naya-create-web, verified on the keyboard on
+ * 2026-12-01): hold-tap whose hold is key_press of any key or shortcut, same
+ * payload as a plain key (`[usage LE16] [page] [mask]`, keyboard page with any
+ * mask, consumer page with mask 0), p2 = 0; same tap, flavour and term rules
+ * as `encodeHoldTap`. A bare modifier key hold gives the bytes of `encodeModTap`.
+ */
+export function encodeKeyHold({ hold, tap, termMs = DEFAULT_TAPPING_TERM_MS, flavour = HOLD_TAP_FLAVOUR }) {
+  if (!hold) throw localizedError(TypeError, 'errors.records.holdMissing');
+  const key = { usage: hold.usage, page: hold.page ?? PAGE.KEYBOARD, mods: hold.mods ?? 0 };
+  checkKey(key, { rightMods: true });
+  return holdTapBytes(BEHAVIOUR.KEY_PRESS, concatBytes(u16le(key.usage), key.page, key.mods), { tap, termMs, flavour });
+}
+
+/**
+ * Power-type usages (keyboard POWER 0x66, consumer C_POWER 0x30; the usage
+ * tables hold no sleep / wake usage). Refused on the hold side of a hold-tap
+ * only: an accidental long press would fire them. A plain key keeps them.
+ */
+export const HOLD_REFUSED_USAGES = Object.freeze({
+  [PAGE.KEYBOARD]: Object.freeze([0x66]),
+  [PAGE.CONSUMER]: Object.freeze([0x30]),
+});
+
+/** True for a power-type usage, refused on a hold side (`HOLD_REFUSED_USAGES`). */
+export function isHoldRefusedUsage(page, usage) {
+  return Boolean(HOLD_REFUSED_USAGES[page]?.includes(usage));
+}
+
+/**
  * True for a mod-tap (see `isModTapHoldParams`) with a key tap, given as bytes
  * or as a decoded action; a 0x10 double-tap wrapper is looked through.
  */
@@ -785,7 +823,8 @@ function wrapperProblems(d) {
  * except transparent, or no action. A hold-tap inner is the pair
  * (double tap, tap-hold) of §9.2: hold side = tap-hold, tap side = double tap.
  * It follows exactly the hold-tap rules of a key (hold MO of an existing
- * layer or one modifier key, tap key without modifier, flavour 0, term
+ * layer, one modifier key, or any key or shortcut, tap key
+ * without modifier, flavour 0, term
  * 100..1000 ms equal to the wrapper's), except that the tap side must be a
  * key of the keyboard page (0x07): no consumer key. The tap-hold was verified on
  * the keyboard on 2026-12-01 (written by naya-create-web, keyboard-page tap).
@@ -876,9 +915,12 @@ function keyPressProblems(usage, page, mods, options) {
  * verified on the keyboard) and right-hand modifiers on a plain key (verified);
  * right-hand modifiers elsewhere, never-seen
  * sub-codes, mouse actions other than a button (subtype 3) and any hold-tap
- * other than MO + key or single modifier key + key, flavour 0,
+ * other than MO + key, single modifier key + key (verified) or any key_press
+ * hold a plain key accepts (a letter and a shortcut verified on 2026-12-01)
+ * (keyboard page with any mask, consumer page with mask 0) + key, flavour 0,
  * term 100..1000 ms (200 by default), tap without
- * modifier are refused.
+ * modifier are refused. A power-type usage (`HOLD_REFUSED_USAGES`) is refused on
+ * the hold side (an accidental long press would fire it), not on a plain key.
  * Also forbidden: trans on layer 0, and any reference to a layer missing from
  * `layerIndices`. Also allowed: a 0x10 double-tap wrapper (term 100..1000 ms,
  * equal to the term of a hold-tap inside it) whose inner action passes these
@@ -908,7 +950,8 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
       break;
     case BEHAVIOUR.HOLD_TAP: {
       const p = d.params;
-      // Hold: MO (captured) or key_press of a single modifier key (G, verified on the keyboard).
+      // Hold: MO (captured), key_press of a single modifier key (G, verified on the keyboard) or
+      // any key_press a plain key accepts (written by naya-create-web; a letter and a shortcut verified on 2026-12-01).
       if ((p.holdType !== BEHAVIOUR.MO && p.holdType !== BEHAVIOUR.KEY_PRESS) || p.tapType !== BEHAVIOUR.KEY_PRESS) {
         problems.push(msg('protocol.problems.holdTapShape'));
         break;
@@ -919,8 +962,15 @@ export function writableKeyActionProblems(action, { layer, layerIndices }) {
       if (p.termMs < TAPPING_TERM_MIN || p.termMs > TAPPING_TERM_MAX) problems.push(msg('protocol.problems.holdTapTerm', { term: p.termMs, min: TAPPING_TERM_MIN, max: TAPPING_TERM_MAX }));
       if (readU32le(p.holdParams, 4) !== 0 || readU32le(p.tapParams, 4) !== 0) problems.push(msg('protocol.problems.holdTapP2'));
       if (p.holdType === BEHAVIOUR.MO) needLayer(readU32le(p.holdParams, 0));
-      // Mod-tap hold: exactly `[E0..E7] 00 07 00` (p2 checked above).
-      else if (!isModTapHoldParams(concatBytes(p.holdParams.subarray(0, 4), u32le(0)))) problems.push(msg('protocol.problems.holdTapModifier', { hex: toHex(p.holdParams.subarray(0, 4)) }));
+      // Key hold (p2 checked above): the mod-tap form `[E0..E7] 00 07 00`, or
+      // any payload of a plain key: keyboard page with any mask (right-hand bits included), consumer with mask 0.
+      // Power-type usage (POWER, C_POWER) refused on the hold side: an accidental long press would fire it.
+      else if (isHoldRefusedUsage(p.holdParams[2], readU16le(p.holdParams, 0))) {
+        problems.push(msg('protocol.problems.holdTapPower', { hex: toHex(p.holdParams.subarray(0, 4)) }));
+      } else if (!isModTapHoldParams(concatBytes(p.holdParams.subarray(0, 4), u32le(0)))) {
+        const holdKey = keyPressProblems(readU16le(p.holdParams, 0), p.holdParams[2], p.holdParams[3], { rightMods: true });
+        for (const problem of holdKey) problems.push(msg('protocol.problems.holdTapKey', { hex: toHex(p.holdParams.subarray(0, 4)), problem }));
+      }
       if (p.tapParams[3] !== 0) problems.push(msg('protocol.problems.holdTapMods'));
       problems.push(...keyPressProblems(readU16le(p.tapParams, 0), p.tapParams[2], p.tapParams[3]));
       break;

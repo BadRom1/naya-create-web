@@ -41,8 +41,9 @@
  *   one-shot / switch to layer, toggle layer), or the tap of a hold-tap.
  * - `LAYER_ACTION_ICONS` (layer action kind → id), `RIGHT_MODIFIER_ICONS`
  *   (right modifier → the left one's id, drawn with a side tag).
- * - `holdIconInfo(decoded, { debug }) → info | null`: hold of a hold-tap (layer, or
- *   the modifier of a mod-tap, with `side` for a right-hand one).
+ * - `holdIconInfo(decoded, { debug }) → info | null`: hold of a hold-tap (layer,
+ *   the modifier of a mod-tap, with `side` for a right-hand one, or the key of an
+ *   key hold: plain key icon or exact shortcut, else null).
  * - `pickerSlotIcon(picker, slot, { debug }) → info | null`: panel slot (a
  *   gesture's mouse button included).
  * - `actionIconSpec(id, { className? }) → { attrs, shapes } | null`: pure SVG description.
@@ -172,6 +173,9 @@ export const ACTION_ICON_SHAPES = Object.freeze({
   'no-action': [circle(12, 12, 8), p('M6.4 17.6 17.6 6.4')],
   revert: REVERT_SHAPES,
   clear: [p('M6.5 6.5l11 11M17.5 6.5l-11 11')],
+  // Slot card help: a circled « i » (explanation in a popover) and a warning triangle with « ! ».
+  info: [circle(12, 12, 8.5), p('M12 11v5.5'), circle(12, 7.6, 1.15, DOT)],
+  warning: [p('M12 3.8 21.2 19.6H2.8Z'), p('M12 9.5v4.6'), circle(12, 16.9, 1.15, DOT)],
 });
 
 export const ACTION_ICON_IDS = Object.freeze(Object.keys(ACTION_ICON_SHAPES));
@@ -419,13 +423,16 @@ function holdModifierIcon(name) {
 }
 
 /**
- * Icon of a hold-tap's hold: a layer (MO), or the modifier of a mod-tap; null otherwise, and in debug mode.
+ * Icon of a hold-tap's hold: a layer (MO), the modifier of a mod-tap, or a key
+ * hold (a plain key with an icon or an exact shortcut); null
+ * otherwise (the text stays), and in debug mode.
  */
 export function holdIconInfo(decoded, { debug = false } = {}) {
   if (!debug && decoded?.known && decoded.behaviour === 'double_tap') return holdIconInfo(decoded.params.inner, { debug });
   if (debug || !decoded?.known || decoded.type !== BEHAVIOUR.HOLD_TAP) return null;
   const hold = decoded.params?.hold;
   if (isModTapAction(decoded)) return holdModifierIcon(usageName(PAGE.KEYBOARD, hold.params.usage));
+  if (hold?.known && hold.type === BEHAVIOUR.KEY_PRESS) return keyIcon(hold.params.page, hold.params.usage, hold.params.modifiers ?? []);
   return hold?.known && hold.type === BEHAVIOUR.MO ? info(LAYER_ICON, hold.params.layer) : null;
 }
 
@@ -437,7 +444,10 @@ export function pickerSlotIcon(picker, slot, { debug = false } = {}) {
   if (debug) return null;
   if (slot === 'hold') {
     if (picker?.hold === null || picker?.hold === undefined) return null;
-    return typeof picker.hold === 'string' ? holdModifierIcon(picker.hold) : info(LAYER_ICON, picker.hold);
+    if (typeof picker.hold === 'string') return holdModifierIcon(picker.hold);
+    // Key hold: plain key icon or exact shortcut (else the combination is drawn by the caller).
+    if (typeof picker.hold === 'object') return keyIcon(picker.hold.page, picker.hold.usage, picker.hold.mods ?? []);
+    return info(LAYER_ICON, picker.hold);
   }
   const tap = picker?.tap;
   switch (tap?.type) {

@@ -21,6 +21,13 @@
  * - `modtap` (keys only): hold = one modifier key (`holdMod`,
  *   a `KEY_MODIFIERS` name), tap = key without modifier; same flavour and term
  *   (`encodeModTap`, verified on the keyboard);
+ * - `keyhold` (keys only, verified on the keyboard on 2026-12-01): hold =
+ *   any key or shortcut (`holdKey` = `{ page, usage, mods }`, keyboard page
+ *   with any `KEY_MODIFIERS`, consumer page without modifier), tap = key
+ *   without modifier; same flavour and term (`encodeKeyHold`). A bare
+ *   modifier key hold is `modtap`, never `keyhold`. Not offered in the kind
+ *   list (`EDITOR_KINDS`): it is edited in the picker; `KEY_HOLD_KIND` gives
+ *   its label for the detailed editor, which shows it read-only;
  * - `trans`: transparent (never on layer 0);
  * - `none`: no action;
  * - `mouse` (module gestures only): mouse button M1 to M4.
@@ -35,6 +42,7 @@ import {
   decodeAction,
   encodeHoldTap,
   encodeKey,
+  encodeKeyHold,
   encodeModTap,
   encodeMo,
   isModTapAction,
@@ -45,6 +53,7 @@ import {
   encodeToggleLayer,
   encodeTrans,
   isWritableTerm,
+  writableKeyActionProblems,
 } from '../protocol/records.js';
 import { plainUsageName } from './format.js';
 import { localizedError, t } from '../i18n/index.js';
@@ -78,6 +87,9 @@ export const EDITOR_KINDS = Object.freeze([
   kindEntry('trans'),
   kindEntry('none'),
 ]);
+
+/** Key hold (`keyhold`): not offered in the kind list, edited in the picker. */
+export const KEY_HOLD_KIND = kindEntry('keyhold');
 
 /** Kinds offered for a module gesture: forms seen in captured configs. */
 export const GESTURE_KINDS = Object.freeze([kindEntry('key'), kindEntry('combo'), kindEntry('mouse'), kindEntry('none', 'noneGesture')]);
@@ -236,6 +248,21 @@ function stateFromAction(action, { layer, layerIndices, gesture }) {
           supported: !gesture && p.flavour === HOLD_TAP_FLAVOUR && isWritableTerm(p.termMs) && p.tap.params.mods === 0,
         };
       }
+      if (p.holdType === BEHAVIOUR.KEY_PRESS && p.tapType === BEHAVIOUR.KEY_PRESS) {
+        // Key hold (keys only): representable exactly when the key gate accepts it
+        // (any key a plain key accepts, p2 = 0; same flavour, term and tap rules).
+        const hold = p.hold.params;
+        return {
+          ...base,
+          kind: 'keyhold',
+          holdKey: { page: hold.page, usage: hold.usage, mods: modsToList(hold.mods) },
+          page: p.tap.params.page,
+          usage: p.tap.params.usage,
+          mods: [],
+          termMs: p.termMs,
+          supported: !gesture && writableKeyActionProblems(action, { layer, layerIndices }).length === 0,
+        };
+      }
       if (p.holdType !== BEHAVIOUR.MO || p.tapType !== BEHAVIOUR.KEY_PRESS) return { ...base, kind: 'holdtap', supported: false };
       return {
         ...base,
@@ -286,6 +313,14 @@ export function sameEditorState(a, b) {
       return a.layer === b.layer && a.page === b.page && a.usage === b.usage;
     case 'modtap':
       return a.holdMod === b.holdMod && a.page === b.page && a.usage === b.usage;
+    case 'keyhold':
+      return (
+        a.page === b.page &&
+        a.usage === b.usage &&
+        a.holdKey?.page === b.holdKey?.page &&
+        a.holdKey?.usage === b.holdKey?.usage &&
+        [...(a.holdKey?.mods ?? [])].sort().join() === [...(b.holdKey?.mods ?? [])].sort().join()
+      );
     default:
       return true;
   }
@@ -333,6 +368,19 @@ export function buildAction(state, { layer = 0, layerIndices = [], gesture = fal
       const modifier = KEY_MODIFIERS.includes(state.holdMod) ? usageOfModifier(state.holdMod) : null;
       if (modifier === null) throw localizedError(RangeError, 'editor.errors.holdModNotOffered', { name: String(state.holdMod) });
       return encodeModTap({ modifier, tap: { usage: state.usage, page: state.page, mods: 0 }, termMs: state.termMs ?? DEFAULT_TAPPING_TERM_MS, flavour: HOLD_TAP_FLAVOUR });
+    }
+    case 'keyhold': {
+      if (gesture) throw localizedError(RangeError, 'editor.errors.kindNotForGesture', { kind: state.kind });
+      const hold = state.holdKey;
+      if (!hold) throw localizedError(RangeError, 'editor.errors.holdKeyMissing');
+      if (hold.page !== PAGE.KEYBOARD && hold.mods?.length) throw localizedError(RangeError, 'editor.errors.comboKeyboardOnly');
+      const mods = modsMask(hold.mods, KEY_MODIFIERS);
+      return encodeKeyHold({
+        hold: { usage: hold.usage, page: hold.page, mods },
+        tap: { usage: state.usage, page: state.page, mods: 0 },
+        termMs: state.termMs ?? DEFAULT_TAPPING_TERM_MS,
+        flavour: HOLD_TAP_FLAVOUR,
+      });
     }
     case 'trans':
       if (layer === 0) throw localizedError(RangeError, 'editor.errors.transOnBaseLayer');

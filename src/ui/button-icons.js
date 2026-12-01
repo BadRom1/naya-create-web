@@ -1,7 +1,7 @@
 /**
  * @module ui/button-icons
  *
- * Icons of the text buttons (top bar, drawer, dialog, Backup, layer tabs,
+ * Icons of the text buttons (top bar, dialogs, Backup, layer tabs,
  * LED tab, gestures, log) and of the layer LED effects (Solid, Breathe,
  * Spectrum, Swirl), **drawn for this project** (GPL-3.0-or-later): no path
  * is taken from an icon library or from NayaFlow.

@@ -19,7 +19,7 @@
   </head>
   <body>
     <a class="skip-link" href="#main" data-i18n="page.skipLink">Skip to content</a>
-    <!-- App screen: banners, top bar, rail + main area (+ changes drawer), log at the bottom.
+    <!-- App screen: banners, top bar, rail + main area, log at the bottom (the changes dialog is at the end of <body>).
          Debug mode (`debug` class on <body>, footer toggle): `.debug-only` is visible only in debug
          mode, `.normal-only` only in normal mode (short, jargon-free version of a technical text). -->
     <div class="app">
@@ -48,7 +48,7 @@
         <div class="topbar-edits" role="group" aria-label="Edit history" data-i18n-attr="aria-label:page.history.group">
           <button type="button" id="btn-undo" class="history-button" aria-label="Undo" title="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled data-button-icon="undo"></button>
           <button type="button" id="btn-redo" class="history-button" aria-label="Redo" title="Redo" aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" disabled data-button-icon="redo"></button>
-          <button type="button" id="btn-changes" class="changes-button with-icon" aria-expanded="false" aria-controls="changes-drawer" disabled data-button-icon="changes">
+          <button type="button" id="btn-changes" class="changes-button with-icon" aria-haspopup="dialog" aria-expanded="false" aria-controls="changes-dialog" disabled data-button-icon="changes">
             <span class="btn-label"><span data-i18n="page.changes.label">Changes</span> (<span id="changes-count">0</span>)<span id="changes-alert" class="changes-alert" hidden data-i18n="page.changes.failed"> — write failed</span></span>
           </button>
           <p id="history-status" class="visually-hidden" role="status" aria-live="polite"></p>
@@ -228,22 +228,6 @@
             </div>
           </section>
         </main>
-
-        <!-- Changes drawer, opened by the "Changes (n)" button. Its content (#flash) is still managed by renderFlash. -->
-        <aside id="changes-drawer" class="drawer" aria-labelledby="flash-title" tabindex="-1" hidden>
-          <div class="drawer-head">
-            <h2 id="flash-title" data-i18n="page.drawer.title">Changes to write</h2>
-            <button type="button" id="btn-changes-close" class="icon-button" aria-label="Close the changes panel" data-i18n-attr="aria-label:page.drawer.close" data-button-icon="close"></button>
-          </div>
-          <div id="flash" class="drawer-body" hidden>
-            <div id="flash-plan"></div>
-            <div class="toolbar">
-              <label class="check debug-only"><input type="checkbox" id="chk-simulate" /> <span data-i18n="page.drawer.simulate">Simulation (sends nothing)</span></label>
-              <button type="button" id="btn-flash" class="with-icon danger" data-button-icon="write"><span class="btn-label">Write to keyboard…</span></button>
-            </div>
-            <div id="flash-report" aria-live="polite"></div>
-          </div>
-        </aside>
       </div>
 
       <!-- Bottom drawer: frame log, collapsed by default. -->
@@ -275,6 +259,26 @@
         </footer>
       </section>
     </div>
+
+    <!-- "Changes to write" modal dialog, opened by the "Changes (n)" button (src/ui/changes-dialog.js).
+         Its content (#flash) is managed by renderFlash. The write confirmation (#flash-dialog) opens on top of it. -->
+    <dialog id="changes-dialog" class="changes-dialog" aria-labelledby="flash-title">
+      <div class="changes-dialog-head">
+        <h2 id="flash-title" tabindex="-1" data-i18n="page.drawer.title">Changes to write</h2>
+        <button type="button" id="btn-changes-close" class="icon-button" aria-label="Close the changes window" data-i18n-attr="aria-label:page.drawer.close" data-button-icon="close"></button>
+      </div>
+      <!-- Mirrors of the error banner and status line, inert behind the backdrop (filled only while open). -->
+      <p id="changes-error" class="error changes-dialog-error" role="alert" hidden></p>
+      <p id="changes-status" class="status changes-dialog-status" role="status" aria-live="polite"></p>
+      <div id="flash" class="changes-dialog-body" hidden>
+        <div id="flash-plan"></div>
+        <div class="toolbar">
+          <label class="check debug-only"><input type="checkbox" id="chk-simulate" /> <span data-i18n="page.drawer.simulate">Simulation (sends nothing)</span></label>
+          <button type="button" id="btn-flash" class="with-icon danger" data-button-icon="write"><span class="btn-label">Write to keyboard…</span></button>
+        </div>
+        <div id="flash-report" aria-live="polite"></div>
+      </div>
+    </dialog>
 
     <dialog id="flash-dialog" aria-labelledby="flash-dialog-title">
       <form method="dialog">

@@ -150,9 +150,11 @@ test('transformations: momentary layer, hold = layer, ✕', () => {
   // Hold: a layer (or a modifier key, mod-tap), once the tap slot holds a key.
   p = start(encodeKey({ usage: 0x28 }));
   assert.equal(holdAvailable(p), true);
-  assert.equal(tileStatus(p, key(0x04), 'hold', ctx(0)).ok, false);
-  assert.match(tileStatus(p, key(0x04), 'hold', ctx(0)).reason, /une couche \(MO\) ou un modificateur/);
-  assert.equal(tileStatus(p, tile('s-copy'), 'hold', ctx(0)).ok, false);
+  // Key hold: a key and a shortcut are accepted on the hold too.
+  assert.equal(tileStatus(p, key(0x04), 'hold', ctx(0)).ok, true);
+  assert.equal(tileStatus(p, tile('s-copy'), 'hold', ctx(0)).ok, true);
+  // A layer action other than MO stays refused.
+  assert.match(tileStatus(p, tile('l-toggle-1'), 'hold', ctx(0)).reason, /une couche active pendant le maintien \(MO\), une touche ou un raccourci/);
   p = applyTile(p, tile('l-2'), 'hold', ctx(0));
   assert.equal(hexOf(p), toHex(encodeHoldTap({ layer: 2, tap: { usage: 0x28 } })));
   assert.deepEqual(writableKeyActionProblems(pickerAction(p, ctx(0)), ctx(0)), []);

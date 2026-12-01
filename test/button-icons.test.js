@@ -141,7 +141,7 @@ test('index.html: every listed button declares its icon, the label is in a <span
   assert.match(html, /<label class="file-button with-icon" data-button-icon="import">\s*<span data-i18n="page.backup.import">/);
   for (const [, icon] of html.matchAll(/data-button-icon="([^"]+)"/g)) assert.ok(buttonIconSpec(icon), icon);
   // No hand-written icon left in the buttons' HTML: everything goes through the common builder.
-  assert.doesNotMatch(html.match(/<aside id="changes-drawer"[\s\S]*?<\/aside>/)[0], /<svg/);
+  assert.doesNotMatch(html.match(/<dialog id="changes-dialog"[\s\S]*?<\/dialog>/)[0], /<svg/);
 });
 
 test('decorateButtonIcons: icon prepended, only once', () => {

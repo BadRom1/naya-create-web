@@ -208,7 +208,8 @@ a {
 
 /* ---------------------------------------------------------------------------
    App screen: full-screen grid
-   banners / top bar / [rail | main area | drawer] / log
+   banners / top bar / [rail | main area] / log
+   (the « Changes to write » dialog is modal, outside this layout)
    --------------------------------------------------------------------------- */
 .app {
   display: flex;
@@ -374,7 +375,7 @@ a {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr) auto;
+  grid-template-columns: 3rem minmax(0, 1fr);
 }
 
 /* Navigation rail (vertical tabs) */
@@ -487,23 +488,21 @@ main:focus {
   color: var(--muted);
 }
 
-/* "Changes to write" drawer: right column of the workspace. */
-.drawer {
-  width: min(28rem, 40vw);
-  min-height: 0;
+/* "Changes to write": modal dialog (top layer, the page behind does not move).
+   Padding on the head and body (a click on the dialog itself = on the backdrop);
+   only the body scrolls. `display` only when open: the UA hides it otherwise. */
+.changes-dialog {
+  width: min(40rem, 92vw);
+  max-width: none;
+  max-height: min(48rem, 88vh);
+  max-height: min(48rem, 88dvh);
+  padding: 0;
+}
+.changes-dialog[open] {
   display: flex;
   flex-direction: column;
-  background: var(--panel);
-  border-left: 1px solid var(--border);
 }
-.drawer:focus {
-  outline: none;
-}
-.drawer:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: -3px;
-}
-.drawer-head {
+.changes-dialog-head {
   flex: none;
   display: flex;
   align-items: center;
@@ -512,10 +511,29 @@ main:focus {
   padding: 0.6rem 0.75rem 0.6rem 1rem;
   border-bottom: 1px solid var(--border);
 }
-.drawer-head h2 {
+.changes-dialog-head h2 {
   margin: 0;
 }
-.drawer-body {
+/* The title receives focus on open (tabindex="-1"): not an interactive element, no ring. */
+.changes-dialog-head h2:focus {
+  outline: none;
+}
+/* Mirrors of the page error banner and status line (inert behind the backdrop). */
+.changes-dialog-error {
+  flex: none;
+  margin: 0.5rem 1rem 0;
+  max-height: 30vh;
+  overflow: auto;
+}
+.changes-dialog .changes-dialog-status {
+  flex: none;
+  margin: 0 1rem;
+  color: var(--muted);
+}
+.changes-dialog .changes-dialog-status:not(:empty) {
+  margin-top: 0.5rem;
+}
+.changes-dialog-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
@@ -563,7 +581,7 @@ main:focus {
   margin: 0.3rem 0;
 }
 
-/* Fallback below ~900 px: the rail moves to the top, the drawer covers the main area. */
+/* Fallback below ~900 px: the rail moves to the top. */
 @media (max-width: 900px) {
   .topbar {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -604,13 +622,6 @@ main:focus {
     left: 50%;
     top: calc(100% + 0.4rem);
     transform: translateX(-50%);
-  }
-  .drawer {
-    position: absolute;
-    inset: 0 0 0 auto;
-    z-index: 15;
-    width: min(28rem, 100%);
-    box-shadow: -8px 0 24px var(--shadow);
   }
   .log-drawer {
     flex-wrap: wrap;
@@ -1165,7 +1176,7 @@ tr.modified td:first-child::before {
   gap: 1rem;
   min-width: 0;
 }
-/* View width (not screen width): the changes drawer reduces it. */
+/* View width (not screen width): the rail and the page margins reduce it. */
 @container keymap (min-width: 1240px) {
   .keymap-layout {
     grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem);
@@ -1302,9 +1313,13 @@ button.tile:hover:not([aria-disabled='true']) {
 }
 
 /* Chosen key panel */
+/* Slot cards (Tap, Hold, Double tap, Tap-hold, Delay): equal-width columns, as many
+   as fit (one card per column; 13.5rem minimum, the card's name + tile + ✕); the
+   hint and the modifier chips wrap inside the card instead of widening it. Below
+   one minimum width, a single full-width column (no horizontal overflow). */
 .slots {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
   gap: 0.6rem;
   align-items: stretch;
 }
@@ -1312,13 +1327,15 @@ button.tile:hover:not([aria-disabled='true']) {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.45rem 0.6rem;
-  min-width: 13rem;
+  min-width: 0;
 }
 .slot.active {
   border-color: var(--accent);
   background: var(--nf-selected);
 }
 .slot-row {
+  /* Containing block of the select button's hit area (see below). */
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1330,12 +1347,120 @@ button.tile:hover:not([aria-disabled='true']) {
   background: transparent;
   border: 0;
   padding: 0.15rem 0.3rem;
-  flex: 1;
+  /* Never narrower than a square tile (3.2rem + padding): the name wraps instead. */
+  flex: 1 0 3.8rem;
+  /* Lets a wide combination tile shrink inside the card instead of pushing the ✕ out. */
+  min-width: 0;
   text-align: left;
+}
+/* The select button holds the tile only, but its hit area covers the whole row (the
+   name included): a layer drawn under the tile (own stacking context, z-index -1).
+   The name sits above it but lets clicks through; the help buttons and the ✕ sit
+   above it and keep theirs. Hover and focus are drawn on that layer, around the
+   name and the tile. */
+.slot-row > .slot-select:not(.static) {
+  isolation: isolate;
+}
+.slot-select:not(.static)::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -0.15rem -0.25rem;
+  border-radius: 6px;
+}
+/* With a ✕ (2.2rem wide, then the 0.5rem gap), the layer stops before it. */
+.slot-row:has(> .slot-clear) > .slot-select:not(.static)::after {
+  right: 2.45rem;
+}
+button.slot-select:hover:not(:disabled) {
+  background: transparent;
+}
+.slot-select:not(.static):hover::after {
+  background: var(--nf-hover-raised);
+}
+.slot-select:not(.static):focus-visible {
+  outline: none;
+}
+.slot-select:not(.static):focus-visible::after {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.slot:not(.delay) > .slot-row > .slot-name {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.slot-row > .slot-clear {
+  position: relative;
+  z-index: 1;
 }
 .slot-name {
   min-width: 5.5rem;
   font-weight: 600;
+}
+/* Slot help: ⓘ (explanation) and the amber warning icon, next to the name, above the hit area. */
+.slot-help {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-left: 0.15rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  vertical-align: middle;
+}
+.slot-help .action-icon {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.slot-help:hover:not(:disabled),
+.slot-help[data-open] {
+  background: var(--nf-hover-raised);
+  color: var(--text);
+}
+/* Warning (not an error): the amber --warn colour, never the alert red. */
+.slot-help.warn,
+.slot-help.warn:hover:not(:disabled),
+.slot-help.warn[data-open] {
+  color: var(--warn);
+}
+/* Help popover: fixed layer placed in JS near its icon, inside the viewport. Native
+   popover or, without the Popover API, toggled with the hidden attribute. */
+.slot-pop {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 40;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 1rem));
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--popup);
+  color: var(--text);
+  box-shadow: 0 6px 18px var(--shadow);
+  font-size: var(--fs-desc);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.slot-pop.warn {
+  border-color: var(--warn);
+}
+.slot-pop .slot-hint {
+  margin: 0;
+  color: var(--text);
+}
+.slot-pop .slot-hint + .slot-hint {
+  margin-top: 0.4rem;
+}
+.slot-pop .debug-only {
+  color: var(--muted);
 }
 .slot.active .slot-name {
   color: var(--accent);
@@ -1348,6 +1473,8 @@ button.tile:hover:not([aria-disabled='true']) {
   vertical-align: -0.15rem;
 }
 .slot-tile {
+  /* Keeps its size on a narrow card (a combination tile can still shrink, see below). */
+  flex: none;
   width: 3.2rem;
   height: 3.2rem;
   font-size: 1rem;
@@ -1363,6 +1490,13 @@ button.tile:hover:not([aria-disabled='true']) {
   margin: 0.3rem 0 0;
   color: var(--muted);
   font-size: var(--fs-desc);
+}
+/* Notice under the slots (« Tap-hold » selected, double tap missing or unsuitable). */
+.taphold-blocked {
+  margin-top: 0.6rem;
+}
+.taphold-blocked p {
+  margin: 0 0 0.45rem;
 }
 /* Per-key delay (tapping term) */
 .delay-input {
@@ -1447,7 +1581,7 @@ td code {
   margin-right: 0.3rem;
 }
 
-/* Grouped changes (drawer, normal mode): one heading per area with its count. */
+/* Grouped changes (changes dialog, normal mode): one heading per area with its count. */
 .change-group h3 {
   font-size: var(--fs-base);
   margin: 0.9rem 0 0.3rem;
@@ -1959,8 +2093,9 @@ dialog::backdrop {
 .facts-icon {
   display: inline-flex;
 }
-.gesture-panel .slot {
-  min-width: 11rem;
+/* Single card: one column wide, not stretched across the panel. */
+.gesture-panel .slots {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
 }
 .gesture-panel .detailed-editor {
   margin-top: 0.6rem;
@@ -2354,7 +2489,7 @@ button.with-icon .action-icon,
 .file-button.with-icon {
   position: relative;
 }
-/* Close the drawer: icon only. */
+/* Close the changes dialog: icon only. */
 .icon-button .button-icon {
   width: 1.25rem;
   height: 1.25rem;
@@ -2572,9 +2707,24 @@ button.tile.wide:hover:not([aria-disabled='true']) .action-icon,
   font-size: 0.85em;
 }
 .slot-tile.has-combo {
+  flex: 0 1 auto;
   width: auto;
   min-width: 3.2rem;
-  padding: 0 0.35rem;
+  /* A combination of three parts or more (Ctrl+Alt+K) is wider than the square tile;
+     on a narrow card (Ctrl+Shift+Alt+Win+K) it shrinks and its parts wrap, the tile growing taller. */
+  max-width: 100%;
+  height: auto;
+  min-height: 3.2rem;
+  aspect-ratio: auto;
+  padding: 0.2rem 0.35rem;
+}
+.slot-tile.has-combo .tile-main {
+  max-width: 100%;
+}
+.slot-tile.has-combo .combo {
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 0.1rem;
 }
 
 /* Single slot (module gesture): same look as the Keymap slot button, not clickable. */

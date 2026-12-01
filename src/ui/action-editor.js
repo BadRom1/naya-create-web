@@ -14,13 +14,16 @@
  * onQuery(text), onSubmit(), extra, debug }`. `debug` false (normal mode): labels
  * without jargon or hex codes; true (default): technical labels. `ed.kind` null: no kind chosen
  * (action not representable), the apply button is disabled; `notice`:
- * status message (e.g. "no change"). `onUpdate` changes the state and re-renders;
+ * status message (e.g. "no change"). `ed.kind` `'keyhold'` (key hold,
+ * edited in the picker): shown as a selected, disabled kind with a hint,
+ * and the apply button is disabled (the form never re-encodes it as another
+ * kind by accident; choosing another kind replaces it). `onUpdate` changes the state and re-renders;
  * `onPatch` changes it without re-rendering (list choice, checkboxes).
  */
 
 import { PAGE } from '../protocol/hid.js';
 import { h, replace } from './dom.js';
-import { EDITOR_MODIFIERS, KEY_MODIFIERS, MOUSE_BUTTONS, filterUsages, isLayerKind, parseUsageValue, usageOptions, usageValue } from './editor-model.js';
+import { EDITOR_MODIFIERS, KEY_HOLD_KIND, KEY_MODIFIERS, MOUSE_BUTTONS, filterUsages, isLayerKind, parseUsageValue, usageOptions, usageValue } from './editor-model.js';
 import { plainUsageName } from './format.js';
 import { t } from '../i18n/index.js';
 import { withIcon } from './button-icons.js';
@@ -29,7 +32,7 @@ import { withIcon } from './button-icons.js';
 const USAGE_OPTIONS = usageOptions();
 
 /** Normal-mode labels (debug mode keeps those of `editor-model.js`). */
-const PLAIN_KINDS = new Set(['combo', 'mo', 'sticky', 'to', 'toggle', 'holdtap', 'modtap']);
+const PLAIN_KINDS = new Set(['combo', 'mo', 'sticky', 'to', 'toggle', 'holdtap', 'modtap', 'keyhold']);
 const kindLabel = (k, debug) => (!debug && PLAIN_KINDS.has(k.kind) ? t(`editor.plainKinds.${k.kind}`) : k.label);
 const groupLabel = (o, debug) => (!debug && o.groupKey === 'consumer' ? t('editor.usageGroups.consumerPlain') : o.group);
 
@@ -77,6 +80,8 @@ export function actionEditorView({
 }) {
   if (!ed) return null;
   const id = (s) => `${idPrefix}-${s}`;
+  // Key hold: read-only here (edited in the picker).
+  const keyHold = ed.kind === 'keyhold';
   const needsKey = ['key', 'combo', 'holdtap', 'modtap'].includes(ed.kind);
   const dual = ed.kind === 'holdtap' || ed.kind === 'modtap';
   const needsLayer = isLayerKind(ed.kind) || ed.kind === 'holdtap';
@@ -113,6 +118,7 @@ export function actionEditorView({
         'select',
         { id: id('kind'), onchange: (e) => onUpdate({ kind: e.target.value }) },
         ed.kind ? null : h('option', { value: '', selected: true, disabled: true }, t('editor.form.chooseKind')),
+        keyHold ? h('option', { value: 'keyhold', selected: true, disabled: true }, kindLabel(KEY_HOLD_KIND, debug)) : null,
         kinds.map((k) => h('option', { value: k.kind, selected: k.kind === ed.kind }, kindLabel(k, debug))),
       ),
     ),
@@ -218,12 +224,17 @@ export function actionEditorView({
         )
       : null,
     ed.kind === 'modtap' ? h('p', { class: 'hint' }, debug ? t('editor.form.modtapHintDebug') : t('editor.form.modtapHint')) : null,
+    keyHold ? h('p', { class: 'hint' }, debug ? t('editor.form.keyholdHintDebug') : t('editor.form.keyholdHint')) : null,
     error ? h('p', { class: 'error', role: 'alert' }, error) : null,
     notice ? h('p', { class: 'status', role: 'status' }, notice) : null,
     h(
       'div',
       { class: 'toolbar' },
-      h('button', { type: 'submit', id: id('apply'), class: 'primary with-icon', disabled: !ed.kind, title: ed.kind ? null : t('editor.form.chooseKindFirst') }, withIcon('apply', submitLabel)),
+      h(
+        'button',
+        { type: 'submit', id: id('apply'), class: 'primary with-icon', disabled: !ed.kind || keyHold, title: ed.kind && !keyHold ? null : keyHold ? t('editor.form.keyholdHint') : t('editor.form.chooseKindFirst') },
+        withIcon('apply', submitLabel),
+      ),
       extra,
     ),
     footnote ? h('p', { class: 'hint' }, footnote) : null,

@@ -999,14 +999,14 @@ test('gesture panel and key panel: same structure, classes and buttons (facts, s
   const gesture = nodesOf(screen).find((n) => n.getAttribute?.('id') === 'gesture-details');
   const gestureShape = shape(gesture);
   // Same sequence, minus the four right-hand modifier chips, the Keymap « Hold » card (empty
-  // here: slot, row, select, name) and the « Transparent » button: a gesture has neither right-hand
+  // here: slot, row, name, select; its ⓘ is not a structure class) and the « Transparent » button: a gesture has neither right-hand
   // modifiers, a hold nor a transparent action.
   const keyShape = shape(key);
   const keyWithoutTrans = [...keyShape];
   const firstPill = keyWithoutTrans.indexOf('pill');
   assert.deepEqual(keyWithoutTrans.splice(firstPill + 4, 4), ['pill', 'pill', 'pill', 'pill']);
   const hold = keyWithoutTrans.indexOf('slot');
-  assert.deepEqual(keyWithoutTrans.splice(hold, 4), ['slot', 'slot-row', 'slot-select', 'slot-name']);
+  assert.deepEqual(keyWithoutTrans.splice(hold, 4), ['slot', 'slot-row', 'slot-name', 'slot-select']);
   keyWithoutTrans.splice(keyWithoutTrans.lastIndexOf('toolbar picker-toolbar') + 1, 1);
   assert.deepEqual(gestureShape, keyWithoutTrans);
   // Same icons on the row buttons as on the Keymap (no action, restore).

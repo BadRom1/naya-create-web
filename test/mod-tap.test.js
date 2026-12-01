@@ -92,7 +92,7 @@ test('decoding: round trip, hold decoded as the modifier key', () => {
   assert.equal(isModTapAction(encodeKey({ usage: 0xe1 })), false);
 });
 
-test('gate: modifier hold accepted, everything else refused', () => {
+test('gate: modifier hold accepted; key holds accepted; everything else refused', () => {
   assert.deepEqual(problems(A_LSHIFT), []);
   assert.deepEqual(problems(A_RCTRL), []);
   for (let u = 0xe0; u <= 0xe7; u++) assert.deepEqual(problems(toHex(encodeModTap({ modifier: u, tap: { usage: 0x2c } }))), [], u.toString(16));
@@ -103,14 +103,12 @@ test('gate: modifier hold accepted, everything else refused', () => {
     assert.ok(p.length > 0, hex);
     if (pattern) assert.match(p.map(String).join(' | '), pattern);
   };
-  // Hold usage not a modifier (A).
-  refused('03 15 01 01 00 c8 00 04 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00', /not a single modifier key/);
-  // Modifier mask on the hold.
-  refused('03 15 01 01 00 c8 00 e1 00 07 02 00 00 00 00 04 00 07 00 00 00 00 00', /not a single modifier key/);
-  // Consumer page (0x0C:0xE2 is C_MUTE).
-  refused('03 15 01 01 00 c8 00 e2 00 0c 00 00 00 00 00 04 00 07 00 00 00 00 00', /not a single modifier key/);
-  // Hold usage high byte.
-  refused('03 15 01 01 00 c8 00 e1 01 07 00 00 00 00 00 04 00 07 00 00 00 00 00');
+  // Key holds (key-hold.test.js): a letter, a modifier key with a mask, a media key.
+  assert.deepEqual(problems('03 15 01 01 00 c8 00 04 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00'), []);
+  assert.deepEqual(problems('03 15 01 01 00 c8 00 e1 00 07 02 00 00 00 00 04 00 07 00 00 00 00 00'), []);
+  assert.deepEqual(problems('03 15 01 01 00 c8 00 e2 00 0c 00 00 00 00 00 04 00 07 00 00 00 00 00'), []);
+  // Hold usage high byte: unknown keyboard usage 0x1E1.
+  refused('03 15 01 01 00 c8 00 e1 01 07 00 00 00 00 00 04 00 07 00 00 00 00 00', /key_press hold e1 01 07 00 refused: unknown keyboard usage/);
   // Hold p2 ≠ 0.
   refused('03 15 01 01 00 c8 00 e1 00 07 00 01 00 00 00 04 00 07 00 00 00 00 00', /p2/);
   // Flavour or term other than the captured ones.
@@ -122,11 +120,11 @@ test('gate: modifier hold accepted, everything else refused', () => {
   // Modifiers on the tap.
   refused('03 15 01 01 00 c8 00 e1 00 07 00 00 00 00 00 04 00 07 01 00 00 00 00', /modifiers on the tap/);
   // Hold TO, TG, OSL (layer actions other than MO) stay refused.
-  for (const t of ['0c', '0d', '0b']) refused(`03 15 ${t} 01 00 c8 00 02 00 00 00 00 00 00 00 04 00 07 00 00 00 00 00`, /only hold = MO or modifier key/);
+  for (const t of ['0c', '0d', '0b']) refused(`03 15 ${t} 01 00 c8 00 02 00 00 00 00 00 00 00 04 00 07 00 00 00 00 00`, /only hold = MO or key \(key_press\)/);
   // Hold TYPE TO (0x0c) with a modifier-like p1: refused (the hold type decides, not p1).
-  refused('03 15 0c 01 00 c8 00 e1 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00', /only hold = MO or modifier key/);
+  refused('03 15 0c 01 00 c8 00 e1 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00', /only hold = MO or key \(key_press\)/);
   // Tap other than a key.
-  refused('03 15 01 05 00 c8 00 e1 00 07 00 00 00 00 00 02 00 00 00 00 00 00 00', /only hold = MO or modifier key/);
+  refused('03 15 01 05 00 c8 00 e1 00 07 00 00 00 00 00 02 00 00 00 00 00 00 00', /only hold = MO or key \(key_press\)/);
 });
 
 test('gesture: a mod-tap is never writable to a module gesture slot', () => {
@@ -136,21 +134,21 @@ test('gesture: a mod-tap is never writable to a module gesture slot', () => {
   }
 });
 
-test('backup: a mod-tap key is imported and planned; a non-modifier key_press hold is refused at the plan', () => {
+test('backup: a mod-tap key is imported and planned; an invalid key_press hold is refused at the plan', () => {
   const KEY = 0x10;
   const modTap = setKey(original, 0, KEY, fromHex(A_LSHIFT));
   const restored = fromBackup(JSON.stringify(toBackup(modTap)));
   assert.deepEqual(restored.streams(), modTap.streams());
   assert.equal(toHex(restored.layer(0).records.find((r) => r.index === KEY).raw), `10 ${A_LSHIFT}`);
   assert.equal(diffToWritePlan(original, restored).length, 1);
-  // setKey refuses it, so the bytes are changed in the backup itself (hold E1 → 04).
+  // setKey refuses it, so the bytes are changed in the backup itself (hold E1 → usage 0, unknown).
   const text = JSON.stringify(toBackup(modTap));
-  const BAD = '03 15 01 01 00 c8 00 04 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00';
+  const BAD = '03 15 01 01 00 c8 00 00 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00';
   const [from, to] = text.includes(A_LSHIFT) ? [A_LSHIFT, BAD] : [A_LSHIFT.replaceAll(' ', ''), BAD.replaceAll(' ', '')];
   assert.equal(text.split(from).length, 2, 'mod-tap bytes found once in the backup');
   // fromBackup only checks the structure; the write gate is the plan built on the import.
   const imported = fromBackup(text.replace(from, to));
-  assert.throws(() => diffToWritePlan(original, imported), (e) => e instanceof PlanError && /not a single modifier key/.test(e.message));
+  assert.throws(() => diffToWritePlan(original, imported), (e) => e instanceof PlanError && /key_press hold 00 00 07 00 refused: unknown keyboard usage 0x0/.test(e.message));
 });
 
 test('double tap: a mod-tap inside the 0x10 wire wrapper passes the gate (also the tap-hold form of the second set)', () => {
@@ -194,12 +192,12 @@ test('editor model: modtap kind, round trip, same state, not in a gesture', () =
 
 test('picker: the hold takes a modifier tile, with the tap rules of a layer hold', () => {
   let p = pickerFromAction(encodeKey({ usage: 0x04 }), ctx(0));
-  // Modifier tiles (Basic › Modifiers) fill the hold; other keys and C_MUTE (0x0C:0xE2) do not.
+  // Modifier tiles (Basic › Modifiers) fill the hold; other keys and C_MUTE (0x0C:0xE2) too (key hold).
   for (let u = 0xe0; u <= 0xe7; u++) assert.equal(tileStatus(p, key(u), 'hold', ctx(0)).ok, true, u.toString(16));
-  assert.equal(tileStatus(p, key(0x05), 'hold', ctx(0)).ok, false);
-  assert.match(tileStatus(p, key(0x05), 'hold', ctx(0)).reason, /Hold accepts a layer \(MO\) or a modifier/);
-  assert.equal(tileStatus(p, usageTile(0x0c, 0xe2), 'hold', ctx(0)).ok, false);
+  assert.equal(tileStatus(p, key(0x05), 'hold', ctx(0)).ok, true);
+  assert.equal(tileStatus(p, usageTile(0x0c, 0xe2), 'hold', ctx(0)).ok, true);
   assert.equal(tileStatus(p, tile('l-to-2'), 'hold', ctx(0)).ok, false);
+  assert.match(tileStatus(p, tile('l-to-2'), 'hold', ctx(0)).reason, /Hold accepts a layer active while held \(MO\), a key or a shortcut/);
   p = applyTile(p, key(0xe1), 'hold', ctx(0));
   assert.equal(p.hold, 'LSHIFT');
   assert.equal(isModTapPicker(p), true);

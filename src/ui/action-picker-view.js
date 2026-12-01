@@ -12,15 +12,26 @@
  *   onClearSlot(slot), onToggleModifier(mod), onSpecial(kind), onRevert() }`,
  *   plus, optionally, `doubleTap` (« Double tap » slot, after
  *   « Hold »: the `doubleTapOf` state, with `label` = read-only content text
- *   and `termNote` = debug text) and `onToggleDoubleModifier(mod)`. Without
+ *   and `termNote` = debug text) and `onToggleDoubleModifier(mod)`, plus
+ *   `onToggleHoldModifier(mod)` and `onToggleTapHoldModifier(mod)` (chips of
+ *   the hold sides, key hold). Without
  *   `doubleTap`, the slot is not drawn. With an editable double tap, a
  *   « Tap-hold » slot follows (slot key `'tapHold'`, ids `#kp-slot-taphold`,
  *   `#kp-clear-taphold`; the hold of the double-tap picker), and, in debug mode,
- *   `doubleTap.tapHoldNote` (the bytes). Optionally `delay` (`keyDelayOf`
+ *   `doubleTap.tapHoldNote` (the bytes). When the double tap keeps any
+ *   tap-hold out (none, a layer, a media key, modifiers), the slot shows an
+ *   amber warning icon next to its name (`#kp-taphold-warn`, popover
+ *   `#kp-taphold-needs`: « Needs a double tap » and why, also the slot's
+ *   accessible description) and, while it is selected, a notice under the slots
+ *   (`#kp-taphold-blocked`, role="status") explains why, with a button
+ *   `#kp-choose-double` calling `onChooseDouble()` (default:
+ *   `onSelectSlot('double')`). Optionally `delay` (`keyDelayOf`
  *   state) and `onDelay(ms)`: « Delay (ms) » control (number field
  *   `#kp-delay`, presets `#kp-delay-<ms>`, the read value `#kp-delay-read` when it is
  *   writable and not a fixed preset), drawn only when the key has a hold or a
- *   double tap; a hint when a term read lies outside 100..1000 ms. An empty or
+ *   double tap; its explanation behind an ⓘ (`#kp-delay-info-btn`, text
+ *   `#kp-delay-hint`, the field's description); a visible hint when a term
+ *   read lies outside 100..1000 ms or the delay can't be edited. An empty or
  *   non-numeric entry puts the field back to the current value.
  * - `actionLibraryView(props) → HTMLElement` and `libraryBodyView(props)` (the
  *   body alone, re-rendered while typing the search without touching the
@@ -41,8 +52,22 @@
  * shortcut and the panel buttons show the icon left of the label. In debug
  * mode, no icon replaces a text.
  *
- * Mod-tap (hold = a modifier): the « Hold » slot hint says so and, in debug
- * mode, a note gives the encoding.
+ * Slot help: a slot's explanation (and, in debug mode, its encoding notes)
+ * is not shown under the card but behind a small ⓘ button next to the slot
+ * name (`hint-popover.js`; button `#<slot id>-info-btn`, aria-label « About
+ * <slot> », popover `#<slot id>-info`, also the slot button's accessible
+ * description). « Tap » and the gesture « Action » have no explanation, so
+ * no ⓘ.
+ *
+ * Mod-tap (hold = a modifier): the « Hold » slot explanation says so and, in
+ * debug mode, a note gives the encoding.
+ *
+ * Key hold (hold = any key or shortcut, verified on the keyboard on
+ * 2026-12-01): « Hold » and « Tap-hold » get their own modifier chips once
+ * they hold a key or a modifier (`holdChipsOffered`; ids
+ * `kp-hold-mod-<name>`, `kp-th-mod-<name>`; callbacks `onToggleHoldModifier(mod)`
+ * and `onToggleTapHoldModifier(mod)`), the combination drawn with modifier
+ * icons and, in debug mode, an encoding note.
  *
  * Accessibility: tiles use roving tabindex (a single one in the Tab order,
  * arrows to move, Home/End); incompatible tiles are `aria-disabled`
@@ -50,6 +75,7 @@
  */
 
 import { h } from './dom.js';
+import { hintPopoverView } from './hint-popover.js';
 import { usageName } from '../protocol/hid.js';
 import { toHex } from '../protocol/bytes.js';
 import { EDITOR_MODIFIERS, KEY_MODIFIERS } from './editor-model.js';
@@ -62,7 +88,12 @@ import {
   doubleModifierStatus,
   doubleTapAvailable,
   tapHoldAvailable,
+  tapHoldDoubleBlocker,
+  tapHoldModifierStatus,
   holdAvailable,
+  holdChipsOffered,
+  holdModifierStatus,
+  isKeyHoldPicker,
   isModTapPicker,
   modifierStatus,
   pickerAction,
@@ -79,6 +110,23 @@ import { t } from '../i18n/index.js';
 
 /** HID name of the tap key (for a combination label). */
 const usageNameOfTap = (picker) => usageName(picker.tap.page, picker.tap.usage);
+
+/** Combination parts of a key hold (modifier icons + key), normal mode, or null. */
+function holdParts(picker, debug) {
+  if (debug || !isKeyHoldPicker(picker) || !picker.hold.mods.length) return null;
+  return comboParts(picker.hold.page, picker.hold.usage, picker.hold.mods);
+}
+
+/**
+ * Description of a hold side (« Hold », « Tap-hold »): a recognised shortcut
+ * is named (« Copy (Ctrl+C) pressed while the key is held »),
+ * else the slot title.
+ */
+function holdDescription(icon, picker, view) {
+  if (!icon?.shortcut || !isKeyHoldPicker(picker)) return view.title;
+  const combo = comboLabel(picker.hold.mods, usageName(picker.hold.page, picker.hold.usage));
+  return t('picker.slot.keyHoldTitle', { key: t('picker.view.shortcutDescribed', { label: icon.shortcut.label, combo }) });
+}
 
 /** Panel text button: icon on the left, then the label. Shared with the gesture panel. */
 export function iconLabelView(iconId, label) {
@@ -110,12 +158,57 @@ export function slotTileView({ icon, shown, empty = false, parts = null }) {
 }
 
 /**
- * Slot card of a panel (Keymap « Tap » / « Hold », gesture « Action »): the
- * select button (name and tile), the ✕ (`clear`: `{ id, aria, title, disabled,
- * onClick }` or null) and `children` (chips, hint). Shared with the gesture panel
- * so both panels have the same structure.
+ * Help popovers of a slot card: ⓘ with `info` (nodes or text; null: none) and
+ * an amber warning with `warning` (`{ text, label, panelId? }` or null). Returns
+ * the buttons (next to the name), the panels (end of the card) and the panel ids
+ * (the slot's accessible description).
  */
-export function slotCardView({ slotKey, id, name, active, tile, ariaDesc, titleDesc, onSelect = null, clear = null, children = null, badge = null, ariaName = name, disabled = false }) {
+function slotHelp({ id, name, info, warning }) {
+  const help = info ? hintPopoverView({ buttonId: `${id}-info-btn`, panelId: `${id}-info`, icon: 'info', label: t('picker.view.aboutSlot', { name }), content: info }) : null;
+  const warn = warning
+    ? hintPopoverView({ buttonId: `${id}-warn-btn`, panelId: warning.panelId ?? `${id}-warn`, icon: 'warning', label: warning.label, content: warning.text, warn: true })
+    : null;
+  const parts = [help, warn].filter(Boolean);
+  return {
+    buttons: parts.map((x) => x.button),
+    panels: parts.map((x) => x.panel),
+    describedBy: parts.length ? parts.map((x) => x.panel.getAttribute('id')).join(' ') : null,
+  };
+}
+
+/** Panel paragraphs of a slot's help: the explanation, then (debug mode) the notes in monospace. */
+function helpContent(hint, notes = []) {
+  return [hint ? h('p', { class: 'slot-hint' }, hint) : null, ...notes.filter(Boolean).map((n) => (typeof n === 'string' ? h('p', { class: 'slot-hint debug-only mono' }, n) : n))].filter(Boolean);
+}
+
+/**
+ * Slot card of a panel (Keymap « Tap » / « Hold », gesture « Action »): the
+ * slot name (with `badge`, e.g. an icon, and the help icons), the select
+ * button (the tile; its hit area covers the whole row, name included), the ✕
+ * (`clear`: `{ id, aria, title, disabled, onClick }` or null) and `children`
+ * (chips). `info` (nodes or text) goes behind an ⓘ next to the name and
+ * `warning` (`{ text, label, panelId? }`) behind an amber warning icon (see
+ * `slotHelp`); both are the slot's accessible description. Shared with the
+ * gesture panel so both panels have the same structure.
+ */
+export function slotCardView({
+  slotKey,
+  id,
+  name,
+  active,
+  tile,
+  ariaDesc,
+  titleDesc,
+  onSelect = null,
+  clear = null,
+  children = null,
+  badge = null,
+  ariaName = name,
+  disabled = false,
+  info = null,
+  warning = null,
+}) {
+  const help = slotHelp({ id, name, info, warning });
   // Without `onSelect` (a single slot, e.g. a gesture): same look, but not a button (no click, no aria-pressed).
   const select = onSelect
     ? h(
@@ -126,10 +219,10 @@ export function slotCardView({ slotKey, id, name, active, tile, ariaDesc, titleD
           class: 'slot-select',
           'aria-pressed': String(active),
           'aria-label': t(active ? 'picker.view.slotAriaActive' : 'picker.view.slotAria', { name: ariaName, desc: ariaDesc }),
+          'aria-describedby': help.describedBy,
           title: t(active ? 'picker.view.slotTitleActive' : 'picker.view.slotTitle', { name, desc: titleDesc }),
           onclick: onSelect,
         },
-        h('span', { class: 'slot-name' }, name, badge),
         tile,
       )
     : h(
@@ -140,9 +233,9 @@ export function slotCardView({ slotKey, id, name, active, tile, ariaDesc, titleD
           role: 'group',
           'aria-disabled': disabled ? 'true' : null,
           'aria-label': t('picker.view.slotAria', { name: ariaName, desc: ariaDesc }),
+          'aria-describedby': help.describedBy,
           title: t('picker.view.slotAria', { name, desc: titleDesc }),
         },
-        h('span', { class: 'slot-name' }, name, badge),
         tile,
       );
   return h(
@@ -151,6 +244,8 @@ export function slotCardView({ slotKey, id, name, active, tile, ariaDesc, titleD
     h(
       'div',
       { class: 'slot-row' },
+      // Decorative copy of the name (the select button's aria-label names the slot); the help buttons sit on top.
+      h('span', { class: 'slot-name' }, h('span', { class: 'slot-label', 'aria-hidden': 'true' }, name), badge, help.buttons),
       select,
       clear
         ? h(
@@ -161,10 +256,11 @@ export function slotCardView({ slotKey, id, name, active, tile, ariaDesc, titleD
         : null,
     ),
     children,
+    help.panels,
   );
 }
 
-function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSelectSlot, onClearSlot, children = null, badge = null }) {
+function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSelectSlot, onClearSlot, children = null, badge = null, ariaName = undefined, info = null }) {
   const view = slotView(picker, slot, { debug });
   const active = slot === activeSlot;
   const unsupported = slot === 'tap' && !picker.supported;
@@ -172,18 +268,28 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
   const name = SLOT_NAMES[slot];
   const icon = view.empty || unsupported ? null : pickerSlotIcon(picker, slot, { debug });
   // Combination without a recognised shortcut: modifier icons + key (normal mode).
-  const parts = !debug && !icon && slot === 'tap' && picker.tap?.type === 'usage' && picker.mods.length ? comboParts(picker.tap.page, picker.tap.usage, picker.mods) : null;
-  const described = slotDescription(icon, picker, unsupported ? currentLabel : view.title);
+  const parts =
+    slot === 'hold'
+      ? icon
+        ? null
+        : holdParts(picker, debug)
+      : !debug && !icon && slot === 'tap' && picker.tap?.type === 'usage' && picker.mods.length
+        ? comboParts(picker.tap.page, picker.tap.usage, picker.mods)
+        : null;
+  // A recognised shortcut on the hold: its name, as on the tap.
+  const described = slot === 'hold' ? holdDescription(icon, picker, view) : slotDescription(icon, picker, unsupported ? currentLabel : view.title);
   return slotCardView({
     slotKey: slot,
     id: `kp-slot-${slot}`,
     name,
+    ariaName: ariaName ?? name,
     active,
     tile: slotTileView({ icon, shown, empty: view.empty && !unsupported, parts }),
     ariaDesc: !unsupported && view.empty ? t('picker.view.slotEmpty') : described,
     titleDesc: described,
     onSelect: () => onSelectSlot(slot),
     badge,
+    info,
     clear:
       view.empty || unsupported
         ? null
@@ -205,7 +311,7 @@ function slotBlock({ slot, picker, activeSlot, currentLabel, locked, debug, onSe
  */
 function doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot, onToggleDoubleModifier }) {
   const name = SLOT_NAMES.double;
-  const note = debug && doubleTap.termNote ? h('p', { class: 'slot-hint debug-only mono' }, doubleTap.termNote) : null;
+  const note = debug && doubleTap.termNote ? doubleTap.termNote : null;
   if (!doubleTapAvailable(doubleTap)) {
     const shown = doubleTap.status === 'unsupported' || doubleTap.status === 'locked' ? doubleTap.label ?? '?' : '';
     const desc = shown ? t('picker.view.doubleReadOnly', { label: shown, reason: doubleTap.reason }) : doubleTap.reason;
@@ -218,7 +324,9 @@ function doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, on
       tile: slotTileView({ shown: shown || '—', empty: false }),
       ariaDesc: desc,
       titleDesc: desc,
-      children: [h('p', { class: 'slot-hint' }, doubleTap.reason), note],
+      // Why it is disabled: a state, kept visible (the debug encoding note goes behind the ⓘ).
+      children: h('p', { class: 'slot-hint' }, doubleTap.reason),
+      info: note ? helpContent(null, [note]) : null,
     });
   }
   const picker = doubleTap.picker ?? { supported: false, tap: null, mods: [], hold: null };
@@ -255,9 +363,8 @@ function doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, on
         onToggleModifier: onToggleDoubleModifier,
         modifiers: KEY_MODIFIERS,
       }),
-      h('p', { class: 'slot-hint' }, view.empty ? t('picker.view.doubleHintEmpty') : t('picker.view.doubleHint')),
-      note,
     ],
+    info: helpContent(view.empty ? t('picker.view.doubleHintEmpty') : t('picker.view.doubleHint'), [note]),
   });
 }
 
@@ -265,24 +372,43 @@ function doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, on
  * « Tap-hold » slot: the hold of the double-tap picker, same tiles as « Hold ».
  * Drawn only with an editable double tap; its icon next to the name.
  */
-function tapHoldBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot }) {
+function tapHoldBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot, onToggleTapHoldModifier }) {
   const picker = doubleTap.picker ?? { supported: false, tap: null, mods: [], hold: null };
   const view = slotView(picker, 'hold', { debug });
   const icon = view.empty ? null : pickerSlotIcon(picker, 'hold', { debug });
   const badge = actionIcon('tap-hold', { className: 'action-icon slot-name-icon' });
-  const note = debug && doubleTap.tapHoldNote ? h('p', { class: 'slot-hint debug-only mono' }, doubleTap.tapHoldNote) : null;
+  const notes = debug ? [doubleTap.tapHoldNote] : [];
+  const described = holdDescription(icon, picker, view);
+  // The double tap keeps any tap-hold out: an amber warning icon next to the name; its popover says why
+  // (also the slot's accessible description, so not repeated in the select button's tooltip).
+  const blocker = tapHoldDoubleBlocker(doubleTap);
   return slotCardView({
     slotKey: 'tapHold',
     id: 'kp-slot-taphold',
     name: SLOT_NAMES.tapHold,
     active: activeSlot === 'tapHold',
-    tile: slotTileView({ icon, shown: view.label, empty: view.empty }),
-    ariaDesc: view.empty ? t('picker.view.slotEmpty') : view.title,
-    titleDesc: view.title,
+    tile: slotTileView({ icon, shown: view.label, empty: view.empty, parts: icon ? null : holdParts(picker, debug) }),
+    ariaDesc: view.empty ? t('picker.view.slotEmpty') : described,
+    titleDesc: described,
     onSelect: () => onSelectSlot('tapHold'),
     badge,
+    info: helpContent(view.empty ? t('picker.view.tapHoldHintEmpty') : t('picker.view.tapHoldHint'), notes),
+    warning: blocker
+      ? { panelId: 'kp-taphold-needs', label: t('picker.view.tapHoldNeedsDoubleAria'), text: `${t('picker.view.tapHoldNeedsDouble')} ${t(`picker.view.tapHoldBlocked.${blocker}`)}` }
+      : null,
     clear: view.empty ? null : { id: 'kp-clear-taphold', aria: t('picker.view.clearTapHoldAria'), title: t('picker.view.clearTapHoldTitle'), disabled: locked, onClick: () => onClearSlot('tapHold') },
-    children: [h('p', { class: 'slot-hint' }, view.empty ? t('picker.view.tapHoldHintEmpty') : t('picker.view.tapHoldHint')), note],
+    children: [
+      holdChipsOffered(picker)
+        ? modifierPillsView({
+            idPrefix: 'kp-th',
+            statusOf: (m) => tapHoldModifierStatus(doubleTap, m),
+            ariaLabel: t('picker.view.tapHoldModifiersAria'),
+            locked,
+            onToggleModifier: onToggleTapHoldModifier,
+            modifiers: KEY_MODIFIERS,
+          })
+        : null,
+    ],
   });
 }
 
@@ -322,15 +448,27 @@ export function modifierPillsView({ idPrefix, statusOf, ariaLabel, locked, onTog
   );
 }
 
-/** « Hold » slot: a layer (MO) or a modifier (mod-tap: hint, debug encoding note). */
-function holdBlock(common) {
-  const { picker, debug } = common;
+/**
+ * « Hold » slot: a layer (MO), a modifier (mod-tap) or a key or shortcut (key
+ * hold), with its explanation and, in debug mode, the encoding note behind
+ * the ⓘ; its own modifier chips.
+ */
+function holdBlock({ onToggleHoldModifier, ...common }) {
+  const { picker, debug, locked } = common;
   const modTap = isModTapPicker(picker);
-  const hint = picker.hold === null || picker.hold === undefined ? t('picker.view.holdHintEmpty') : modTap ? t('picker.view.holdHintMod') : t('picker.view.holdHint');
+  const keyHold = isKeyHoldPicker(picker);
+  const hint =
+    picker.hold === null || picker.hold === undefined
+      ? t('picker.view.holdHintEmpty')
+      : keyHold
+        ? t('picker.view.holdHintKey')
+        : modTap
+          ? t('picker.view.holdHintMod')
+          : t('picker.view.holdHint');
   let note = null;
-  if (modTap && debug) {
+  if ((modTap || keyHold) && debug) {
     try {
-      note = h('p', { class: 'slot-hint debug-only mono' }, t('picker.view.modTapNote', { hex: toHex(pickerAction(picker, {})) }));
+      note = t(keyHold ? 'picker.view.keyHoldNote' : 'picker.view.modTapNote', { hex: toHex(pickerAction(picker, {})) });
     } catch {
       note = null;
     }
@@ -338,7 +476,19 @@ function holdBlock(common) {
   return slotBlock({
     ...common,
     slot: 'hold',
-    children: [h('p', { class: 'slot-hint' }, hint), note],
+    info: helpContent(hint, [note]),
+    children: [
+      holdChipsOffered(picker)
+        ? modifierPillsView({
+            idPrefix: 'kp-hold',
+            statusOf: (m) => holdModifierStatus(picker, m),
+            ariaLabel: t('picker.view.holdModifiersAria'),
+            locked,
+            onToggleModifier: onToggleHoldModifier,
+            modifiers: KEY_MODIFIERS,
+          })
+        : null,
+    ],
   });
 }
 
@@ -374,13 +524,25 @@ function delayBlock({ delay, locked, debug, onDelay }) {
     t('picker.view.delayRange', { min: TAPPING_TERM_MIN, max: TAPPING_TERM_MAX }),
   ].filter(Boolean);
   const terms = { wire: dash(delay.terms.wire), hold: dash(delay.terms.hold), shadow: dash(delay.terms.shadow) };
+  // Explanation (and debug notes) behind the ⓘ; `#kp-delay-hint` stays the field's description.
+  const help = hintPopoverView({
+    buttonId: 'kp-delay-info-btn',
+    panelId: 'kp-delay-info',
+    icon: 'info',
+    label: t('picker.view.aboutSlot', { name: t('picker.view.delayLabel') }),
+    content: [
+      h('p', { class: 'slot-hint', id: 'kp-delay-hint' }, hints.join(' ')),
+      debug && !delay.consistent ? h('p', { class: 'slot-hint debug-only' }, t('picker.view.delayMismatch', terms)) : null,
+      debug ? h('p', { class: 'slot-hint debug-only mono' }, t('picker.view.delayNote', terms)) : null,
+    ],
+  });
   return h(
     'div',
     { class: 'slot delay', role: 'group', 'aria-label': t('picker.view.delayGroupAria') },
     h(
       'div',
       { class: 'slot-row' },
-      h('label', { for: 'kp-delay', class: 'slot-name' }, t('picker.view.delayLabel')),
+      h('span', { class: 'slot-name' }, h('label', { for: 'kp-delay', class: 'slot-label' }, t('picker.view.delayLabel')), help.button),
       h('input', {
         type: 'number',
         id: 'kp-delay',
@@ -404,11 +566,27 @@ function delayBlock({ delay, locked, debug, onDelay }) {
         ? preset(delay.readValue, 'kp-delay-read', t('picker.view.delayPresetRead', { ms: delay.readValue }), t('picker.view.delayPresetReadTitle', { ms: delay.readValue }))
         : null,
     ),
-    h('p', { class: 'slot-hint', id: 'kp-delay-hint' }, hints.join(' ')),
+    // States (not explanations): kept visible.
     outOfRange === undefined ? null : h('p', { class: 'slot-hint' }, t('picker.view.delayOutOfRange', { value: outOfRange, min: TAPPING_TERM_MIN, max: TAPPING_TERM_MAX })),
     delay.editable ? null : h('p', { class: 'slot-hint' }, delay.reason),
-    debug && !delay.consistent ? h('p', { class: 'slot-hint debug-only' }, t('picker.view.delayMismatch', terms)) : null,
-    debug ? h('p', { class: 'slot-hint debug-only mono' }, t('picker.view.delayNote', terms)) : null,
+    help.panel,
+  );
+}
+
+/**
+ * Notice under the slots while « Tap-hold » is selected but the double tap keeps
+ * any tap-hold out (`tapHoldDoubleBlocker`): why, and a button selecting
+ * « Double tap » (`#kp-choose-double`). Null otherwise.
+ */
+function tapHoldBlockedNotice({ doubleTap, activeSlot, onChooseDouble }) {
+  if (activeSlot !== 'tapHold' || !doubleTap) return null;
+  const blocker = tapHoldDoubleBlocker(doubleTap);
+  if (!blocker) return null;
+  return h(
+    'div',
+    { id: 'kp-taphold-blocked', class: 'notice taphold-blocked', role: 'status' },
+    h('p', {}, `${t('picker.view.tapHoldBlockedIntro')} ${t(`picker.view.tapHoldBlocked.${blocker}`)}`),
+    h('button', { type: 'button', id: 'kp-choose-double', title: t('picker.view.tapHoldChooseDoubleTitle'), onclick: onChooseDouble }, t('picker.view.tapHoldChooseDouble')),
   );
 }
 
@@ -428,6 +606,9 @@ export function keyPickerView({
   onRevert,
   doubleTap = null,
   onToggleDoubleModifier = () => {},
+  onToggleHoldModifier = () => {},
+  onToggleTapHoldModifier = () => {},
+  onChooseDouble = null,
   delay = null,
   onDelay = () => {},
 }) {
@@ -445,11 +626,12 @@ export function keyPickerView({
         slot: 'tap',
         children: modifierPillsView({ idPrefix: 'kp', statusOf: (m) => modifierStatus(picker, m), ariaLabel: t('picker.view.modifiersAria'), locked, onToggleModifier, modifiers: KEY_MODIFIERS }),
       }),
-      holdAvailable(picker) ? holdBlock(common) : null,
+      holdAvailable(picker) ? holdBlock({ ...common, onToggleHoldModifier }) : null,
       doubleTap ? doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot, onToggleDoubleModifier }) : null,
-      doubleTap && tapHoldAvailable(doubleTap) ? tapHoldBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot }) : null,
+      doubleTap && tapHoldAvailable(doubleTap) ? tapHoldBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot, onToggleTapHoldModifier }) : null,
       delay?.available ? delayBlock({ delay, locked, debug, onDelay }) : null,
     ),
+    tapHoldBlockedNotice({ doubleTap, activeSlot, onChooseDouble: onChooseDouble ?? (() => onSelectSlot('double')) }),
     error ? h('p', { class: 'error', role: 'alert' }, error) : null,
     h(
       'div',
@@ -493,8 +675,13 @@ function sameTap(picker, activeSlot, t) {
   if (activeSlot === 'double') return sameTap({ ...picker, hold: null }, 'tap', t);
   if (activeSlot === 'tapHold') return sameTap(picker, 'hold', t);
   if (activeSlot === 'hold') {
-    if (t.type === 'usage') return isModTapPicker(picker) && usageName(t.page, t.usage) === picker.hold;
-    return t.type === 'layer' && (t.action ?? 'mo') === 'mo' && picker.hold === t.layer;
+    const hold = picker?.hold;
+    if (t.type === 'usage') {
+      if (isKeyHoldPicker(picker)) return hold.page === t.page && hold.usage === t.usage && hold.mods.length === 0;
+      return isModTapPicker(picker) && usageName(t.page, t.usage) === hold;
+    }
+    if (t.type === 'shortcut') return isKeyHoldPicker(picker) && hold.page === t.page && hold.usage === t.usage && hold.mods.join() === t.mods.join();
+    return t.type === 'layer' && (t.action ?? 'mo') === 'mo' && hold === t.layer;
   }
   const tap = picker?.tap;
   if (!tap) return false;

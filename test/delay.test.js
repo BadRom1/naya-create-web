@@ -18,7 +18,7 @@ import {
   encodeKey,
   encodeModTap,
   holdTapTermOf,
-  isExperimentalTerm,
+  isNonDefaultTerm,
   isWritableTerm,
   parseLayerStream,
   withTappingTerm,
@@ -102,8 +102,8 @@ test('withTappingTerm: every term field of an action, only the term bytes', () =
   assert.deepEqual([TAPPING_TERM_MIN, TAPPING_TERM_MAX], [100, 1000]);
   for (const ms of [100, 200, 1000]) assert.equal(isWritableTerm(ms), true, String(ms));
   for (const ms of [0, 99, 1001, 250.5, Number.NaN, '200']) assert.equal(isWritableTerm(ms), false, String(ms));
-  assert.equal(isExperimentalTerm(200), false);
-  assert.equal(isExperimentalTerm(250), true);
+  assert.equal(isNonDefaultTerm(200), false);
+  assert.equal(isNonDefaultTerm(250), true);
 });
 
 // ---------------------------------------------------------------------------
@@ -171,8 +171,8 @@ test('keyDelayOf: only for a key with a hold and/or a double tap', () => {
   assert.match(plain.reason, /hold or a double tap/);
   const held = keyDelayOf({ reference: original, target: original, layer: 0, index: HOLD_KEY });
   assert.deepEqual(
-    { available: held.available, value: held.value, readValue: held.readValue, hold: held.hold, double: held.double, consistent: held.consistent, editable: held.editable, experimental: held.experimental },
-    { available: true, value: 200, readValue: 200, hold: true, double: false, consistent: true, editable: true, experimental: undefined },
+    { available: held.available, value: held.value, readValue: held.readValue, hold: held.hold, double: held.double, consistent: held.consistent, editable: held.editable },
+    { available: true, value: 200, readValue: 200, hold: true, double: false, consistent: true, editable: true },
   );
   const dt = keyDelayOf({ reference: original, target: withDoubleTap(), layer: 2, index: KEY });
   assert.equal(dt.double, true);
@@ -538,7 +538,7 @@ test('view: « Read » preset only for a writable value that is not a fixed pres
 test('view: French label, no experimental marking on the delay; no « exp. » badge style left', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
-  // The tap-hold, the last feature marked « exp. », was verified on 2026-12-01: no badge style left.
+  // Key holds were verified on the keyboard (2026-12-01): the badge and its style are gone.
   assert.doesNotMatch(css, /\.exp-badge/);
   setLocale('fr');
   try {

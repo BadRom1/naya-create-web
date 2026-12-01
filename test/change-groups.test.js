@@ -1,4 +1,4 @@
-// "Changes" drawer, normal mode: changes grouped by area (layer, LED colors,
+// "Changes" dialog, normal mode: changes grouped by area (layer, LED colors,
 // layer effects, module, other), each group with its count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -95,7 +95,7 @@ test('change groups: French titles, counts and lines', () => {
   }
 });
 
-test('drawer (normal mode): a heading with its count per group, then its lines; debug mode unchanged', () => {
+test('changes dialog (normal mode): a heading with its count per group, then its lines; debug mode unchanged', () => {
   setLocale('en');
   const target = editedTarget();
   const groups = changeGroups(compareProfiles(original, target), { reference: original, target });

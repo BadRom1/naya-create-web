@@ -21,6 +21,10 @@
  * - the hold accepts a momentary layer (MO) or one modifier key
  *   (mod-tap) (the « Basic »
  *   modifier tiles, 0xE0..0xE7); only on a key tap without modifier;
+ * - the hold also accepts any other key tile (keyboard page, media key) and
+ *   any shortcut tile, with its own modifier chips (keyboard page only:
+ *   `holdModifierStatus`, `toggleHoldModifier`) (key hold: a letter and a
+ *   shortcut verified on the keyboard on 2026-12-01);
  * - reassigning the read value reuses the read record as is (empty plan).
  *
  * Picker state: `{ supported, tap, mods, hold }` with
@@ -28,7 +32,10 @@
  * `{ type: 'trans' }` | `{ type: 'none' }` | null (non-representable action),
  * `action` = `'mo'` | `'sticky'` | `'to'` | `'toggle'` (`LAYER_KINDS`),
  * `mods` = modifiers (`KEY_MODIFIERS`), `hold` = hold layer (MO, a number), hold
- * modifier (mod-tap, a `KEY_MODIFIERS` name such as `'LSHIFT'`) or null.
+ * modifier (mod-tap, a `KEY_MODIFIERS` name such as `'LSHIFT'`), hold key
+ * (key hold, `{ page, usage, mods }`) or null. A hold key that is
+ * a bare modifier key (keyboard page, 0xE0..0xE7, no modifier) is always
+ * normalised to the modifier name (the mod-tap).
  *
  * Public API:
  * - `PICKER_TABS`: tabs `[{ key, label }]`.
@@ -41,7 +48,12 @@
  *   `pickerAction(picker, ctx) → Uint8Array` (via `buildAction`).
  * - `tileStatus(picker, tile, slot, ctx) → { ok, reason }`; `applyTile(picker, tile, slot, ctx) → picker`.
  * - `holdAvailable(picker)`: the « Hold » slot is offered; `isModTapPicker(picker)`:
- *   the hold is a modifier (mod-tap).
+ *   the hold is a modifier (mod-tap); `isKeyHoldPicker(picker)`: the hold is a
+ *   key or shortcut (key hold).
+ * - `holdChipsOffered(picker)`: the hold holds a key or a modifier (its chips are drawn);
+ *   `holdModifierStatus(picker, mod)`, `toggleHoldModifier(picker, mod) → picker`:
+ *   modifier chips of the « Hold » slot (a key hold of the keyboard page, a
+ *   modifier hold included; never a layer, a media key or an empty hold).
  * - `modifierStatus(picker, mod) → { ok, pressed, reason }`; `toggleModifier(picker, mod) → picker`.
  * - `clearSlot(picker, slot) → picker`; `specialStatus(kind, ctx)`; `setSpecial(picker, kind, ctx) → picker`.
  * - `slotView(picker, slot, { debug }) → { label, title, empty }`: displayed content of a slot.
@@ -81,11 +93,19 @@
  * hold-tap whose hold side is the tap-hold and whose tap side is the double
  * tap (§9.2: pair (double_tap, tap_hold)), with the key's term. A plain
  * tap-hold alone would serialise like a double tap, so a tap-hold needs a
- * double tap that is a key without modifier (same rules as « Hold »: MO layer
- * or one modifier key; same tap rules as a hold-tap):
+ * double tap that is a key without modifier (same rules as « Hold »: MO layer,
+ * one modifier key or any key or shortcut with its chips;
+ * same tap rules as a hold-tap):
  * - `tapHoldAvailable(dt)`: the slot is offered (the double tap is editable);
  * - `tapHoldTileStatus(dt, tile, ctx)`, `applyTapHoldTile(dt, tile, ctx) → picker`
  *   (the new double-tap picker, for `assignKeyPair(…, { double })`);
+ * - `tapHoldDoubleBlocker(dt) → null | 'missing' | 'notKey' | 'media' | 'modifiers'`:
+ *   why the double tap keeps any tap-hold out (no double tap, a layer, a media
+ *   key, modifiers), for the panel notice; null when the slot is not offered
+ *   or the double tap allows a tap-hold (tile-independent, same tests as
+ *   `tapHoldTileStatus`);
+ * - `tapHoldModifierStatus(dt, mod)`, `toggleTapHoldModifier(dt, mod) → picker`:
+ *   modifier chips of the « Tap-hold » slot (same rules as `holdModifierStatus`);
  * - `clearTapHold(dt) → picker`: the double tap without its tap-hold.
  *
  * Delay (per-key tapping term, 200 ms by default):
@@ -119,6 +139,7 @@ import {
   encodeNone,
   holdTapTermOf,
   isDoubleTapWrapper,
+  isHoldRefusedUsage,
   isNoneAction,
   isWritableTerm,
   unwrapDoubleTap,
@@ -127,7 +148,17 @@ import {
 } from '../protocol/records.js';
 import { bytesEqual } from '../protocol/bytes.js';
 import { secondSlotIndex, setKeyPair } from '../model/profile.js';
-import { KEY_MODIFIERS, LAYER_KINDS, buildAction, editorStateFromAction, isLayerKind, modifierOfUsage, sameEditorState, usageOptions } from './editor-model.js';
+import {
+  KEY_MODIFIERS,
+  LAYER_KINDS,
+  buildAction,
+  editorStateFromAction,
+  isLayerKind,
+  modifierOfUsage,
+  sameEditorState,
+  usageOfModifier,
+  usageOptions,
+} from './editor-model.js';
 import { plainUsageName } from './format.js';
 import { KEY_LAYOUT } from './layout.js';
 import { getLocale, hasKey, localizedError, t } from '../i18n/index.js';
@@ -432,6 +463,8 @@ export function pickerFromAction(action, ctx) {
       return { supported: true, tap: { type: 'usage', page: ed.page, usage: ed.usage }, mods: [], hold: ed.layer };
     case 'modtap':
       return { supported: true, tap: { type: 'usage', page: ed.page, usage: ed.usage }, mods: [], hold: ed.holdMod };
+    case 'keyhold':
+      return { supported: true, tap: { type: 'usage', page: ed.page, usage: ed.usage }, mods: [], hold: normalizeHold({ ...ed.holdKey }) };
     case 'trans':
       return { supported: true, tap: { type: 'trans' }, mods: [], hold: null };
     case 'none':
@@ -448,6 +481,10 @@ export function pickerToEditorState(p) {
   switch (tap.type) {
     case 'usage':
       if (isModTapPicker(p)) return { kind: 'modtap', page: tap.page, usage: tap.usage, mods: [], holdMod: p.hold };
+      if (isKeyHoldPicker(p)) {
+        const hold = p.hold;
+        return { kind: 'keyhold', page: tap.page, usage: tap.usage, mods: [], holdKey: { page: hold.page, usage: hold.usage, mods: KEY_MODIFIERS.filter((m) => hold.mods.includes(m)) } };
+      }
       if (p.hold !== null && p.hold !== undefined) return { kind: 'holdtap', page: tap.page, usage: tap.usage, mods: [], layer: p.hold };
       if (p.mods.length) return { kind: 'combo', page: tap.page, usage: tap.usage, mods: KEY_MODIFIERS.filter((m) => p.mods.includes(m)) };
       return { kind: 'key', page: tap.page, usage: tap.usage, mods: [] };
@@ -477,8 +514,47 @@ const hasHold = (p) => p?.hold !== null && p?.hold !== undefined;
 /** The hold is a modifier (mod-tap), not a layer. */
 export const isModTapPicker = (p) => typeof p?.hold === 'string';
 
-/** Hold modifier of a library tile: a modifier key tile (keyboard page, 0xE0..0xE7), else null. */
-const holdModifierOf = (tile) => (tile?.type === 'usage' ? modifierOfUsage(tile.page, tile.usage) : null);
+/** A hold key (`{ page, usage, mods }`): any key or shortcut, the key hold. */
+const isHoldKey = (hold) => typeof hold === 'object' && hold !== null;
+
+/** The hold is a key or shortcut other than a bare modifier key (key hold). */
+export const isKeyHoldPicker = (p) => isHoldKey(p?.hold);
+
+/**
+ * A hold key that is a bare modifier key (keyboard page, 0xE0..0xE7, no
+ * modifier) becomes the modifier name (verified mod-tap form); anything else
+ * is returned as is (modifiers in `KEY_MODIFIERS` order).
+ */
+function normalizeHold(hold) {
+  if (!isHoldKey(hold)) return hold;
+  const mods = KEY_MODIFIERS.filter((m) => (hold.mods ?? []).includes(m));
+  const modifier = mods.length === 0 ? modifierOfUsage(hold.page, hold.usage) : null;
+  return modifier ?? { page: hold.page, usage: hold.usage, mods };
+}
+
+/** Hold key (`{ page, usage, mods }`) of a hold: a key hold, or the modifier key of a mod-tap; else null. */
+function holdKeyOf(hold) {
+  if (isHoldKey(hold)) return hold;
+  if (typeof hold === 'string') {
+    const usage = usageOfModifier(hold);
+    return usage === null ? null : { page: PAGE.KEYBOARD, usage, mods: [] };
+  }
+  return null;
+}
+
+/**
+ * Hold for a library tile (key or shortcut), normalised: a key keeps the
+ * modifier chips of the current key hold (keyboard page only, like the tap).
+ */
+function holdFromTile(tile, current) {
+  if (tile.type === 'layer') return tile.layer;
+  if (tile.type === 'shortcut') return normalizeHold({ page: tile.page, usage: tile.usage, mods: [...tile.mods] });
+  const mods = tile.page === PAGE.KEYBOARD && isHoldKey(current) ? current.mods : [];
+  return normalizeHold({ page: tile.page, usage: tile.usage, mods: [...mods] });
+}
+
+/** Tile types the hold side accepts: a layer (MO), a key, a shortcut. */
+const HOLD_TILE_TYPES = new Set(['layer', 'usage', 'shortcut']);
 
 const ok = { ok: true, reason: null };
 // Translated reason (displayed text) and code, to throw a translatable error.
@@ -490,9 +566,10 @@ export function tileStatus(p, tile, slot, ctx = {}) {
   if (tile.type === 'layer' && ctx.layerIndices && !ctx.layerIndices.includes(tile.layer)) return no('picker.reasons.layerMissing', { layer: tile.layer });
   if (slot === 'hold') {
     if (!holdAvailable(p)) return no('picker.reasons.chooseTapFirst');
-    // Hold: MO (verified) or a single modifier key (mod-tap, verified).
-    if (tile.type !== 'layer' && !holdModifierOf(tile)) return no('picker.reasons.holdLayerOnly');
+    // Hold: MO, a single modifier key (mod-tap) or any key or shortcut (key hold: a letter and a shortcut verified).
+    if (!HOLD_TILE_TYPES.has(tile.type)) return no('picker.reasons.holdLayerOnly');
     if (tile.type === 'layer' && (tile.action ?? 'mo') !== 'mo') return no('picker.reasons.holdMoOnly');
+    if (tile.type !== 'layer' && isHoldRefusedUsage(tile.page, tile.usage)) return no('picker.reasons.holdPower');
     if (p.mods.length) return no('picker.reasons.holdNoModifiers');
     return ok;
   }
@@ -508,7 +585,7 @@ export function applyTile(p, tile, slot, ctx = {}) {
   const s = tileStatus(p, tile, slot, ctx);
   if (!s.ok) throw fail(s);
   const base = p?.supported ? p : { ...EMPTY };
-  if (slot === 'hold') return { ...base, supported: true, hold: tile.type === 'layer' ? tile.layer : holdModifierOf(tile) };
+  if (slot === 'hold') return { ...base, supported: true, hold: holdFromTile(tile, base.hold) };
   switch (tile.type) {
     case 'usage': {
       // Keep the modifiers (keyboard page) and the hold: only the key changes.
@@ -533,6 +610,36 @@ export function modifierStatus(p, mod) {
   if (p.tap.page !== PAGE.KEYBOARD) return { ...no('picker.reasons.mediaNoModifiers'), pressed };
   if (hasHold(p)) return { ...no('picker.reasons.holdTakesNoModifier'), pressed };
   return { ok: true, pressed, reason: null };
+}
+
+/**
+ * Modifier chip of a hold side (« Hold », or « Tap-hold » on the double-tap
+ * picker): usable on a key hold of the keyboard page, a modifier hold included
+ * (the chip turns it into a key hold). Never on an empty hold,
+ * a layer or a media key.
+ */
+export function holdModifierStatus(p, mod) {
+  const key = holdKeyOf(p?.hold);
+  const pressed = Boolean(isHoldKey(p?.hold) && p.hold.mods.includes(mod));
+  if (!KEY_MODIFIERS.includes(mod)) return { ...no('picker.reasons.modifierNotOffered'), pressed };
+  if (!hasHold(p)) return { ...no('picker.reasons.chooseHoldFirst'), pressed };
+  if (!key) return { ...no('picker.reasons.holdLayerNoModifiers'), pressed };
+  if (key.page !== PAGE.KEYBOARD) return { ...no('picker.reasons.mediaNoModifiers'), pressed };
+  return { ok: true, pressed, reason: null };
+}
+
+/** The hold side shows its modifier chips: it holds a key or a modifier (not empty, not a layer). */
+export const holdChipsOffered = (p) => holdKeyOf(p?.hold) !== null;
+
+/** Throws RangeError if the chip is disabled; the hold is normalised (no modifier left on a modifier key: mod-tap again). */
+export function toggleHoldModifier(p, mod) {
+  const s = holdModifierStatus(p, mod);
+  if (!s.ok) throw fail(s);
+  const key = holdKeyOf(p.hold);
+  const set = new Set(key.mods);
+  if (set.has(mod)) set.delete(mod);
+  else set.add(mod);
+  return { ...p, hold: normalizeHold({ ...key, mods: KEY_MODIFIERS.filter((m) => set.has(m)) }) };
 }
 
 /** Throws RangeError if the chip is disabled. */
@@ -568,6 +675,13 @@ export function setSpecial(_p, kind, ctx = {}) {
 export function slotView(p, slot, { debug = false } = {}) {
   if (slot === 'hold') {
     if (!hasHold(p)) return { label: '', title: t('picker.slot.holdEmpty'), empty: true };
+    if (isKeyHoldPicker(p)) {
+      const { page, usage, mods } = p.hold;
+      const name = usageNameOf(page, usage);
+      const label = comboLabel(mods, name);
+      const shown = page === PAGE.CONSUMER ? t('picker.mediaTitle', { name: usageHint(name)[0] ?? label }) : label;
+      return { label: debug ? [...mods, name].join('+') : label, title: t('picker.slot.keyHoldTitle', { key: shown }), empty: false };
+    }
     if (isModTapPicker(p)) {
       const label = plainUsageName(p.hold);
       return { label: debug ? p.hold : label, title: t('picker.slot.modTitle', { mod: label }), empty: false };
@@ -694,7 +808,7 @@ export function toggleDoubleModifier(dt, mod) {
 /** The « Tap-hold » slot is offered with an editable « Double tap » slot. */
 export const tapHoldAvailable = (dt) => doubleTapAvailable(dt);
 
-/** Can a tile fill the « Tap-hold » slot? Same tiles as « Hold » (MO layer, one modifier key). */
+/** Can a tile fill the « Tap-hold » slot? Same tiles as « Hold » (MO layer, one modifier key, key or shortcut). */
 export function tapHoldTileStatus(dt, tile, ctx = {}) {
   if (!tapHoldAvailable(dt)) return { ok: false, reason: dt?.reason ?? t('picker.reasons.doubleUnavailableNowhere') };
   const tap = dt.picker?.tap;
@@ -703,17 +817,50 @@ export function tapHoldTileStatus(dt, tile, ctx = {}) {
   if (tap.type !== 'usage') return no('picker.reasons.tapHoldNeedsKey');
   if (tap.page !== PAGE.KEYBOARD) return no('picker.reasons.tapHoldNeedsKeyboardKey');
   if (tile.type === 'layer' && ctx.layerIndices && !ctx.layerIndices.includes(tile.layer)) return no('picker.reasons.layerMissing', { layer: tile.layer });
-  if (tile.type !== 'layer' && !holdModifierOf(tile)) return no('picker.reasons.tapHoldLayerOnly');
+  if (!HOLD_TILE_TYPES.has(tile.type)) return no('picker.reasons.tapHoldLayerOnly');
   if (tile.type === 'layer' && (tile.action ?? 'mo') !== 'mo') return no('picker.reasons.tapHoldMoOnly');
+  if (tile.type !== 'layer' && isHoldRefusedUsage(tile.page, tile.usage)) return no('picker.reasons.tapHoldPower');
   if (dt.picker.mods.length) return no('picker.reasons.tapHoldNoModifiers');
   return ok;
+}
+
+/**
+ * Why the double tap keeps any tap-hold out, whatever the tile: 'missing' (no
+ * double tap), 'notKey' (a layer), 'media' (not a keyboard key), 'modifiers'
+ * (combined with modifiers); null when the slot is not offered or the double
+ * tap allows a tap-hold. Same tests as `tapHoldTileStatus` (which checks the
+ * modifiers after the tile itself, so its tooltips are unchanged).
+ */
+export function tapHoldDoubleBlocker(dt) {
+  if (!tapHoldAvailable(dt)) return null;
+  const tap = dt.picker?.tap;
+  if (!tap || tap.type === 'none') return 'missing';
+  if (tap.type !== 'usage') return 'notKey';
+  if (tap.page !== PAGE.KEYBOARD) return 'media';
+  if (dt.picker.mods?.length) return 'modifiers';
+  return null;
 }
 
 /** New double-tap picker with `tile` as its tap-hold (throws RangeError if refused). */
 export function applyTapHoldTile(dt, tile, ctx = {}) {
   const s = tapHoldTileStatus(dt, tile, ctx);
   if (!s.ok) throw s.code ? fail(s) : localizedError(RangeError, 'picker.reasons.doubleUnavailableNowhere');
-  return { ...dt.picker, supported: true, hold: tile.type === 'layer' ? tile.layer : holdModifierOf(tile) };
+  return { ...dt.picker, supported: true, hold: holdFromTile(tile, dt.picker.hold) };
+}
+
+/** Modifier chip of the « Tap-hold » slot (same rules as `holdModifierStatus`). */
+export function tapHoldModifierStatus(dt, mod) {
+  const pressed = Boolean(isHoldKey(dt?.picker?.hold) && dt.picker.hold.mods.includes(mod));
+  if (!tapHoldAvailable(dt)) return { ok: false, pressed, reason: dt?.reason ?? t('picker.reasons.doubleUnavailableNowhere') };
+  if (!hasHold(dt.picker)) return { ...no('picker.reasons.chooseTapHoldFirst'), pressed };
+  return holdModifierStatus(dt.picker, mod);
+}
+
+/** New double-tap picker with the chip toggled on its tap-hold (throws RangeError if disabled). */
+export function toggleTapHoldModifier(dt, mod) {
+  const s = tapHoldModifierStatus(dt, mod);
+  if (!s.ok) throw s.code ? fail(s) : localizedError(RangeError, 'picker.reasons.doubleUnavailableNowhere');
+  return toggleHoldModifier(dt.picker, mod);
 }
 
 /** The double-tap picker without its tap-hold (the second set goes back to the wrapped plain double tap). */

@@ -1,14 +1,14 @@
 /**
  * @module ui/change-summary
  *
- * Human-readable list of changes (normal mode of the « Modifications » drawer):
+ * Human-readable list of changes (normal mode of the « Modifications » dialog):
  * one line per changed key, then one line per area (module, LED map, layer
  * effects; LEDs switched off are counted on their own line). Pure: computed from `compareProfiles(read, target)`.
  * No index, byte or command name.
  *
  * - `changeSummary(differences, opts) → string[]`: flat list (undo labels, tests).
  * - `changeGroups(differences, opts) → [{ key, title, count, lines }]`: the same
- *   changes grouped by area for the drawer: one group per keymap layer (keys
+ *   changes grouped by area for the dialog: one group per keymap layer (keys
  *   and advanced settings), then LED colors, layer effects, one group per
  *   module name, other changes. `count`: number of differences in the group
  *   (the groups add up to `differences.length`); `lines` omit what the title
@@ -22,6 +22,9 @@
  * Tap-hold (hold side of the second-set pair): its own line,
  * « tap-hold: none → Shift », next to the double-tap line when
  * both change. One second-set difference is counted once (on the first line).
+ *
+ * Key hold (hold or tap-hold = a key or shortcut): a plain line, e.g.
+ * « K → K / hold Ctrl+Alt+K ».
  *
  * Delay (per-key tapping term), compared per term field (wire wrapper,
  * hold-tap, second-set wrapper): a field « changes » when the target has a
@@ -43,7 +46,7 @@ import {
   decodeAction,
   doubleTapTermOf,
   holdTapTermOf,
-  isExperimentalTerm,
+  isNonDefaultTerm,
   isNoneAction,
 } from '../protocol/records.js';
 import { describePlace } from './layout.js';
@@ -64,7 +67,8 @@ function keyText(profile, layer, index) {
   if (!rec) return t('changes.missing');
   const d = decodeAction(actionOf(rec));
   const p = plainActionLabel(d);
-  return p.hold ? t('changes.withHold', { main: p.main, hold: p.hold }) : p.main || p.full;
+  if (!p.hold) return p.main || p.full;
+  return t('changes.withHold', { main: p.main, hold: p.hold });
 }
 
 /** Double tap of key `index` (second-set record 0x52+k), or « none ». */
@@ -85,7 +89,8 @@ function tapHoldText(profile, layer, index) {
   const d = decodeAction(actionOf(rec));
   const inner = d.behaviour === 'double_tap' && d.known ? d.params.inner : null;
   const p = inner?.known && inner.type === BEHAVIOUR.HOLD_TAP ? plainActionLabel(inner) : null;
-  return p?.hold || t('changes.noTapHold');
+  if (!p?.hold) return t('changes.noTapHold');
+  return p.hold;
 }
 
 /** Term fields of key `index`: wire wrapper, hold-tap (bare or wrapped), second-set wrapper; null when absent. */
@@ -110,11 +115,11 @@ function delayChange(reference, target, layer, index) {
   const distinct = (values) => [...new Set(values)].sort((a, b) => a - b).join('/');
   const old = changed.map((f) => before[f]).filter((x) => x !== null);
   // Only new fields, all at the default 200 ms: nothing to show.
-  if (old.length === 0 && !changed.some((f) => isExperimentalTerm(after[f]))) return null;
+  if (old.length === 0 && !changed.some((f) => isNonDefaultTerm(after[f]))) return null;
   return { from: old.length ? distinct(old) : null, to: distinct(changed.map((f) => after[f])) };
 }
 
-// Groups of the drawer, in display order (`rank`, then `sub`).
+// Groups of the dialog, in display order (`rank`, then `sub`).
 const layerGroup = (layer) => ({ key: `layer-${layer}`, rank: 0, sub: layer, title: () => t('changes.group.layer', { layer }) });
 const LED_GROUP = { key: 'led', rank: 1, sub: 0, title: () => t('changes.group.led') };
 const EFFECTS_GROUP = { key: 'layerEffects', rank: 2, sub: 0, title: () => t('changes.group.layerEffects') };
