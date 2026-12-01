@@ -19,6 +19,10 @@
  * it gets or loses its 0x10 wrapper (same tap action), the double-tap line
  * covers both differences.
  *
+ * Tap-hold (hold side of the second-set pair): its own line,
+ * « tap-hold: none → Shift », next to the double-tap line when
+ * both change. One second-set difference is counted once (on the first line).
+ *
  * Delay (per-key tapping term), compared per term field (wire wrapper,
  * hold-tap, second-set wrapper): a field « changes » when the target has a
  * term there that differs from the read one, a newly created field included.
@@ -32,6 +36,7 @@
  */
 
 import {
+  BEHAVIOUR,
   SECOND_SET_FIRST,
   SECOND_SET_LAST,
   actionOf,
@@ -71,6 +76,16 @@ function doubleTapText(profile, layer, index) {
   const d = decodeAction(action);
   const p = plainActionLabel(d.behaviour === 'double_tap' && d.known ? d.params.inner : d);
   return p.main || p.full;
+}
+
+/** Tap-hold of key `index` (hold side of a hold-tap inside the second-set wrapper), or « none ». */
+function tapHoldText(profile, layer, index) {
+  const rec = profile?.layer(layer)?.records.find((r) => r.index === SECOND_SET_FIRST + index);
+  if (!rec) return t('changes.missing');
+  const d = decodeAction(actionOf(rec));
+  const inner = d.behaviour === 'double_tap' && d.known ? d.params.inner : null;
+  const p = inner?.known && inner.type === BEHAVIOUR.HOLD_TAP ? plainActionLabel(inner) : null;
+  return p?.hold || t('changes.noTapHold');
 }
 
 /** Term fields of key `index`: wire wrapper, hold-tap (bare or wrapped), second-set wrapper; null when absent. */
@@ -152,7 +167,10 @@ function summaryEntries(differences, { reference, target, moduleName = (i) => `c
     const delay = k === null ? null : delayLine(d.index, k);
     if (delay) {
       // Only the term changed in this record: counted on the delay line.
-      const sameText = d.record <= LAST_KEY ? keyText(reference, d.index, k) === keyText(target, d.index, k) : doubleTapText(reference, d.index, k) === doubleTapText(target, d.index, k);
+      const sameText =
+        d.record <= LAST_KEY
+          ? keyText(reference, d.index, k) === keyText(target, d.index, k)
+          : doubleTapText(reference, d.index, k) === doubleTapText(target, d.index, k) && tapHoldText(reference, d.index, k) === tapHoldText(target, d.index, k);
       if (sameText) {
         delay.n++;
         continue;
@@ -167,10 +185,18 @@ function summaryEntries(differences, { reference, target, moduleName = (i) => `c
     }
     if (d.area === 'layer' && d.record !== null && d.record >= SECOND_SET_FIRST && d.record <= SECOND_SET_LAST) {
       const k = d.record - SECOND_SET_FIRST;
-      const texts = { place: describePlace(k), from: doubleTapText(reference, d.index, k), to: doubleTapText(target, d.index, k) };
-      const full = t('changes.doubleTap', { layer: d.index, ...texts });
-      const short = t('changes.inGroup.doubleTap', texts);
-      keys.push({ group: layerGroup(d.index), n: 1, absorbs: `${d.index}:${k}`, full: () => full, short: () => short });
+      const place = describePlace(k);
+      const dt = { place, from: doubleTapText(reference, d.index, k), to: doubleTapText(target, d.index, k) };
+      const th = { place, from: tapHoldText(reference, d.index, k), to: tapHoldText(target, d.index, k) };
+      const lines = [];
+      if (dt.from !== dt.to || th.from === th.to) lines.push({ key: 'doubleTap', texts: dt });
+      if (th.from !== th.to) lines.push({ key: 'tapHold', texts: th });
+      // The difference is counted once, on the first line (it also takes the wrapper-only wire difference).
+      lines.forEach(({ key, texts }, i) => {
+        const full = t(`changes.${key}`, { layer: d.index, ...texts });
+        const short = t(`changes.inGroup.${key}`, texts);
+        keys.push({ group: layerGroup(d.index), n: i === 0 ? 1 : 0, absorbs: i === 0 ? `${d.index}:${k}` : null, full: () => full, short: () => short });
+      });
     } else if (d.area === 'layer' && d.record !== null && d.record <= LAST_KEY) {
       const texts = { place: describePlace(d.record), from: keyText(reference, d.index, d.record), to: keyText(target, d.index, d.record) };
       const full = t('changes.key', { layer: d.index, ...texts });

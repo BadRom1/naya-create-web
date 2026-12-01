@@ -1340,6 +1340,13 @@ button.tile:hover:not([aria-disabled='true']) {
 .slot.active .slot-name {
   color: var(--accent);
 }
+/* « Tap-hold » slot: its icon next to the name. */
+.slot-name .slot-name-icon {
+  width: 1rem;
+  height: 1rem;
+  margin-left: 0.3rem;
+  vertical-align: -0.15rem;
+}
 .slot-tile {
   width: 3.2rem;
   height: 3.2rem;
@@ -2609,4 +2616,10 @@ button.tile.wide:hover:not([aria-disabled='true']) .action-icon,
 .slot.disabled .slot-select {
   opacity: 0.7;
   cursor: not-allowed;
+}
+
+/* Macro probe result (debug mode): long hex payloads wrap instead of scrolling sideways. */
+.probe-result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

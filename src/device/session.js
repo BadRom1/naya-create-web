@@ -55,6 +55,32 @@
  *   (`followUp`). Once a flash has started writing it no longer throws: it
  *   returns a report (`ok: false` on failure, including when the final
  *   readback fails; `profile` is then null and writing stays locked).
+ * - `probeMacros({ timeoutMs, maxPackets, drainMs }?) → Promise<MacroProbe>`:
+ *   read-only macro probe (debug), in the exclusive operation lock, after a
+ *   complete read. Sends READ MACRO LIST (0x1005, DATA `00`, continuation with
+ *   STATUS 01 like READ LAYER LIST), then, only if it ends with STATUS 00 and
+ *   a non-empty payload, READ MACRO DATA (0x1007) for index 0, same pattern.
+ *   Nothing else, never 0x1006 / 0x1008. A timeout, an error STATUS (Busy
+ *   included, no retry), an unexpected frame, a malformed response or more
+ *   than `maxPackets` packets ends the probe: the outcome is recorded, then
+ *   incoming bytes are dropped for `drainMs` (kept in `drained`) and the
+ *   parser buffer is cleared, so a late response cannot be taken for a later
+ *   request. A continuation whose ID does not count down by 1 is malformed; a
+ *   single STATUS 00 packet without DATA is an empty answer (`empty`, no data
+ *   request, no drain). Any other error (write timeout, closed port) ends the
+ *   probe with an `error` step: the partial result is still returned. Frames
+ *   of the probe's own commands (REMAP 0x1005/0x1007) outside a request, during
+ *   or after the probe, are added to `drained` and are not incidents. Counters
+ *   are not reset: any other stray frame stays a transmission incident
+ *   (writing blocked until reconnection), as anywhere else; `writeStateChanged`
+ *   tells whether the counters or the write blockers changed during the probe.
+ *   KEYSCAN EVENT frames are not captured. The profile, the read problems and
+ *   the activity timeouts are never touched.
+ *   `MacroProbe = { steps: [{ command, cmd, outcome: 'ok'|'empty'|'status'|
+ *   'timeout'|'unexpected'|'malformed'|'too-many'|'error', status,
+ *   packets: [{ id, status, hex }], payload: Uint8Array, detail?, summary }],
+ *   dataSent, frames: [{ dir, hex }], drained: hex | null, writeStateChanged }`
+ *   (`summary`: deferred message, see `probeStepSummary`).
  * - `close() → Promise<void>`: waits for the current operation to finish; two
  *   calls return the same promise.
  * - Read-only: `busy`, `fw`, `profile`, `activityTimeouts`, `stats`,
@@ -68,7 +94,8 @@
  *   context of a plan computed from the read `profile`.
  * - `activityTimeoutsFrame(timeouts) → Uint8Array`: SET ACTIVITY TIMEOUTS frame
  *   (whitelist included).
- * - Constants: `DEFAULT_TIMING`, `WRITABLE_FW` ('0.3.41.0'), `NAYA_CREATE_VID` (0x37D1),
+ * - `probeStepSummary(step) → msg`: summary line of a probe step.
+ * - Constants: `MACRO_PROBE` (probe defaults), `DEFAULT_TIMING`, `WRITABLE_FW` ('0.3.41.0'), `NAYA_CREATE_VID` (0x37D1),
  *   `NAYA_CREATE_PID` (0x0064), `MEDIA_ID_ECHO`, `FOLLOW_UP_DESCRIPTION`.
  *   Errors: `SessionError` with `kind` (short machine code: 'timeout',
  *   'closed', 'bad-plan'…), `code` (i18n dictionary key) and `params`; a
@@ -109,6 +136,9 @@ export const NAYA_CREATE_PID = 0x0064;
 export const FOLLOW_UP_DESCRIPTION = msg('device.session.followUp');
 /** Exact echo of MEDIA ID REQUEST by the Left (§7.1). */
 export const MEDIA_ID_ECHO = fromHex('aa 50 00 00 fe 03 10 01 00 11 04');
+
+/** Read-only macro probe defaults: per-request timeout, packet cap, final drain. */
+export const MACRO_PROBE = Object.freeze({ timeoutMs: 1500, maxPackets: 16, drainMs: 500 });
 
 const MAX_MEDIA_ID_TRIES = 3;
 const MAX_BUSY_RETRIES = 3;
@@ -167,6 +197,61 @@ export function activityTimeoutsFrame(timeouts) {
   return encodeFrame(f);
 }
 
+/**
+ * Summary line of a macro probe step: "READ MACRO LIST: status 0x11 (Invalid
+ * Command), 1 packet(s), payload 0 bytes: " or "… no response (timeout)".
+ */
+export function probeStepSummary(step) {
+  const command = step.command;
+  switch (step.outcome) {
+    case 'timeout':
+      return msg('device.session.probe.timeout', { command });
+    case 'unexpected':
+      return msg('device.session.probe.unexpected', { command, detail: step.detail ?? '' });
+    case 'malformed':
+      return msg('device.session.probe.malformed', { command, detail: step.detail ?? '' });
+    case 'too-many':
+      return msg('device.session.probe.tooMany', { command, max: step.packets.length });
+    case 'empty':
+      return msg('device.session.probe.empty', { command });
+    case 'error':
+      return msg('device.session.probe.error', { command, detail: step.detail ?? '' });
+    default:
+      return msg('device.session.probe.summary', {
+        command,
+        status: hex2(step.status),
+        name: statusName(step.status),
+        count: step.packets.length,
+        bytes: step.payload.length,
+        hex: toHex(step.payload),
+      });
+  }
+}
+
+/** Probe commands: only the read-only macro probe ever sends them. */
+const PROBE_CMDS = new Set([R.READ_MACRO_LIST, R.READ_MACRO_DATA]);
+
+/** Appends hex bytes to a dropped-bytes record (`null` or a hex string). */
+function joinHex(record, hex) {
+  if (!hex) return record;
+  return record ? `${record} ${hex}` : hex;
+}
+
+/** Payload of a probe response: DATA without its leading index byte (00), as is otherwise. */
+function probePayload(data) {
+  return data.length && data[0] === 0 ? data.subarray(1) : data;
+}
+
+function concat(parts) {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
 function samePlan(a, b) {
   return (
     a.length === b.length &&
@@ -205,6 +290,17 @@ export class Session {
     this._closePromise = null;
     this._writeEnabled = false;
     this._unreliable = false;
+    /** Frames recorded during a macro probe (`{ dir, hex }`), or null. */
+    this._capture = null;
+    /**
+     * Result of the last macro probe, or null. REMAP 0x1005/0x1007 frames are
+     * only ever requested by the probe: once one has run, such a frame outside
+     * a request is a late probe response, added to its dropped bytes instead
+     * of counting as a transmission incident.
+     */
+    this._lastProbe = null;
+    /** Bytes dropped by `_drainKeepingCounters`, or null. */
+    this._drainSink = null;
 
     this._mediaEchoOk = false;
     this._fw = null;
@@ -261,7 +357,8 @@ export class Session {
     };
   }
 
-  _log(entry) {
+  _log(entry, { capture = true } = {}) {
+    if (capture && this._capture && entry.kind === 'frame') this._capture.push({ dir: entry.dir, hex: entry.hex });
     if (this.onLog) {
       try {
         this.onLog({ ...entry, time: Date.now() });
@@ -279,14 +376,17 @@ export class Session {
     const bytes = chunk instanceof Uint8Array ? chunk : Uint8Array.from(chunk);
     if (this._draining) {
       this._counters.drainedBytes += bytes.length;
+      if (this._drainSink) this._drainSink.push(bytes);
       return;
     }
     this.parser.push(bytes);
   }
 
   _onFrame(f) {
-    this._log({ kind: 'frame', dir: 'K>H', hex: toHex(f.raw) });
-    if (f.type === TYPE.SYSTEM && f.cmd === S.KEYSCAN_EVENT && f.src === ADDR.LEFT) {
+    const keyscan = f.type === TYPE.SYSTEM && f.cmd === S.KEYSCAN_EVENT && f.src === ADDR.LEFT;
+    // Key presses are not part of the probe exchange: kept out of its capture.
+    this._log({ kind: 'frame', dir: 'K>H', hex: toHex(f.raw) }, { capture: !keyscan });
+    if (keyscan) {
       this._counters.keyscanEvents++;
       return;
     }
@@ -296,8 +396,14 @@ export class Session {
       this._settle(p, null, f);
       return;
     }
-    this._counters.unexpectedFrames++;
     const hex = toHex(f.raw);
+    if (this._lastProbe && f.type === TYPE.REMAP && PROBE_CMDS.has(f.cmd) && f.src === ADDR.LEFT && f.dst === ADDR.HOST) {
+      // Late answer to one of the probe's own requests: dropped, not an incident.
+      this._lastProbe.drained = joinHex(this._lastProbe.drained, hex);
+      this._event('warn', msg('device.session.probe.lateDropped', { command: commandName(f.type, f.cmd), hex }));
+      return;
+    }
+    this._counters.unexpectedFrames++;
     const [key, params] = !p
       ? ['device.session.events.unexpectedNoRequest', { hex }]
       : !p.sent
@@ -372,12 +478,14 @@ export class Session {
   }
 
   /** Sends a request and waits for the response with the same TYPE/CMD from the Left. */
-  async _request(frameObj, { strict = false } = {}) {
+  async _request(frameObj, { strict = false, timeoutMs = this.timing.responseTimeoutMs } = {}) {
     if (this._pending) throw new SessionError('busy', 'errors.session.requestInFlight');
     let p;
     const done = new Promise((resolve, reject) => {
       p = { type: frameObj.type, cmd: frameObj.cmd, strict, sent: false, resolve, reject, timer: null };
     });
+    // Rejections are handled by the caller; avoids a transient unhandled rejection.
+    done.catch(() => {});
     this._pending = p;
     try {
       await this._send(frameObj, p);
@@ -387,9 +495,9 @@ export class Session {
     }
     if (this._pending === p) {
       p.timer = setTimeout(() => {
-        this._event('warn', msg('device.session.events.noResponse', { command: commandName(p.type, p.cmd), ms: this.timing.responseTimeoutMs }));
+        this._event('warn', msg('device.session.events.noResponse', { command: commandName(p.type, p.cmd), ms: timeoutMs }));
         this._settle(p, new SessionError('timeout', 'errors.session.timeout', { command: commandName(p.type, p.cmd) }));
-      }, this.timing.responseTimeoutMs);
+      }, timeoutMs);
     }
     return done;
   }
@@ -428,6 +536,26 @@ export class Session {
     this.parser.resetStats();
     const drained = this._counters.drainedBytes;
     this._counters = { unexpectedFrames: 0, keyscanEvents: 0, busyResponses: 0, drainedBytes: drained };
+  }
+
+  /**
+   * Drops everything that arrives for `ms`, then clears the parser buffer.
+   * Unlike `_purge`, the counters are kept (incidents still block writing).
+   * Returns the dropped bytes.
+   */
+  async _drainKeepingCounters(ms) {
+    const sink = [];
+    this._draining = true;
+    this._drainSink = sink;
+    try {
+      if (ms > 0) await this.sleep(ms);
+    } finally {
+      this._draining = false;
+      this._drainSink = null;
+    }
+    const pending = this.parser.buf.slice();
+    this.parser.reset();
+    return concat([pending, ...sink]);
   }
 
   detect() {
@@ -534,6 +662,106 @@ export class Session {
       this._event('info', msg('device.session.events.profileRead', { layers: profile.layers.length, configs: profile.moduleConfigs.length }));
       return profile;
     });
+  }
+
+  /**
+   * One step of the macro probe: a multi-packet REMAP read of index 0, as
+   * `_readBlock` but never retried. Never throws: any other error (write
+   * timeout, closed port) ends the step with the `error` outcome.
+   */
+  async _probeRead(cmd, { timeoutMs, maxPackets }) {
+    const step = { command: commandName(TYPE.REMAP, cmd), cmd, outcome: 'ok', status: null, packets: [], payload: new Uint8Array(0) };
+    const parts = [];
+    let status = STATUS.OK;
+    try {
+      for (;;) {
+        const resp = await this._request({ src: ADDR.HOST, dst: ADDR.LEFT, type: TYPE.REMAP, cmd, status, data: new Uint8Array([0]) }, { strict: true, timeoutMs });
+        const prev = step.packets.at(-1);
+        step.packets.push({ id: resp.id, status: resp.status, hex: toHex(resp.raw) });
+        step.status = resp.status;
+        parts.push(probePayload(resp.data));
+        if (resp.status !== STATUS.OK && resp.status !== STATUS.CONTINUE) {
+          step.outcome = 'status';
+          break;
+        }
+        if (!prev && resp.status === STATUS.OK && resp.data.length === 0) {
+          // Single final packet without any DATA: an empty answer, not a malformed one.
+          step.outcome = 'empty';
+          break;
+        }
+        // IDs count down to 0 (same rule as `joinPackets`): N-1, N-2, …, 0.
+        if (prev && resp.id !== prev.id - 1) {
+          step.outcome = 'malformed';
+          step.detail = msg('protocol.packets.wrongId', { packet: step.packets.length - 1, got: hex2(resp.id), expected: hex2((prev.id - 1) & 0xff) });
+          break;
+        }
+        if (resp.status === STATUS.CONTINUE && resp.id === 0) {
+          step.outcome = 'malformed';
+          step.detail = msg('device.session.probe.continueIdZero');
+          break;
+        }
+        if (resp.data.length === 0 || resp.data[0] !== 0) {
+          step.outcome = 'malformed';
+          step.detail = msg('device.session.probe.badIndex', { hex: toHex(resp.data.subarray(0, 1)) });
+          break;
+        }
+        if (resp.status === STATUS.OK) break;
+        if (step.packets.length >= maxPackets) {
+          step.outcome = 'too-many';
+          break;
+        }
+        status = STATUS.CONTINUE;
+      }
+    } catch (e) {
+      const known = e instanceof SessionError && (e.kind === 'timeout' || e.kind === 'unexpected-frame');
+      step.outcome = !known ? 'error' : e.kind === 'timeout' ? 'timeout' : 'unexpected';
+      if (step.outcome !== 'timeout') step.detail = errText(e);
+    }
+    step.payload = concat(parts);
+    step.summary = probeStepSummary(step);
+    this._event(step.outcome === 'ok' ? 'info' : 'warn', step.summary);
+    return step;
+  }
+
+  probeMacros({ timeoutMs = MACRO_PROBE.timeoutMs, maxPackets = MACRO_PROBE.maxPackets, drainMs = MACRO_PROBE.drainMs } = {}) {
+    return this._exclusive(async () => {
+      if (!this._fw) throw new SessionError('not-detected', 'errors.session.detectFirst');
+      if (!this._profile) throw new SessionError('not-read', 'errors.session.probeReadFirst');
+      const result = { steps: [], dataSent: false, frames: [], drained: null, writeStateChanged: false };
+      const before = this._writeStateKey();
+      this._capture = result.frames;
+      this._lastProbe = result;
+      try {
+        this._event('info', msg('device.session.probe.start'));
+        const list = await this._probeRead(R.READ_MACRO_LIST, { timeoutMs, maxPackets });
+        result.steps.push(list);
+        if (list.outcome === 'ok' && list.payload.length > 0) {
+          result.dataSent = true;
+          result.steps.push(await this._probeRead(R.READ_MACRO_DATA, { timeoutMs, maxPackets }));
+        } else {
+          this._event('info', msg('device.session.probe.dataSkipped'));
+        }
+        if (!this._closed && result.steps.some((s) => s.outcome !== 'ok' && s.outcome !== 'empty')) {
+          // A late response must not be taken for the answer to a later request.
+          const dropped = await this._drainKeepingCounters(drainMs);
+          const hex = toHex(dropped);
+          result.drained = joinHex(result.drained, hex) ?? '';
+          this._event('info', msg('device.session.probe.drained', { count: dropped.length, hex }));
+        }
+        result.writeStateChanged = this._writeStateKey() !== before;
+        if (result.writeStateChanged) this._event('warn', msg('device.session.probe.doneBlocked'));
+        else this._event('info', msg('device.session.probe.done'));
+      } finally {
+        this._capture = null;
+      }
+      return result;
+    });
+  }
+
+  /** Incident counters and write blockers, as a comparable string. */
+  _writeStateKey() {
+    const s = this.stats;
+    return JSON.stringify([s.bytesDiscarded, s.invalidFrames, s.unexpectedFrames, this._unreliable, this._writeLocked, this.writeBlockers().map(String)]);
   }
 
   /** Reasons that forbid writing (empty list = writing allowed). */

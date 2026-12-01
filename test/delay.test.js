@@ -260,8 +260,8 @@ test('delay: out-of-range values refused with a readable reason; mismatched read
   assert.equal(hex(aligned, 2, SECOND), '62 10 07 fa 00 01 05 00 07 00');
   assert.equal(keyDelayOf({ reference: mismatched, target: aligned, layer: 2, index: KEY }).consistent, true);
   assert.equal(diffToWritePlan(mismatched, aligned).length, 1);
-  // Read-only double tap (tap-hold): the delay can't be changed here.
-  const tapHold = withRecord(withDoubleTap(200), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 4 } }))));
+  // Read-only double tap (tap-hold outside the writable form: flavour 1): the delay can't be changed here.
+  const tapHold = withRecord(withDoubleTap(200), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 4 }, flavour: 1 }))));
   const ro = keyDelayOf({ reference: tapHold, target: tapHold, layer: 2, index: KEY });
   assert.equal(ro.available, true);
   assert.equal(ro.editable, false);
@@ -535,9 +535,10 @@ test('view: « Read » preset only for a writable value that is not a fixed pres
   }
 });
 
-test('view: French label, no experimental marking; badge style and strings removed', async () => {
+test('view: French label, no experimental marking on the delay; no « exp. » badge style left', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  // The tap-hold, the last feature marked « exp. », was verified on 2026-12-01: no badge style left.
   assert.doesNotMatch(css, /\.exp-badge/);
   setLocale('fr');
   try {

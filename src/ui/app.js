@@ -63,15 +63,18 @@ import {
   themeAttribute,
 } from './format.js';
 import { changeGroups } from './change-summary.js';
+import { probeCopyText, probeSummaryLines } from './macro-probe.js';
 import { EditHistory, commitEdit, historyShortcut, isMacPlatform, stepLabel } from './edit-history.js';
 import { KEY_MODIFIERS, buildAction, editorStateFromAction, kindsForLayer } from './editor-model.js';
 import { actionEditorView } from './action-editor.js';
 import {
   applyDoubleTile,
+  applyTapHoldTile,
   applyTile,
   assignKeyPair,
   assignKeyPicker,
   clearSlot,
+  clearTapHold,
   doubleTapAvailable,
   doubleTapOf,
   keyDelayOf,
@@ -82,6 +85,8 @@ import {
   pickerCatalog,
   pickerFromAction,
   setSpecial,
+  tapHoldAvailable,
+  tapHoldTileStatus,
   tileDropStatus,
   toggleDoubleModifier,
   toggleModifier,
@@ -155,7 +160,7 @@ const state = {
   editor: null,
   editorError: null,
   editorQuery: '',
-  pickerSlot: 'tap', // selector's active slot: 'tap' | 'hold' | 'double' (double tap)
+  pickerSlot: 'tap', // selector's active slot: 'tap' | 'hold' | 'double' (double tap) | 'tapHold' (tap-hold)
   pickerError: null,
   libraryTab: 'basic',
   libraryQuery: '',
@@ -649,6 +654,62 @@ async function onReread() {
 }
 
 // ---------------------------------------------------------------------------
+// Read-only macro probe (debug mode)
+// ---------------------------------------------------------------------------
+
+/** Last probe result, tied to its session (`{ session, fw, result }`), or null. */
+let macroProbe = null;
+
+const currentProbe = () => (macroProbe && macroProbe.session === state.session ? macroProbe : null);
+
+const probeAllowed = (session) => state.debug && state.mode !== 'demo' && !!session?.fw && !!session.profile && !actionsLocked();
+
+async function onProbeMacros() {
+  const session = state.session;
+  // Debug mode and real Left only: a demo result would look like real evidence.
+  if (!probeAllowed(session)) return;
+  // A new probe starts from a clean slate: no stale status or result.
+  macroProbe = null;
+  setLiveText('#macro-probe-status', null);
+  await run(() => t('app.probe.running'), async () => {
+    // Read only: no profile, reference or target is changed. A stray frame
+    // during the probe still blocks writing, as anywhere else (reported).
+    const result = await session.probeMacros();
+    macroProbe = { session, fw: session.fw, result };
+    const done = result.writeStateChanged ? () => t('app.probe.doneBlocked') : () => t('app.probe.done');
+    setLiveText('#macro-probe-status', done);
+    setStatus(done);
+  });
+}
+
+async function onProbeCopy() {
+  const probe = currentProbe();
+  if (!probe) return;
+  if (await copyText(probeCopyText(probe.result, { fw: probe.fw }))) {
+    setLiveText('#macro-probe-status', () => t('app.probe.copied'));
+    return;
+  }
+  // Clipboard refused: show the full text, selected for a manual copy.
+  const pre = $('#macro-probe-result');
+  pre.textContent = probeCopyText(probe.result, { fw: probe.fw });
+  selectContents(pre);
+  setLiveText('#macro-probe-status', () => t('app.probe.copyRefused'));
+}
+
+function renderMacroProbe() {
+  const session = state.session;
+  $('#macro-probe').hidden = !session;
+  // Debug mode, connected to the real Left (detected, not the demo), profile read, nothing in progress.
+  $('#btn-probe-macros').disabled = !probeAllowed(session);
+  const probe = currentProbe();
+  $('#btn-probe-copy').hidden = !probe;
+  $('#btn-probe-copy').disabled = !probe || state.busy;
+  const pre = $('#macro-probe-result');
+  pre.hidden = !probe;
+  pre.textContent = probe ? probeSummaryLines(probe.result).join('\n') : '';
+}
+
+// ---------------------------------------------------------------------------
 // Backup
 // ---------------------------------------------------------------------------
 
@@ -921,7 +982,8 @@ function currentPicker() {
 
 /**
  * Double tap of the selected key (`doubleTapOf` state, plus
- * `label`: read-only content, and `termNote`: encoding detail for debug mode).
+ * `label`: read-only content, `termNote`: encoding detail for debug mode, and
+ * `tapHoldNote`: the bytes of an editable tap-hold, debug mode).
  */
 function currentDoubleTap() {
   if (state.selectedKey === null || !state.target) return null;
@@ -944,13 +1006,18 @@ function currentDoubleTap() {
           shadowTerm: doubleTapTermOf(actionOf(shadow)) ?? '—',
         })
       : null;
-  return { ...dt, label, termNote };
+  const tapHoldNote =
+    shadow && dt.status === 'set' && dt.picker?.hold !== null && dt.picker?.hold !== undefined
+      ? t('app.picker.tapHoldNote', { second: hexIndex(secondSlotIndex(state.selectedKey)), shadow: toHex(shadow.raw) })
+      : null;
+  return { ...dt, label, termNote, tapHoldNote };
 }
 
 /** Active slot no longer offered (no hold, no double tap): back to « Tap ». */
 function fixPickerSlot() {
   if (state.pickerSlot === 'hold' && !holdAvailable(currentPicker())) state.pickerSlot = 'tap';
   if (state.pickerSlot === 'double' && !doubleTapAvailable(currentDoubleTap())) state.pickerSlot = 'tap';
+  if (state.pickerSlot === 'tapHold' && !tapHoldAvailable(currentDoubleTap())) state.pickerSlot = 'tap';
 }
 
 let catalogCache = { key: null, catalog: null };
@@ -982,10 +1049,13 @@ function announcePicker(view) {
 /**
  * Writes a new picker state to the selected key (same model functions:
  * setKeyPair, diff, plan). `double`: undefined = double tap
- * unchanged, null = cleared, picker = new double tap.
+ * unchanged, null = cleared (its tap-hold with it), picker = new double tap
+ * (its `hold` = the tap-hold). `slot`: the slot edited, for the announcement.
  */
-function applyPicker(next, { double = undefined } = {}) {
+function applyPicker(next, { double = undefined, slot = null } = {}) {
   if (!canEdit() || state.selectedKey === null) return;
+  const before = double === undefined ? null : currentDoubleTap();
+  const hadTapHold = before?.picker?.hold !== null && before?.picker?.hold !== undefined;
   try {
     const target =
       double === undefined
@@ -999,9 +1069,17 @@ function applyPicker(next, { double = undefined } = {}) {
     const dt = double === undefined ? null : currentDoubleTap();
     announcePicker(() => {
       if (dt) {
-        if (!dt.picker) return t('app.picker.announceDoubleCleared');
+        if (!dt.picker) return t(hadTapHold ? 'app.picker.announceDoubleAndTapHoldCleared' : 'app.picker.announceDoubleCleared');
         const sh = decodeAction(actionOf(keyRecords(state.target, state.layer, state.selectedKey).shadow));
-        return t('app.picker.announceDouble', { label: state.debug ? sh.label : plainActionLabel(sh.params.inner ?? sh).full });
+        if (slot === 'tapHold') {
+          if (dt.picker.hold === null || dt.picker.hold === undefined) return t('app.picker.announceTapHoldCleared');
+          return t('app.picker.announceTapHold', { label: state.debug ? sh.label : plainActionLabel(sh.params.inner).hold });
+        }
+        // With a tap-hold, the inner hold-tap is the pair: name only its tap side (the double tap).
+        const inner = sh.params.inner ?? sh;
+        const pair = inner.known && inner.type === BEHAVIOUR.HOLD_TAP;
+        if (state.debug) return t('app.picker.announceDouble', { label: pair ? (inner.params.tap?.label ?? sh.label) : sh.label });
+        return t('app.picker.announceDouble', { label: pair ? plainActionLabel(inner).main : plainActionLabel(inner).full });
       }
       const d = decodeAction(actionOf(rec));
       return t('app.picker.announce', { label: state.debug ? d.label : plainActionLabel(d).full });
@@ -1018,6 +1096,10 @@ function onPickerTile(tile) {
   try {
     if (state.pickerSlot === 'double') {
       applyPicker(null, { double: applyDoubleTile(currentDoubleTap(), tile, editorCtx()) });
+      return;
+    }
+    if (state.pickerSlot === 'tapHold') {
+      applyPicker(null, { double: applyTapHoldTile(currentDoubleTap(), tile, editorCtx()), slot: 'tapHold' });
       return;
     }
     applyPicker(applyTile(p, tile, state.pickerSlot, editorCtx()));
@@ -1037,8 +1119,15 @@ function onPickerClear(slot) {
   const p = currentPicker();
   if (!p) return;
   state.pickerSlot = 'tap';
-  if (slot === 'double') applyPicker(null, { double: null });
-  else applyPicker(clearSlot(p, slot));
+  try {
+    // ✕ on « Double tap » clears its tap-hold too; ✕ on « Tap-hold » keeps the double tap.
+    if (slot === 'double') applyPicker(null, { double: null });
+    else if (slot === 'tapHold') applyPicker(null, { double: clearTapHold(currentDoubleTap()), slot: 'tapHold' });
+    else applyPicker(clearSlot(p, slot));
+  } catch (e) {
+    state.pickerError = errorLabel(e);
+    renderDetails();
+  }
   // The ✕ button goes away with the content: focus goes to the "Tap" slot.
   if (!document.activeElement || document.activeElement === document.body) $('#kp-slot-tap')?.focus();
 }
@@ -1320,6 +1409,7 @@ function renderAll() {
   renderDevice();
   renderProfile();
   renderBackup();
+  renderMacroProbe();
   renderFlash();
 }
 
@@ -2183,16 +2273,19 @@ function updateKeyButton(entry, i, { rec, shadowRec = null, modified, isFound, b
   setText(baseEl, baseLabel === null ? '' : `⌂ ${baseLabel}`);
   // Double tap: marker, and its action in the accessible name and tooltip.
   const shadowDecoded = d.behaviour === 'double_tap' && shadowRec ? decodeAction(actionOf(shadowRec)) : null;
-  // Marker only for a real double tap (both records wrapped), not for a tap-hold or an inconsistent pair.
-  const dtDecoded =
-    shadowDecoded?.behaviour === 'double_tap' && shadowDecoded.known && shadowDecoded.params.innerType !== BEHAVIOUR.HOLD_TAP ? shadowDecoded : null;
+  // Marker only for a real double tap (both records wrapped), not for an inconsistent pair. A hold-tap
+  // inside is the double tap (tap side) with its tap-hold (hold side): its own state line.
+  const dtDecoded = shadowDecoded?.behaviour === 'double_tap' && shadowDecoded.known ? shadowDecoded : null;
+  const dtInner = dtDecoded?.params.inner ?? null;
+  const tapHoldInner = dtInner?.known && dtInner.type === BEHAVIOUR.HOLD_TAP ? plainActionLabel(dtInner) : null;
   dtEl.hidden = !dtDecoded;
   const dtLine = dtDecoded
-    ? t('app.keymap.stateDoubleTap', { label: debug ? dtDecoded.label : plainActionLabel(dtDecoded.behaviour === 'double_tap' ? dtDecoded.params.inner : dtDecoded).full })
+    ? t('app.keymap.stateDoubleTap', { label: debug ? dtDecoded.label : tapHoldInner ? tapHoldInner.main : plainActionLabel(dtInner).full })
     : null;
+  const tapHoldLine = !debug && tapHoldInner?.hold ? t('app.keymap.stateTapHold', { label: tapHoldInner.hold }) : null;
   setAttr(btn, 'aria-pressed', String(state.selectedKey === i));
   const baseLine = baseLabel !== null ? t('app.keymap.stateBase', { label: baseLabel }) : null;
-  const states = [dtLine, baseLine, modified ? t('app.keymap.stateModified') : null, isFound ? t('app.keymap.stateFound') : null]
+  const states = [dtLine, tapHoldLine, baseLine, modified ? t('app.keymap.stateModified') : null, isFound ? t('app.keymap.stateFound') : null]
     .filter(Boolean)
     .map((s) => `, ${s}`)
     .join('');
@@ -2202,7 +2295,7 @@ function updateKeyButton(entry, i, { rec, shadowRec = null, modified, isFound, b
       ? [named, pos].join(', ')
       : (plain.main && plain.main !== plain.full ? [plain.main, pos, plain.full] : [plain.main || plain.full, pos]).join(', ');
     setAttr(btn, 'aria-label', `${label}${states}`);
-    setAttr(btn, 'title', `${pos}\n${named ?? plain.full}${dtLine !== null ? `\n${dtLine}` : ''}${baseLine !== null ? `\n${baseLine}` : ''}`);
+    setAttr(btn, 'title', `${pos}\n${named ?? plain.full}${dtLine !== null ? `\n${dtLine}` : ''}${tapHoldLine !== null ? `\n${tapHoldLine}` : ''}${baseLine !== null ? `\n${baseLine}` : ''}`);
     return;
   }
   // Accessible name: visible label first (WCAG 2.5.3), then index,
@@ -2212,7 +2305,7 @@ function updateKeyButton(entry, i, { rec, shadowRec = null, modified, isFound, b
     btn,
     'title',
     `${hexIndex(i)} · ${pos}\n${d.label}${sub ? ` (${sub})` : ''} · ${CATEGORY_NAMES[cat]}` +
-      `${dtLine !== null ? `\n${dtLine}` : ''}${baseLine !== null ? `\n${baseLine}` : ''}\n${toHex(rec.raw)}${shadowRec && dtDecoded ? `\n${toHex(shadowRec.raw)}` : ''}`,
+      `${dtLine !== null ? `\n${dtLine}` : ''}${tapHoldLine !== null ? `\n${tapHoldLine}` : ''}${baseLine !== null ? `\n${baseLine}` : ''}\n${toHex(rec.raw)}${shadowRec && dtDecoded ? `\n${toHex(shadowRec.raw)}` : ''}`,
   );
 }
 
@@ -2417,8 +2510,8 @@ function libraryDisabledReason() {
 
 function libraryProps() {
   const none = { supported: false, tap: null, mods: [], hold: null };
-  // « Double tap » slot: the library fills the double-tap picker.
-  const dt = state.pickerSlot === 'double' ? currentDoubleTap() : null;
+  // « Double tap » / « Tap-hold » slots: the library fills the double-tap picker (tap-hold = its hold).
+  const dt = state.pickerSlot === 'double' || state.pickerSlot === 'tapHold' ? currentDoubleTap() : null;
   return {
     catalog: libraryCatalog(),
     tab: state.libraryTab,
@@ -2426,7 +2519,7 @@ function libraryProps() {
     closed: state.libraryClosed,
     picker: dt ? (dt.picker ?? none) : (currentPicker() ?? none),
     activeSlot: state.pickerSlot,
-    statusOf: dt ? (tile) => doubleTileStatus(dt, tile, editorCtx()) : null,
+    statusOf: dt ? (tile) => (state.pickerSlot === 'tapHold' ? tapHoldTileStatus(dt, tile, editorCtx()) : doubleTileStatus(dt, tile, editorCtx())) : null,
     ctx: editorCtx(),
     disabledReason: libraryDisabledReason(),
     debug: state.debug,
@@ -2774,6 +2867,8 @@ function init() {
     const selected = selectContents($('#log'));
     setLiveText('#log-status', () => t(selected ? 'app.log.copyRefusedSelected' : 'app.log.copyRefused'));
   });
+  $('#btn-probe-macros').addEventListener('click', onProbeMacros);
+  $('#btn-probe-copy').addEventListener('click', onProbeCopy);
   $('#btn-clear-log').addEventListener('click', () => {
     logEntries.length = 0;
     $('#log').textContent = '';

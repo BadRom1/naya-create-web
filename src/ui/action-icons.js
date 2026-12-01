@@ -167,6 +167,8 @@ export const ACTION_ICON_SHAPES = Object.freeze({
   transparent: [rect(3.5, 3.5, 17, 11, 2, { 'stroke-dasharray': '2.5 3' }), p('M12 7.5v12M8.5 16l3.5 3.5 3.5-3.5')],
   // Double tap: a tap point with two pairs of ripples, one per press.
   'double-tap': [circle(12, 12, 2, DOT), p('M8.1 8.1a5.5 5.5 0 0 0 0 7.8M15.9 8.1a5.5 5.5 0 0 1 0 7.8'), p('M5 5a9.9 9.9 0 0 0 0 14M19 5a9.9 9.9 0 0 1 0 14')],
+  // Tap-hold: a tap point with one ripple (the first press), then a held press (rounded bar) with its duration arrow.
+  'tap-hold': [circle(6, 9, 2, DOT), p('M3.2 6.2a4 4 0 0 0 0 5.6M8.8 6.2a4 4 0 0 1 0 5.6'), rect(12.5, 7, 8.5, 4, 2), p('M12.5 17.5h8M18.5 15l2.5 2.5-2.5 2.5')],
   'no-action': [circle(12, 12, 8), p('M6.4 17.6 17.6 6.4')],
   revert: REVERT_SHAPES,
   clear: [p('M6.5 6.5l11 11M17.5 6.5l-11 11')],

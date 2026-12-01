@@ -13,7 +13,10 @@
  *   plus, optionally, `doubleTap` (« Double tap » slot, after
  *   « Hold »: the `doubleTapOf` state, with `label` = read-only content text
  *   and `termNote` = debug text) and `onToggleDoubleModifier(mod)`. Without
- *   `doubleTap`, the slot is not drawn. Optionally `delay` (`keyDelayOf`
+ *   `doubleTap`, the slot is not drawn. With an editable double tap, a
+ *   « Tap-hold » slot follows (slot key `'tapHold'`, ids `#kp-slot-taphold`,
+ *   `#kp-clear-taphold`; the hold of the double-tap picker), and, in debug mode,
+ *   `doubleTap.tapHoldNote` (the bytes). Optionally `delay` (`keyDelayOf`
  *   state) and `onDelay(ms)`: « Delay (ms) » control (number field
  *   `#kp-delay`, presets `#kp-delay-<ms>`, the read value `#kp-delay-read` when it is
  *   writable and not a fixed preset), drawn only when the key has a hold or a
@@ -58,6 +61,7 @@ import {
   comboLabel,
   doubleModifierStatus,
   doubleTapAvailable,
+  tapHoldAvailable,
   holdAvailable,
   isModTapPicker,
   modifierStatus,
@@ -232,9 +236,16 @@ function doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, on
     ariaDesc: view.empty ? t('picker.view.slotEmpty') : described,
     titleDesc: described,
     onSelect: () => onSelectSlot('double'),
+    // Clearing the double tap clears its tap-hold too (a tap-hold is never written alone): the tooltip says so.
     clear: view.empty
       ? null
-      : { id: 'kp-clear-double', aria: t('picker.view.clearDoubleAria'), title: t('picker.view.clearDoubleTitle'), disabled: locked, onClick: () => onClearSlot('double') },
+      : {
+          id: 'kp-clear-double',
+          aria: t('picker.view.clearDoubleAria'),
+          title: picker.hold === null || picker.hold === undefined ? t('picker.view.clearDoubleTitle') : t('picker.view.clearDoubleWithTapHoldTitle'),
+          disabled: locked,
+          onClick: () => onClearSlot('double'),
+        },
     children: [
       modifierPillsView({
         idPrefix: 'kp-dt',
@@ -247,6 +258,31 @@ function doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, on
       h('p', { class: 'slot-hint' }, view.empty ? t('picker.view.doubleHintEmpty') : t('picker.view.doubleHint')),
       note,
     ],
+  });
+}
+
+/**
+ * « Tap-hold » slot: the hold of the double-tap picker, same tiles as « Hold ».
+ * Drawn only with an editable double tap; its icon next to the name.
+ */
+function tapHoldBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot }) {
+  const picker = doubleTap.picker ?? { supported: false, tap: null, mods: [], hold: null };
+  const view = slotView(picker, 'hold', { debug });
+  const icon = view.empty ? null : pickerSlotIcon(picker, 'hold', { debug });
+  const badge = actionIcon('tap-hold', { className: 'action-icon slot-name-icon' });
+  const note = debug && doubleTap.tapHoldNote ? h('p', { class: 'slot-hint debug-only mono' }, doubleTap.tapHoldNote) : null;
+  return slotCardView({
+    slotKey: 'tapHold',
+    id: 'kp-slot-taphold',
+    name: SLOT_NAMES.tapHold,
+    active: activeSlot === 'tapHold',
+    tile: slotTileView({ icon, shown: view.label, empty: view.empty }),
+    ariaDesc: view.empty ? t('picker.view.slotEmpty') : view.title,
+    titleDesc: view.title,
+    onSelect: () => onSelectSlot('tapHold'),
+    badge,
+    clear: view.empty ? null : { id: 'kp-clear-taphold', aria: t('picker.view.clearTapHoldAria'), title: t('picker.view.clearTapHoldTitle'), disabled: locked, onClick: () => onClearSlot('tapHold') },
+    children: [h('p', { class: 'slot-hint' }, view.empty ? t('picker.view.tapHoldHintEmpty') : t('picker.view.tapHoldHint')), note],
   });
 }
 
@@ -411,6 +447,7 @@ export function keyPickerView({
       }),
       holdAvailable(picker) ? holdBlock(common) : null,
       doubleTap ? doubleTapBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot, onToggleDoubleModifier }) : null,
+      doubleTap && tapHoldAvailable(doubleTap) ? tapHoldBlock({ doubleTap, activeSlot, locked, debug, onSelectSlot, onClearSlot }) : null,
       delay?.available ? delayBlock({ delay, locked, debug, onDelay }) : null,
     ),
     error ? h('p', { class: 'error', role: 'alert' }, error) : null,
@@ -452,8 +489,9 @@ export function keyPickerView({
 // ---------------------------------------------------------------------------
 
 function sameTap(picker, activeSlot, t) {
-  // « Double tap » slot: `picker` is then the double-tap picker (tap only).
-  if (activeSlot === 'double') return sameTap(picker, 'tap', t);
+  // « Double tap » / « Tap-hold » slots: `picker` is then the double-tap picker (tap = double tap, hold = tap-hold).
+  if (activeSlot === 'double') return sameTap({ ...picker, hold: null }, 'tap', t);
+  if (activeSlot === 'tapHold') return sameTap(picker, 'hold', t);
   if (activeSlot === 'hold') {
     if (t.type === 'usage') return isModTapPicker(picker) && usageName(t.page, t.usage) === picker.hold;
     return t.type === 'layer' && (t.action ?? 'mo') === 'mo' && picker.hold === t.layer;
@@ -623,7 +661,14 @@ export function actionLibraryView(props) {
     h(
       'p',
       { class: 'hint library-target' },
-      targetHint ?? (activeSlot === 'hold' ? t('picker.view.targetHold') : activeSlot === 'double' ? t('picker.view.targetDouble') : t('picker.view.targetTap')),
+      targetHint ??
+        (activeSlot === 'hold'
+          ? t('picker.view.targetHold')
+          : activeSlot === 'double'
+            ? t('picker.view.targetDouble')
+            : activeSlot === 'tapHold'
+              ? t('picker.view.targetTapHold')
+              : t('picker.view.targetTap')),
     ),
     h(
       'div',

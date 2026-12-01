@@ -17,12 +17,16 @@
  *   order, then ack `[index]`; a module config write is refused
  *   (INVALID FORMAT) if an index exceeds 0x27 (like NayaCore); written
  *   settings are read back as is;
+ * - READ MACRO LIST / READ MACRO DATA: INVALID COMMAND by default (macros
+ *   are not known to be implemented); with the `macros` option, served like
+ *   the other reads (macro data per index);
  * - responses delivered in randomly sized chunks (seeded PRNG) to exercise
  *   reassembly.
  *
  * Public API:
- * - `new FakeKeyboard({ profile, fw = '0.3.41.0', activityTimeouts?, battery?, seed = 1, maxChunk = 24, delayMs = 0 })`
- *   (`profile`: a `Profile`; its activity timeouts are the default).
+ * - `new FakeKeyboard({ profile, fw = '0.3.41.0', activityTimeouts?, battery?, seed = 1, maxChunk = 24, delayMs = 0, macros? })`
+ *   (`profile`: a `Profile`; its activity timeouts are the default; `macros`:
+ *   `{ list: Uint8Array, data?: Map<index, Uint8Array> }`, raw streams).
  * - Transport: `write(bytes)`, `setOnData(cb)`, `close()`, `closed`.
  * - `received`: frames received from the host (`Frame` objects), in order.
  * - `injectFault({ kind, type?, cmd?, status?, data?, apply = false, times = 1 })`:
@@ -30,7 +34,8 @@
  *   `kind`: `'status'` (given STATUS, e.g. 0x12 Busy), `'wrong-id'`,
  *   `'bad-ack-data'` (given DATA, default `[index, 0]`), `'wrong-cmd'` (CMD
  *   `respondCmd`, default CMD ^ 1), `'wrong-src'` (response sent by 0x51),
- *   `'no-response'`, `'garbage'` (stray bytes `data` before a normal response).
+ *   `'no-response'`, `'garbage'` (stray bytes `data` before a normal response),
+ *   `'late'` (normal response sent `lateMs` ms later, default 100).
  *   `apply`: apply the requested write anyway.
  * - `sendNoise(bytes)`: emits unsolicited bytes towards the host.
  * - `currentProfile() → Profile`: current state (copy).
@@ -75,7 +80,7 @@ function upsert(records, incoming) {
 }
 
 export class FakeKeyboard {
-  constructor({ profile, fw = '0.3.41.0', activityTimeouts = null, battery = [0x10, 0x06], seed = 1, maxChunk = 24, delayMs = 0 } = {}) {
+  constructor({ profile, fw = '0.3.41.0', activityTimeouts = null, battery = [0x10, 0x06], seed = 1, maxChunk = 24, delayMs = 0, macros = null } = {}) {
     if (!(profile instanceof Profile)) throw localizedError(TypeError, 'errors.fakeKeyboard.profileExpected');
     this.state = profile.clone();
     this.fwBytes = Uint8Array.from(fw.split('.').map(Number));
@@ -84,6 +89,7 @@ export class FakeKeyboard {
     this.rand = prng(seed);
     this.maxChunk = Math.max(1, maxChunk);
     this.delayMs = delayMs;
+    this.macros = macros;
     this.received = [];
     this.faults = [];
     this.closed = false;
@@ -161,6 +167,9 @@ export class FakeKeyboard {
     if (fault) {
       if (fault.kind === 'garbage') {
         this._emit(Uint8Array.from(fault.data ?? [0x00, 0xaa, 0x13, 0x37]));
+      } else if (fault.kind === 'late') {
+        setTimeout(() => this._process(f, false), fault.lateMs ?? 100);
+        return;
       } else {
         if (fault.apply) this._process(f, true);
         const index = f.data.length ? f.data[0] : 0;
@@ -217,6 +226,10 @@ export class FakeKeyboard {
       case R.READ_MODULE_CONFIG_DATA:
       case R.READ_LED_MAP_DATA:
         return this._readPacket(f, reply);
+      case R.READ_MACRO_LIST:
+      case R.READ_MACRO_DATA:
+        if (!this.macros) return reply({ status: STATUS.INVALID_COMMAND, data: [index ?? 0] });
+        return this._readPacket(f, reply);
       case R.WRITE_LAYER_LIST:
         return this._writeLayerList(f, reply);
       case R.WRITE_LAYER_DATA:
@@ -243,6 +256,10 @@ export class FakeKeyboard {
         return s.moduleConfig(index) && serializeRecords(s.moduleConfig(index).records);
       case R.READ_LED_MAP_DATA:
         return s.ledMap(index) && serializeRecords(s.ledMap(index).records);
+      case R.READ_MACRO_LIST:
+        return this.macros?.list ?? null;
+      case R.READ_MACRO_DATA:
+        return this.macros?.data?.get(index) ?? null;
       default:
         return null;
     }

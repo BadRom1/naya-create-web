@@ -154,7 +154,7 @@ test('wire gate: plain allowed actions, none, trans, hold-tap inside; term 100..
   ko(encodeDoubleTapWrapper(encodeKey({ usage: 0x04 }), 200).map((x, i) => (i === 5 ? 0xff : x)), /usage|ff/i);
 });
 
-test('second-set gate: 07 00 or a wrapper of a plain action / none; no hold-tap, no trans, no plain record', () => {
+test('second-set gate: 07 00 or a wrapper of a plain action / none / allowed hold-tap; no trans, no plain record', () => {
   const ok = (a) => assert.deepEqual(writableSecondSlotActionProblems(a, ctx(2)), [], toHex(a));
   const ko = (a, pattern) => assert.match(writableSecondSlotActionProblems(a, ctx(2)).map(String).join('\n'), pattern, toHex(a));
   ok(encodeNone());
@@ -164,7 +164,9 @@ test('second-set gate: 07 00 or a wrapper of a plain action / none; no hold-tap,
   ok(encodeDoubleTapWrapper(encodeNone()));
   ko(encodeKey({ usage: 0x05 }), /only no action \(07 00\) or a 0x10 wrapper/);
   ko(encodeTrans(), /only no action/);
-  ko(encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 0x04 } })), /not supported as a double tap/);
+  // Hold-tap inner = (double tap, tap-hold): same rules as on a key (tap-hold.test.js).
+  ok(encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 0x04 } })));
+  ko(encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 0x04 }, flavour: 1 })), /flavour 1/);
   ko(encodeDoubleTapWrapper(encodeTrans()), /not supported as a double tap/);
   ko(fromHex('10 07 00 00 01 05 00 07 00'), /term 0 ms/);
   ko(encodeDoubleTapWrapper(fromHex('0d 04 09 00 00 00')), /layer 9 does not exist/);
@@ -249,9 +251,11 @@ test('plan: inconsistent pairs and other second-set content are refused', () => 
   refusedWith(() => diffToWritePlan(original, withRecord(original, 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeKey({ usage: 5 }))))), /record 0x62 is a double tap .* but the key is not wrapped/);
   // Wrapped wire on a layer without the second set (layer 0).
   refusedWith(() => diffToWritePlan(original, setKey(original, 0, KEY, wrappedA)), /without record 0x62 on this layer/);
-  // Hold-tap as a double tap (tap-hold side: out of scope).
-  const ht = withRecord(setKey(original, 2, KEY, wrappedA), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 4 } }))));
-  refusedWith(() => diffToWritePlan(original, ht), /not supported as a double tap/);
+  // Hold-tap (double tap + tap-hold) outside the allowed form: flavour other than 0.
+  const ht = withRecord(setKey(original, 2, KEY, wrappedA), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 4 }, flavour: 1 }))));
+  refusedWith(() => diffToWritePlan(original, ht), /flavour 1/);
+  // Transparent as a double tap.
+  refusedWith(() => diffToWritePlan(original, withRecord(setKey(original, 2, KEY, wrappedA), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeTrans())))), /not supported as a double tap/);
   // Term 0 on the second set.
   refusedWith(() => diffToWritePlan(original, withRecord(setKey(original, 2, KEY, wrappedA), 2, SECOND, fromHex('62 10 07 00 00 01 05 00 07 00'))), /term 0 ms/);
   // The setter refuses the same.
@@ -291,8 +295,8 @@ test('availability: only where the layer read from the keyboard holds 0x52+k', (
   const noSecond = Profile.fromStreams(streams);
   assert.equal(doubleTapOf({ reference: noSecond, target: original, layer: 2, index: KEY }).status, 'unavailable');
   assert.throws(() => assignKeyPair(noSecond, original, 2, KEY, { double: B }), RangeError);
-  // Tap-hold (wrapped hold-tap) read in the second set: read-only.
-  const tapHold = withRecord(setKey(original, 2, KEY, encodeDoubleTapWrapper(encodeKey({ usage: 4 }))), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 4 } }))));
+  // Tap-hold (wrapped hold-tap) read in the second set outside the writable form (flavour 1): read-only.
+  const tapHold = withRecord(setKey(original, 2, KEY, encodeDoubleTapWrapper(encodeKey({ usage: 4 }))), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 4 }, flavour: 1 }))));
   const ro = doubleTapOf({ reference: tapHold, target: tapHold, layer: 2, index: KEY });
   assert.equal(ro.status, 'unsupported');
   // Editing the tap of such a key keeps the wire wrapped and the second set untouched.
@@ -352,11 +356,16 @@ const panel = (doubleTap, picker = pickerFromAction(encodeKey({ usage: 4 }), ctx
   });
 };
 
-test('view: « Double tap » slot without experimental marking; disabled with its reason where unavailable', () => {
+test('view: « Double tap » and « Tap-hold » slots without experimental marking; disabled with its reason where unavailable', () => {
   // Available: a select button, its own modifier chips.
   const ok = panel(doubleTapOf({ reference: original, target: original, layer: 2, index: KEY }));
   const all = texts(ok).join('\n');
   assert.match(all, /Double tap/);
+  // Nor the « Tap-hold » slot that follows it (verified on 2026-12-01, tap-hold.test.js).
+  const doubleSlot = ok.querySelector('div.slot[data-slot="double"]');
+  assert.ok(doubleSlot);
+  assert.doesNotMatch(texts(doubleSlot).join('\n'), /exp\.|experimental/i);
+  assert.equal(ok.querySelectorAll('.exp-badge').length, 0);
   assert.doesNotMatch(all, /exp\.|experimental/i);
   assert.match(all, /200 ms by default/);
   const set = assignKeyPair(original, original, 2, KEY, { double: B });
@@ -386,8 +395,8 @@ test('i18n: French slot name and reason', () => {
 
 test('review follow-ups: tap-hold never cleared, shadow term bound, detailed-editor path, unknown wire', () => {
   const wrappedA = encodeDoubleTapWrapper(encodeKey({ usage: 4 }));
-  // A read-only tap-hold in the second set cannot be cleared by the model.
-  const tapHold = withRecord(setKey(original, 2, KEY, wrappedA), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 4 } }))));
+  // A read-only tap-hold in the second set (flavour 1: not the writable form) cannot be cleared by the model.
+  const tapHold = withRecord(setKey(original, 2, KEY, wrappedA), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeHoldTap({ layer: 1, tap: { usage: 4 }, flavour: 1 }))));
   assert.throws(() => assignKeyPair(tapHold, tapHold, 2, KEY, { double: null }), /Read-only/);
   // Second-set term above 1000 ms: refused by the plan.
   refusedWith(() => diffToWritePlan(original, withRecord(setKey(original, 2, KEY, wrappedA), 2, SECOND, concatBytes(SECOND, encodeDoubleTapWrapper(encodeKey({ usage: 5 }), 1001)))), /term 1001 ms/);

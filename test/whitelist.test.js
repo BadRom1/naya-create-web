@@ -66,10 +66,22 @@ const REFUSED = [
   ['WRITE LAYER LIST without a read layer list', frame(0x30, 0x1002, [0, 0, 0, 0, 0])],
   ['WRITE MODULE CONFIG LIST', frame(0x30, 0x100a, [0])],
   ['CLEAR ALL DATA', frame(0x30, 0x10ca, [0])],
-  ['READ MACRO LIST', frame(0x30, 0x1005, [0])],
+  // Macros: only the read-only probe shape (DATA 00) is allowed; writes never.
   ['WRITE MACRO LIST', frame(0x30, 0x1006, [0])],
-  ['READ MACRO DATA', frame(0x30, 0x1007, [0])],
   ['WRITE MACRO DATA', frame(0x30, 0x1008, [0])],
+  ['WRITE MACRO LIST with STATUS 01', frame(0x30, 0x1006, [0], { status: 1 })],
+  ['WRITE MACRO DATA with a record', frame(0x30, 0x1008, [0, 0x07, 0x02, 0x04, 0x00])],
+  ['READ MACRO LIST index 01', frame(0x30, 0x1005, [1])],
+  ['READ MACRO LIST without DATA', frame(0x30, 0x1005, [])],
+  ['READ MACRO LIST with 2 bytes', frame(0x30, 0x1005, [0, 0])],
+  ['READ MACRO LIST with STATUS 02', frame(0x30, 0x1005, [0], { status: 2 })],
+  ['READ MACRO LIST with ID 1', frame(0x30, 0x1005, [0], { id: 1 })],
+  ['READ MACRO DATA index 01', frame(0x30, 0x1007, [1])],
+  ['READ MACRO DATA index ff', frame(0x30, 0x1007, [0xff])],
+  ['READ MACRO DATA without DATA', frame(0x30, 0x1007, [])],
+  ['READ MACRO DATA with 2 bytes', frame(0x30, 0x1007, [0, 0])],
+  ['READ MACRO DATA with STATUS 02', frame(0x30, 0x1007, [0], { status: 2 })],
+  ['READ MACRO DATA with ID 1', frame(0x30, 0x1007, [0], { id: 1 })],
   ['BLE GET BLE ADDRESS', frame(0xbe, 0x1008)],
   ['BLE SET BLE NAME', frame(0xbe, 0x1007, [1, 0x41])],
   ['MODULES SEND HANDSHAKE', frame(0xde, 0x1001)],
@@ -104,6 +116,26 @@ for (const [name, f] of REFUSED) {
     assert.throws(() => assertAllowed(f, CTX), WhitelistError);
   });
 }
+
+test('macro writes refused even with writing enabled', () => {
+  for (const cmd of [0x1006, 0x1008]) {
+    for (const ctx of [{}, CTX, { writeEnabled: true }]) {
+      assert.throws(() => assertAllowed(frame(0x30, cmd, [0]), ctx), WhitelistError);
+      assert.throws(() => assertAllowed(frame(0x30, cmd, [0, 0x00, 0x00, 0x00, 0x00]), ctx), WhitelistError);
+    }
+  }
+});
+
+test('macro probe reads allowed: READ MACRO LIST / READ MACRO DATA index 00, STATUS 00 or 01, without writing enabled', () => {
+  for (const hex of [
+    'aa 00 50 00 30 04 10 05 00 00 15 04',
+    'aa 00 50 00 30 04 10 05 01 00 14 04',
+    'aa 00 50 00 30 04 10 07 00 00 17 04',
+    'aa 00 50 00 30 04 10 07 01 00 16 04',
+  ]) {
+    assertAllowed(decodeFrame(fromHex(hex)), {});
+  }
+});
 
 test('SET ACTIVITY TIMEOUTS refused until timeouts have been read', () => {
   assert.throws(() => assertAllowed(frame(0xfe, 0x100a, TIMEOUTS), { writeEnabled: true }), fr(/aucun délai/));

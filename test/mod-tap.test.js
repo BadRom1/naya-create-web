@@ -153,13 +153,13 @@ test('backup: a mod-tap key is imported and planned; a non-modifier key_press ho
   assert.throws(() => diffToWritePlan(original, imported), (e) => e instanceof PlanError && /not a single modifier key/.test(e.message));
 });
 
-test('double tap: a mod-tap inside the 0x10 wire wrapper passes the gate; never in the second set', () => {
+test('double tap: a mod-tap inside the 0x10 wire wrapper passes the gate (also the tap-hold form of the second set)', () => {
   const wire = encodeDoubleTapWrapper(fromHex(A_LSHIFT));
   assert.equal(toHex(wire), '10 18 c8 00 03 01 01 00 c8 00 e1 00 07 00 00 00 00 00 04 00 07 00 00 00 00 00');
   assert.deepEqual(writableKeyActionProblems(wire, ctx(2)), []);
   assert.equal(isModTapAction(wire), true);
-  // The second-set record keeps refusing a hold-tap inner (tap_hold side, not supported).
-  assert.ok(writableSecondSlotActionProblems(wire, ctx(2)).length > 0);
+  // The same bytes in the second set read as double tap A + tap-hold LSHIFT (tap-hold.test.js): accepted.
+  assert.deepEqual(writableSecondSlotActionProblems(wire, ctx(2)), []);
   // Picker path: a key of layer 2 with a mod-tap gets a double tap, both records wrapped.
   const KEY = 0x10;
   const modTap = setKey(original, 2, KEY, fromHex(A_LSHIFT));

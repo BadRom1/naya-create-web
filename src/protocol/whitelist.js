@@ -28,6 +28,9 @@
  *   and only if `ctx.writeEnabled` is true (it is a write);
  * - REMAP (0x30) reads 0x1001, 0x1003, 0x1009, 0x100B, 0x100D: ID 00,
  *   STATUS 00 or 01, DATA = 1 byte (index; 00 for both lists);
+ * - REMAP READ MACRO LIST 0x1005 and READ MACRO DATA 0x1007, for the
+ *   read-only macro probe only: ID 00, STATUS 00 or 01, DATA = exactly `00`
+ *   (list, and the data of macro index 0), the same shape as READ LAYER LIST;
  * - REMAP writes 0x1002, 0x1004, 0x100C, 0x100E: ID 00, STATUS 00,
  *   1 ≤ len(DATA) ≤ 242, and only if `ctx.writeEnabled` is true;
  * - for WRITE MODULE CONFIG DATA (0x100C), the content too: DATA =
@@ -51,7 +54,9 @@
  *   index. Deleting (`[i] 00 00 00`), adding or renaming a layer is therefore
  *   refused.
  *
- * Refused in particular: WRITE MODULE CONFIG LIST, CLEAR ALL DATA, macros,
+ * Refused in particular: WRITE MODULE CONFIG LIST, CLEAR ALL DATA, the macro
+ * writes (WRITE MACRO LIST 0x1006, WRITE MACRO DATA 0x1008) and any macro read
+ * other than index 00,
  * the BLE / MODULES / LED / POWER / SPIFLASH / FIRMWARE categories, any
  * multi-packet write (ID ≠ 00) and any address other than the Left.
  *
@@ -100,6 +105,8 @@ const REMAP_READS = new Set([
   R.READ_LED_MAP_DATA,
 ]);
 const REMAP_LIST_READS = new Set([R.READ_LAYER_LIST, R.READ_MODULE_CONFIG_LIST]);
+/** Read-only macro probe: list and data of index 00 only (never 0x1006 / 0x1008). */
+const MACRO_PROBE_READS = new Set([R.READ_MACRO_LIST, R.READ_MACRO_DATA]);
 const REMAP_WRITES = new Set([R.WRITE_LAYER_LIST, R.WRITE_LAYER_DATA, R.WRITE_MODULE_CONFIG_DATA, R.WRITE_LED_MAP_DATA]);
 
 function isByte(v) {
@@ -150,6 +157,12 @@ export function assertAllowed(frame, ctx = {}) {
       if (status !== 0 && status !== 1) deny('errors.whitelist.status0001', { what });
       if (data.length !== 1) deny('errors.whitelist.dataOneByte', { what });
       if (REMAP_LIST_READS.has(cmd) && data[0] !== 0) deny('errors.whitelist.index00', { what });
+      return;
+    }
+    if (MACRO_PROBE_READS.has(cmd)) {
+      if (status !== 0 && status !== 1) deny('errors.whitelist.status0001', { what });
+      if (data.length !== 1) deny('errors.whitelist.dataOneByte', { what });
+      if (data[0] !== 0) deny('errors.whitelist.index00', { what });
       return;
     }
     if (REMAP_WRITES.has(cmd)) {

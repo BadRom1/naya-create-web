@@ -211,6 +211,20 @@
                   always computed against the keyboard read.
                 </p>
               </section>
+              <!-- Debug mode: read-only macro probe (READ MACRO LIST, then READ MACRO DATA 0); result filled by app.js. -->
+              <section id="macro-probe" class="panel debug-only" aria-labelledby="macro-probe-title" hidden>
+                <h2 id="macro-probe-title" data-i18n="page.backup.probeTitle">Macro probe</h2>
+                <p class="hint" data-i18n="page.backup.probeHint">
+                  Asks the Left for its macro list (READ MACRO LIST 0x1005), then, only if it returns data, macro 0 (READ MACRO
+                  DATA 0x1007). Read only: nothing is written and the profile is not changed. Copy the result to report it.
+                </p>
+                <div class="toolbar">
+                  <button type="button" id="btn-probe-macros" class="with-icon" data-button-icon="reread"><span data-i18n="page.backup.probe">Probe macros (read only)</span></button>
+                  <button type="button" id="btn-probe-copy" class="with-icon" data-button-icon="copy" hidden><span data-i18n="page.backup.probeCopy">Copy</span></button>
+                </div>
+                <p id="macro-probe-status" class="status" role="status" aria-live="polite"></p>
+                <pre id="macro-probe-result" class="log probe-result" tabindex="0" hidden></pre>
+              </section>
             </div>
           </section>
         </main>

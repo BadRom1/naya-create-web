@@ -70,8 +70,10 @@
  *   per-key term rules above (default `DEFAULT_TAPPING_TERM_MS`, 100..1000 ms
  *   accepted when writing).
  * - `writableSecondSlotActionProblems(action, { layer, layerIndices }) → msg[]`:
- *   gate of a second-set record 0x52+k (double tap of key k): `07 00`, or a
- *   0x10 wrapper of a plain key action or none (no hold-tap, no transparent).
+ *   gate of a second-set record 0x52+k (double tap and tap-hold of key k):
+ *   `07 00`, or a 0x10 wrapper of a plain key action, of none, or of a
+ *   hold-tap passing the key rules (hold = tap-hold, tap = double tap;
+ *   verified on the keyboard on 2026-12-01). No transparent.
  * - `writableKeyActionProblems(action, { layer, layerIndices }) → (msg | string)[]`
  *   (deferred messages): empty if the action may be written to a key (shapes
  *   and values seen in captures, or known from the decompiled code; never a
@@ -780,9 +782,15 @@ function wrapperProblems(d) {
  * 0x52+k (the double tap of key k) of layer `layer`. Allowed: no action
  * (`07 00`, clears the double tap) or a 0x10 wrapper (term 100..1000 ms) whose
  * inner action is one a plain key accepts (`writableKeyActionProblems`),
- * except hold-tap (tap-hold side, not supported) and transparent, or no
- * action. Anything else is refused. Consistency with the wire record k is
- * checked by the plan.
+ * except transparent, or no action. A hold-tap inner is the pair
+ * (double tap, tap-hold) of §9.2: hold side = tap-hold, tap side = double tap.
+ * It follows exactly the hold-tap rules of a key (hold MO of an existing
+ * layer or one modifier key, tap key without modifier, flavour 0, term
+ * 100..1000 ms equal to the wrapper's), except that the tap side must be a
+ * key of the keyboard page (0x07): no consumer key. The tap-hold was verified on
+ * the keyboard on 2026-12-01 (written by naya-create-web, keyboard-page tap).
+ * Anything else is refused. Consistency with the wire record k is checked by
+ * the plan.
  */
 export function writableSecondSlotActionProblems(action, { layer, layerIndices }) {
   const bytes = action instanceof Uint8Array ? action : Uint8Array.from(action);
@@ -792,11 +800,17 @@ export function writableSecondSlotActionProblems(action, { layer, layerIndices }
   if (!d.known) return [msg('protocol.problems.keyNotWritable', { label: d.labelMsg })];
   const problems = wrapperProblems(d);
   const innerType = d.params.innerType;
-  if (innerType === BEHAVIOUR.HOLD_TAP || innerType === BEHAVIOUR.TRANS) {
+  if (innerType === BEHAVIOUR.TRANS) {
     problems.push(msg('protocol.problems.secondSlotInner', { label: d.params.inner.labelMsg }));
     return problems;
   }
   problems.push(...writableKeyActionProblems(unwrapDoubleTap(bytes), { layer, layerIndices }));
+  // Tap side of a second-set hold-tap (the double tap): keyboard page only. A consumer
+  // tap there was never seen, even in the decompiled code, nor verified on the keyboard.
+  const inner = d.params.inner;
+  if (inner?.type === BEHAVIOUR.HOLD_TAP && inner.known && inner.params.tapType === BEHAVIOUR.KEY_PRESS && inner.params.tapParams[2] !== PAGE.KEYBOARD) {
+    problems.push(msg('protocol.problems.secondSlotTapPage', { page: hex2(inner.params.tapParams[2]) }));
+  }
   return problems;
 }
 

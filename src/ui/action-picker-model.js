@@ -50,16 +50,19 @@
  * - `tileDropStatus({ target, layer, index, tile, editable }) → { ok, reason }`: can a
  *   library tile be dropped on board key `index` (main « Tap » slot of layer `layer`)?
  *
- * Double tap (« Double tap » slot, TYPE 0x10 wrapper). It is a separate tap-only picker (`hold` always
- * null), derived from the key's second-set record 0x52+k; the main picker is
- * derived from the unwrapped wire record:
+ * Double tap (« Double tap » slot, TYPE 0x10 wrapper). It is a separate picker derived from the
+ * key's second-set record 0x52+k (its `tap` = the double tap, its `hold` = the
+ * tap-hold, see below); the main picker is derived from the unwrapped wire
+ * record:
  * - `keyRecords(profile, layer, index) → { wire, shadow }` (records or null);
  * - `mainActionOf(wireAction)`: the wire action without its 0x10 wrapper;
  * - `doubleTapOf({ reference, target, layer, index }) → { status, picker, reason }`
  *   with `status` = `'unavailable'` (no 0x52+k record on the layer read from
  *   the keyboard, or in the target), `'locked'` (the main action cannot be
- *   edited here), `'unsupported'` (read-only content: tap-hold, transparent,
- *   unknown), `'empty'` (`07 00`) or `'set'` (`picker` = tap-only picker);
+ *   edited here), `'unsupported'` (read-only content: anything the second-set
+ *   gate `writableSecondSlotActionProblems` refuses, judged with the default
+ *   term: transparent, a tap-hold outside the writable form, unknown),
+ *   `'empty'` (`07 00`) or `'set'` (`picker` = double-tap picker);
  * - `doubleTapAvailable(dt)`: the slot can be edited (`empty` or `set`);
  * - `doubleTileStatus(dt, tile, ctx)`, `applyDoubleTile(dt, tile, ctx) → picker`,
  *   `doubleModifierStatus(dt, mod)`, `toggleDoubleModifier(dt, mod) → picker`;
@@ -67,7 +70,23 @@
  *   the key (`main` picker, or `mainAction` bytes from the detailed editor;
  *   both null = unchanged) and its double tap (`double`:
  *   undefined = unchanged, null = cleared, picker = set) through `setKeyPair`.
- *   The wire is wrapped exactly when the second-set record is.
+ *   The wire is wrapped exactly when the second-set record is. Clearing the
+ *   double tap (`double: null`) clears its tap-hold too: a tap-hold is never
+ *   written without a double tap.
+ *
+ * Tap-hold (« Tap-hold » slot; verified on the keyboard on 2026-12-01). Tap
+ * once, then press again and hold: the tap-hold action is active while held
+ * (observed: triggered at release of the second press). It is the `hold`
+ * of the double-tap picker: the second-set record becomes a 0x10 wrapper of a
+ * hold-tap whose hold side is the tap-hold and whose tap side is the double
+ * tap (§9.2: pair (double_tap, tap_hold)), with the key's term. A plain
+ * tap-hold alone would serialise like a double tap, so a tap-hold needs a
+ * double tap that is a key without modifier (same rules as « Hold »: MO layer
+ * or one modifier key; same tap rules as a hold-tap):
+ * - `tapHoldAvailable(dt)`: the slot is offered (the double tap is editable);
+ * - `tapHoldTileStatus(dt, tile, ctx)`, `applyTapHoldTile(dt, tile, ctx) → picker`
+ *   (the new double-tap picker, for `assignKeyPair(…, { double })`);
+ * - `clearTapHold(dt) → picker`: the double tap without its tap-hold.
  *
  * Delay (per-key tapping term, 200 ms by default):
  * - `keyDelayOf({ reference, target, layer, index }) → { available, value,
@@ -104,6 +123,7 @@ import {
   isWritableTerm,
   unwrapDoubleTap,
   withTappingTerm,
+  writableSecondSlotActionProblems,
 } from '../protocol/records.js';
 import { bytesEqual } from '../protocol/bytes.js';
 import { secondSlotIndex, setKeyPair } from '../model/profile.js';
@@ -125,6 +145,9 @@ export const SLOT_NAMES = Object.freeze({
   },
   get double() {
     return t('picker.slots.double');
+  },
+  get tapHold() {
+    return t('picker.slots.tapHold');
   },
 });
 
@@ -614,9 +637,12 @@ export function doubleTapOf({ reference, target, layer, index }) {
     return pickerFromAction(mainActionOf(actionOf(wire)), ctx).supported ? mk('empty') : mk('locked', t('picker.reasons.doubleMainUnsupported'));
   }
   const d = decodeAction(sh);
-  const inner = d.behaviour === 'double_tap' && d.known ? unwrapDoubleTap(sh) : null;
-  const innerType = inner ? inner[0] : null;
-  const picker = inner && innerType !== BEHAVIOUR.HOLD_TAP && innerType !== BEHAVIOUR.TRANS ? pickerFromAction(inner, ctx) : null;
+  // Editable exactly when writable: the second-set gate, judged with the default term (a term
+  // out of range only blocks until a new delay is chosen, see `keyDelayOf`). A hold-tap inner is
+  // the double tap (tap side) with its tap-hold (hold side).
+  const normalized = d.behaviour === 'double_tap' && d.known ? withTappingTerm(sh, DEFAULT_TAPPING_TERM_MS) : null;
+  const inner = normalized && writableSecondSlotActionProblems(normalized, ctx).length === 0 ? unwrapDoubleTap(normalized) : null;
+  const picker = inner && inner[0] !== BEHAVIOUR.TRANS ? pickerFromAction(inner, ctx) : null;
   if (!picker?.supported) return mk('unsupported', t('picker.reasons.doubleUnsupported'));
   if (!pickerFromAction(mainActionOf(actionOf(wire)), ctx).supported) return mk('locked', t('picker.reasons.doubleMainUnsupported'), picker);
   return mk('set', null, picker);
@@ -624,9 +650,18 @@ export function doubleTapOf({ reference, target, layer, index }) {
 
 export const doubleTapAvailable = (dt) => dt?.status === 'empty' || dt?.status === 'set';
 
-/** Can a tile fill the « Double tap » slot? Same tiles as a plain tap (no hold). */
+/**
+ * Can a tile fill the « Double tap » slot? Same tiles as a plain tap; with a
+ * tap-hold, only a key of the keyboard page (no media key: the second-set
+ * gate refuses a consumer tap side).
+ */
 export function doubleTileStatus(dt, tile, ctx = {}) {
   if (!doubleTapAvailable(dt)) return { ok: false, reason: dt?.reason ?? t('picker.reasons.doubleUnavailableNowhere') };
+  if (hasHold(dt.picker) && tile.type !== 'usage') {
+    if (tile.type === 'layer' && ctx.layerIndices && !ctx.layerIndices.includes(tile.layer)) return no('picker.reasons.layerMissing', { layer: tile.layer });
+    return no(tile.type === 'layer' ? 'picker.reasons.layerWithTapHold' : 'picker.reasons.shortcutWithTapHold');
+  }
+  if (hasHold(dt.picker) && tile.page !== PAGE.KEYBOARD) return no('picker.reasons.mediaWithTapHold');
   return tileStatus(dt.picker ?? { ...EMPTY }, tile, 'tap', ctx);
 }
 
@@ -642,6 +677,7 @@ export function doubleModifierStatus(dt, mod) {
   const pressed = Boolean(dt?.picker?.mods?.includes(mod));
   if (!doubleTapAvailable(dt)) return { ok: false, pressed, reason: dt?.reason ?? t('picker.reasons.doubleUnavailableNowhere') };
   if (dt.picker?.tap?.type !== 'usage') return { ...no('picker.reasons.chooseDoubleFirst'), pressed };
+  if (hasHold(dt.picker) && KEY_MODIFIERS.includes(mod)) return { ...no('picker.reasons.tapHoldTakesNoModifier'), pressed };
   return modifierStatus(dt.picker, mod);
 }
 
@@ -649,6 +685,41 @@ export function toggleDoubleModifier(dt, mod) {
   const s = doubleModifierStatus(dt, mod);
   if (!s.ok) throw s.code ? fail(s) : localizedError(RangeError, 'picker.reasons.doubleUnavailableNowhere');
   return toggleModifier(dt.picker, mod);
+}
+
+// ---------------------------------------------------------------------------
+// Tap-hold (hold side of the second-set pair, see the module header)
+// ---------------------------------------------------------------------------
+
+/** The « Tap-hold » slot is offered with an editable « Double tap » slot. */
+export const tapHoldAvailable = (dt) => doubleTapAvailable(dt);
+
+/** Can a tile fill the « Tap-hold » slot? Same tiles as « Hold » (MO layer, one modifier key). */
+export function tapHoldTileStatus(dt, tile, ctx = {}) {
+  if (!tapHoldAvailable(dt)) return { ok: false, reason: dt?.reason ?? t('picker.reasons.doubleUnavailableNowhere') };
+  const tap = dt.picker?.tap;
+  // No double tap: a tap-hold alone would be written like a double tap (§9.2), never invented here.
+  if (!tap || tap.type === 'none') return no('picker.reasons.tapHoldNeedsDouble');
+  if (tap.type !== 'usage') return no('picker.reasons.tapHoldNeedsKey');
+  if (tap.page !== PAGE.KEYBOARD) return no('picker.reasons.tapHoldNeedsKeyboardKey');
+  if (tile.type === 'layer' && ctx.layerIndices && !ctx.layerIndices.includes(tile.layer)) return no('picker.reasons.layerMissing', { layer: tile.layer });
+  if (tile.type !== 'layer' && !holdModifierOf(tile)) return no('picker.reasons.tapHoldLayerOnly');
+  if (tile.type === 'layer' && (tile.action ?? 'mo') !== 'mo') return no('picker.reasons.tapHoldMoOnly');
+  if (dt.picker.mods.length) return no('picker.reasons.tapHoldNoModifiers');
+  return ok;
+}
+
+/** New double-tap picker with `tile` as its tap-hold (throws RangeError if refused). */
+export function applyTapHoldTile(dt, tile, ctx = {}) {
+  const s = tapHoldTileStatus(dt, tile, ctx);
+  if (!s.ok) throw s.code ? fail(s) : localizedError(RangeError, 'picker.reasons.doubleUnavailableNowhere');
+  return { ...dt.picker, supported: true, hold: tile.type === 'layer' ? tile.layer : holdModifierOf(tile) };
+}
+
+/** The double-tap picker without its tap-hold (the second set goes back to the wrapped plain double tap). */
+export function clearTapHold(dt) {
+  if (!tapHoldAvailable(dt) || !dt.picker) throw localizedError(RangeError, 'picker.reasons.doubleUnavailableNowhere');
+  return { ...dt.picker, hold: null };
 }
 
 /**
@@ -677,6 +748,9 @@ function termsOf(wire, shadow) {
   return { wire: w ? doubleTapTermOf(w) : null, hold: w ? holdTapTermOf(w) : null, shadow: sh ? doubleTapTermOf(sh) : null };
 }
 
+/** Term of the hold-tap inside the second-set wrapper (double tap + tap-hold), or null. */
+const shadowHoldTermOf = (shadow) => (shadow ? holdTapTermOf(actionOf(shadow)) : null);
+
 /** Term shown for a key: the wire's (wrapper, else hold-tap), else the second set's; null if none. */
 const termValue = (terms) => terms.wire ?? terms.hold ?? terms.shadow;
 
@@ -689,7 +763,7 @@ const termValue = (terms) => terms.wire ?? terms.hold ?? terms.shadow;
 function delayProbe(target, layer, index) {
   const { wire, shadow } = keyRecords(target, layer, index);
   const terms = termsOf(wire, shadow);
-  if ([terms.wire, terms.hold, terms.shadow].every((x) => x === null || isWritableTerm(x))) return target;
+  if ([terms.wire, terms.hold, terms.shadow, shadowHoldTermOf(shadow)].every((x) => x === null || isWritableTerm(x))) return target;
   try {
     const sh = shadow ? actionOf(shadow) : null;
     return setKeyPair(target, layer, index, {
@@ -708,7 +782,8 @@ export function keyDelayOf({ reference, target, layer, index }) {
   const value = termValue(terms);
   const ref = keyRecords(reference, layer, index);
   const readValue = termValue(termsOf(ref.wire, ref.shadow));
-  const present = [terms.wire, terms.hold, terms.shadow].filter((x) => x !== null);
+  // The tap-hold's hold-tap term (inside the second set) counts too: it must equal the others.
+  const present = [terms.wire, terms.hold, terms.shadow, shadowHoldTermOf(shadow)].filter((x) => x !== null);
   const base = {
     available: value !== null,
     value,
@@ -760,17 +835,18 @@ export function assignKeyPair(reference, target, layer, index, { main = null, ma
   const refShadow = ref.shadow ? actionOf(ref.shadow) : null;
   let shadow = curShadow;
   if (double === null) {
-    // Only an editable double tap is cleared: a read-only tap-hold or unknown content is never overwritten.
+    // Only an editable double tap is cleared (its tap-hold with it): read-only or unknown content is never overwritten.
     const status = doubleTapOf({ reference, target, layer, index }).status;
     if (status !== 'set' && status !== 'empty') throw localizedError(RangeError, 'picker.reasons.doubleUnsupported');
     shadow = curShadow && !isNoneAction(curShadow) ? encodeNone() : curShadow;
   } else if (double !== undefined) {
     if (!cur.shadow || !ref.shadow) throw localizedError(RangeError, 'picker.reasons.doubleUnavailableNowhere');
     const dtOption = (action, c) => (action && isDoubleTapWrapper(action) ? { action: unwrapDoubleTap(action), ctx: c } : null);
-    const inner = innerBytes({ ...double, hold: null }, ctx, [dtOption(curShadow, ctx), dtOption(refShadow, refCtx)]);
-    shadow = encodeDoubleTapWrapper(inner, term);
-  } else if (curShadow && doubleTapTermOf(curShadow) !== null && doubleTapTermOf(curShadow) !== term) {
-    // Unchanged double tap: only its term follows the key's, and only when it is editable here
+    // A `hold` on the double-tap picker is the tap-hold: hold-tap inner, its term set to the key's.
+    const inner = innerBytes(double, ctx, [dtOption(curShadow, ctx), dtOption(refShadow, refCtx)]);
+    shadow = withTappingTerm(encodeDoubleTapWrapper(inner, term), term);
+  } else if (curShadow && doubleTapTermOf(curShadow) !== null && [doubleTapTermOf(curShadow), holdTapTermOf(curShadow)].some((x) => x !== null && x !== term)) {
+    // Unchanged double tap: only its terms (wrapper, and the hold-tap of a tap-hold) follow the key's, and only when it is editable here
     // (judged with the default term when the current one is out of range, see `delayProbe`).
     const probe = delayProbe(target, layer, index);
     if (probe && doubleTapOf({ reference, target: probe, layer, index }).status === 'set') shadow = withTappingTerm(curShadow, term);
