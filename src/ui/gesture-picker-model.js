@@ -13,10 +13,20 @@
  *   transparent: those tabs and tiles are not in the gesture catalogue;
  * - writes only go through the existing model functions
  *   (`applyGestureEdit`, `applyCombinedValue`, `clearGesture`; « Restore »
- *   is `resetRecord`, called by `app.js`): same bytes, same checks, an unmodified slot is never
+ *   is `restoreGesture`, called by `app.js`: on a combinable axis it puts
+ *   back both halves together when one alone would leave a refused or
+ *   half-swapped pair, `half.restoreBoth`): same bytes, same checks, an unmodified slot is never
  *   re-encoded;
  * - a locked gesture or half stays locked; a `combinedOnly` half (Tune 0x14)
- *   only accepts a combined value, as in the old editor.
+ *   only accepts a combined value, as in the old editor;
+ * - « Invert direction » switch (combinable axis holding a catalogue value):
+ *   rewrites both halves with the actions swapped (NayaFlow's
+ *   `module_bindings.invert`), EXPERIMENTAL: an inverted pair has never been
+ *   seen written. On the Tune dial (`experimentalCombined`) every combined
+ *   value is EXPERIMENTAL, in either direction (never captured there); per-half
+ *   keys stay editable alone. Choosing the axis's current value again keeps its direction
+ *   (nothing changes); choosing another value writes it in NayaFlow's
+ *   direction (switch off).
  *
  * Picker state: `{ supported, tap, mods }` with `tap` =
  * `{ type: 'usage', page, usage }` | `{ type: 'mouse', button }` |
@@ -35,7 +45,13 @@
  * - `gestureContext({ reference, target, configIndex, slot }) → ctx | null`.
  * - `gestureTileStatus(picker, tile, ctx) → { ok, reason }`; `isCurrentGestureTile(picker, tile, ctx)`.
  * - `gestureModifierStatus(picker, mod, ctx) → { ok, pressed, reason }`.
- * - `gestureClearStatus(ctx)`.
+ * - `gestureClearStatus(ctx)`. Tiles (key, shortcut, mouse) and « Clear » on a
+ *   half whose other half holds a movement, scroll or LED action (part of a
+ *   combined value, `half.clearsPartner`) stay usable and carry a `note`
+ *   (`partnerClearsNote(ctx)`): the other direction is cleared with them.
+ * - `gestureInvertStatus(ctx) → { ok, reason, shown, on }`: « Invert direction »
+ *   switch (`shown`: the axis holds a catalogue value; `on`: inverted).
+ * - `applyGestureInvert(reference, target, configIndex, slot, inverted) → Profile`.
  * - `NO_GESTURE_PICKER`: frozen state with nothing chosen.
  * - `applyGestureTile(reference, target, configIndex, slot, tile) → Profile`.
  * - `toggleGestureModifier(reference, target, configIndex, slot, mod) → Profile`.
@@ -45,19 +61,22 @@
  * - `defaultGestureSlot(group)`, `resolveGestureSelection(params)`: gesture selected by default.
  * - `gestureNavigation({ reference, target, configIndex, groupKey, slot }) → { group, selection, focusId } | null`:
  *   a Track button of the drawing that leads to another sub-tab.
- * - `gestureEditStep(params) → { status, next, error, label(), announce() }`: the
+ * - `gestureEditStep(params) → { status, next, error, label(), announce() }` (`axis`:
+ *   the edit concerns the whole axis, e.g. the invert switch): the
  *   immediate-apply path of `app.js` (selection, displayed group, editable, history
- *   label and announcement), without DOM.
+ *   label and announcement), without DOM. When the edit also cleared the other
+ *   half (pair-only, `half.clearsPartner`), label and announcement say so.
  * All writing functions throw a readable `RangeError` and return the target
  * itself (same object) when nothing changes.
  */
 
 import { PAGE } from '../protocol/hid.js';
-import { actionOf } from '../protocol/records.js';
+import { actionOf, isNoneAction } from '../protocol/records.js';
+import { toHex } from '../protocol/bytes.js';
 import { COMBINED_VALUES } from '../model/module-settings.js';
 import { EDITOR_MODIFIERS, MOUSE_BUTTONS, editorStateFromAction } from './editor-model.js';
 import { pickerCatalog } from './action-picker-model.js';
-import { COMBINED_NONE, applyCombinedValue, applyGestureEdit, clearGesture, combinedOptions, gestureModel } from './module-editor-model.js';
+import { COMBINED_NONE, applyCombinedValue, applyGestureEdit, clearGesture, combinedOptions, gestureModel, setCombinedInverted } from './module-editor-model.js';
 import { getLocale, localizedError, t } from '../i18n/index.js';
 
 const tab = (key, labelKey) => ({ key, get label() { return t(labelKey); } });
@@ -193,6 +212,20 @@ export function gestureContext({ reference, target, configIndex, slot }) {
 // ---------------------------------------------------------------------------
 
 const ok = { ok: true, reason: null };
+/**
+ * Usable, with a `note` (tooltip) when a key, shortcut, mouse button or « No
+ * action » on this half also clears the other half (`half.clearsPartner`).
+ */
+const okClearing = (ctx) => (ctx.half.clearsPartner ? { ok: true, reason: null, note: partnerClearsNote(ctx) } : ok);
+
+/**
+ * Text warning that choosing a key, shortcut, mouse button or « No action »
+ * on this half clears the other direction (part of a combined value), or null.
+ */
+export function partnerClearsNote(ctx) {
+  const other = ctx?.half?.clearsPartner;
+  return other ? t('gesturePicker.view.clearsPartner', { other: other.label }) : null;
+}
 // Translated reason (displayed text) and code, to throw a translatable error.
 const no = (code, params = {}) => ({ ok: false, reason: t(code, params), code, params });
 const fail = (s) => localizedError(RangeError, s.code, s.params);
@@ -216,7 +249,7 @@ export function gestureTileStatus(_p, tile, ctx) {
     case 'mouse':
       if (ctx.half.combinedOnly) return no('gesturePicker.reasons.combinedOnly');
       if (!ctx.half.editable) return no('gesturePicker.reasons.locked');
-      return ok;
+      return okClearing(ctx);
     case 'layer':
       return no('gesturePicker.reasons.noLayer');
     default:
@@ -262,7 +295,22 @@ export function gestureClearStatus(ctx) {
   if (locked) return locked;
   if (ctx.half.combinedOnly) return no('gesturePicker.reasons.combinedOnlyClear');
   if (!ctx.half.editable) return no('gesturePicker.reasons.locked');
-  return ok;
+  return okClearing(ctx);
+}
+
+/**
+ * « Invert direction » switch: shown on a combinable axis that holds a
+ * catalogue value (either direction), `on` when it is inverted. Usable unless
+ * the gesture is locked.
+ */
+export function gestureInvertStatus(ctx) {
+  const shown = Boolean(ctx?.gesture?.combinable && ctx.gesture.combined);
+  const on = Boolean(shown && ctx.gesture.combined.inverted);
+  const locked = lockedStatus(ctx);
+  if (locked) return { ...locked, shown, on };
+  if (!ctx.gesture.combinable) return { ...no('gesturePicker.reasons.notTwoWay'), shown, on };
+  if (!shown) return { ...no('gesturePicker.reasons.invertNeedsValue'), shown, on };
+  return { ...ok, shown, on };
 }
 
 // ---------------------------------------------------------------------------
@@ -301,7 +349,11 @@ export function applyGestureTile(reference, target, configIndex, slot, tile) {
   const p = gesturePickerOf(target, configIndex, slot);
   const s = gestureTileStatus(p, tile, ctx);
   if (!s.ok) throw fail(s);
-  if (tile.type === 'combined') return applyCombinedValue(reference, target, configIndex, ctx.gesture.key, tile.value);
+  if (tile.type === 'combined') {
+    // The current value chosen again keeps its direction; another value goes out in NayaFlow's direction.
+    const inverted = tile.value === ctx.gesture.combinedSelected && ctx.gesture.combinedInverted;
+    return applyCombinedValue(reference, target, configIndex, ctx.gesture.key, tile.value, { inverted });
+  }
   return applyGestureEdit(reference, target, configIndex, slot, gesturePickerToEditorState(pickTile(p, tile)));
 }
 
@@ -316,6 +368,14 @@ export function toggleGestureModifier(reference, target, configIndex, slot, mod)
   else set.add(mod);
   const next = { ...p, mods: EDITOR_MODIFIERS.filter((m) => set.has(m)) };
   return applyGestureEdit(reference, target, configIndex, slot, gesturePickerToEditorState(next));
+}
+
+/** « Invert direction »: both halves of the axis rewritten, actions swapped (`inverted`) or in NayaFlow's direction. */
+export function applyGestureInvert(reference, target, configIndex, slot, inverted) {
+  const ctx = requireContext(reference, target, configIndex, slot);
+  const s = gestureInvertStatus(ctx);
+  if (!s.ok) throw fail(s);
+  return setCombinedInverted(reference, target, configIndex, ctx.gesture.key, Boolean(inverted));
 }
 
 /** « Clear »: no action (`07 00`) on this half, as the old « Clear » button. */
@@ -345,13 +405,30 @@ export function gestureHalfName(ctx) {
     : t('gesturePicker.view.gestureName', { gesture: ctx.gesture.label, group: ctx.group.label });
 }
 
-/** Name and action of a half in `target` (current locale; `tileId`: combined value chosen), or null. */
-function nameAndAction(reference, target, configIndex, slot, tileId, debug) {
+/**
+ * Name and action of a half in `target` (current locale; `tileId`: combined
+ * value chosen; `axis`: whole-axis edit), or null. A whole-axis edit names the
+ * gesture and its combined value, « direction inverted » when it is.
+ */
+function nameAndAction(reference, target, configIndex, slot, tileId, axis, debug) {
   const ctx = gestureContext({ reference, target, configIndex, slot });
   if (!ctx) return null;
   const tile = tileId ? gesturePickerCatalog().tiles.find((x) => x.id === tileId) : null;
-  if (tile?.type === 'combined') return { name: t('gesturePicker.view.gestureName', { gesture: ctx.gesture.label, group: ctx.group.label }), action: tile.label };
+  if (axis || tile?.type === 'combined') {
+    const c = ctx.gesture.combined;
+    const action = c ? (c.inverted ? t('gesturePicker.invert.actionInverted', { value: c.label }) : c.label) : (tile?.label ?? ctx.half.plainAction);
+    return { name: t('gesturePicker.view.gestureName', { gesture: ctx.gesture.label, group: ctx.group.label }), action };
+  }
   return { name: gestureHalfName(ctx), action: debug() ? ctx.half.action : ctx.half.plainAction };
+}
+
+/** Other half (`{ slot, label }`) that held a pair-only action in `before` and has "no action" in `after`, or null. */
+function clearedPartner(ctx, before, after, config) {
+  const other = ctx.half.clearsPartner;
+  if (!other) return null;
+  const was = recordOf(before, config, other.slot);
+  const now = recordOf(after, config, other.slot);
+  return was && now && toHex(was.raw) !== toHex(now.raw) && isNoneAction(actionOf(now)) ? other : null;
 }
 
 /**
@@ -365,7 +442,7 @@ function nameAndAction(reference, target, configIndex, slot, tileId, debug) {
  * - `label()`: history label, `announce()`: announcement, both translated when
  *   called (locale changes); `moduleName(config)`, `debug()`: read at that time.
  */
-export function gestureEditStep({ reference, target, selection, displayedGroup = null, editable, edit, tileId = null, moduleName, debug = () => false }) {
+export function gestureEditStep({ reference, target, selection, displayedGroup = null, editable, edit, tileId = null, axis = false, moduleName, debug = () => false }) {
   const skipped = { status: 'skipped', next: target, error: null, label: () => '', announce: () => '' };
   if (!editable || !selection || !reference || !target) return skipped;
   const { config, slot } = selection;
@@ -380,10 +457,15 @@ export function gestureEditStep({ reference, target, selection, displayedGroup =
   } catch (error) {
     return { status: 'error', next: target, error, label: () => '', announce: () => '' };
   }
+  // The other half, part of a combined value, was cleared with this one (`half.clearsPartner`).
+  const cleared = next !== target && !axis ? clearedPartner(ctx, target, next, config) : null;
   const text = (key, withModule) => () => {
-    const d = nameAndAction(reference, next, config, slot, tileId, debug);
+    const d = nameAndAction(reference, next, config, slot, tileId, axis, debug);
     if (!d) return '';
-    return withModule ? t(key, { module: moduleName(config), name: d.name, action: d.action }) : t(key, { name: d.name, action: d.action });
+    // Label of the other half read at call time (locale changes).
+    const other = cleared ? gestureContext({ reference, target: next, configIndex: config, slot: cleared.slot })?.half.label : undefined;
+    const params = { module: withModule ? moduleName(config) : undefined, name: d.name, action: d.action, other };
+    return t(cleared ? `${key}PartnerCleared` : key, params);
   };
   return { status: next === target ? 'unchanged' : 'changed', next, error: null, label: text('gesturePicker.history.label', true), announce: text('gesturePicker.view.announce', false) };
 }

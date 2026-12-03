@@ -19,7 +19,7 @@
  * of the selected half, in the « Detailed editor » (debug mode only, open if
  * `gestureDetailOpen`).
  * `handlers = { onSelectConfig(i), onTab(t), onSetValue(config, index, value),
- * onReset(config, index), onRawToggle(open), onGestureGroup(key),
+ * onReset(config, index, { gesture }) (gesture: whole axis when needed), onRawToggle(open), onGestureGroup(key),
  * onGestureSelect(config, slot, { from }), onGestureNavigate(config, groupKey, slot),
  * onGestureModifier(config, slot, mod),
  * onGestureClear(config, slot), onGestureDetailToggle(open), onGestureApply(),
@@ -36,7 +36,7 @@ import { t } from '../i18n/index.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { hexIndex } from './format.js';
-import { combinedOptions, gestureModel, moduleConfigEntries, settingRows } from './module-editor-model.js';
+import { combinedBadge, combinedOptions, gestureModel, moduleConfigEntries, settingRows } from './module-editor-model.js';
 import { GESTURE_KINDS } from './editor-model.js';
 import { actionEditorView } from './action-editor.js';
 import { gestureActionDisplay, gestureActionView, gestureNoneView, gesturePanelView } from './gesture-picker-view.js';
@@ -372,8 +372,9 @@ function gesturePanel({ reference, target, cfg, info, pick, edit, detailOpen, di
     debug,
     detail: debug ? detailedEditor({ g: ctx.gesture, cfg, slot: ctx.slot, edit, disabled, handlers, debug, open: detailOpen }) : null,
     onClear: () => handlers.onGestureClear(cfg, ctx.slot),
-    onRevert: () => handlers.onReset(cfg, ctx.slot),
+    onRevert: () => handlers.onReset(cfg, ctx.slot, { gesture: true }),
     onToggleModifier: (mod) => handlers.onGestureModifier(cfg, ctx.slot, mod),
+    onInvert: (inverted) => handlers.onGestureInvert?.(cfg, ctx.slot, inverted),
   });
 }
 
@@ -405,6 +406,7 @@ function onGestureRowsKeydown(e) {
 
 function gestureBlock({ g, cfg, selected, handlers, debug }) {
   const modified = g.halves.some((x) => x.modified);
+  const badge = combinedBadge(g, debug);
   return h(
     'section',
     { class: `gesture-block${modified ? ' modified' : ''}${g.halves.some((x) => x.slot === selected) ? ' selected' : ''}`, 'aria-label': g.label },
@@ -416,13 +418,8 @@ function gestureBlock({ g, cfg, selected, handlers, debug }) {
         'span',
         {},
         g.readonly ? h('span', { class: 'badge' }, t('modules.badge.readOnly')) : null,
-        g.combined
-          ? h(
-              'span',
-              { class: 'badge ok' },
-              t(`gestures.combined.badge${debug ? 'Debug' : 'Plain'}${g.combined.inverted ? 'Inverted' : ''}`, { value: g.combined.label }),
-            )
-          : null,
+        // Experimental (inverted, or any value on the Tune dial): warn style rather than the green « ok ».
+        badge ? h('span', { class: badge.warn ? 'badge warn' : 'badge ok' }, badge.text) : null,
         modified ? h('span', { class: 'badge warn' }, t('modules.badge.modified')) : null,
       ),
     ),

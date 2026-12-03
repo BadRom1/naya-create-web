@@ -114,7 +114,7 @@ test('catalogue: allowed tiles cover exactly what the old gesture editor offered
   }
   const r = G.reads[0];
   // Editable half of a non-combinable gesture (Touch 3-finger tap) and of a combinable axis (Touch pinch).
-  for (const [cfg, slot, combinable] of [[1, 0x13, false], [1, 0x11, true], [3, 0x22, false], [2, 0x0b, false]]) {
+  for (const [cfg, slot, combinable] of [[1, 0x13, false], [1, 0x11, true], [3, 0x22, true], [2, 0x0b, false]]) {
     const ctx = gestureContext({ reference: r, target: r, configIndex: cfg, slot });
     assert.equal(ctx.gesture.combinable, combinable);
     const p = gesturePickerOf(r, cfg, slot);

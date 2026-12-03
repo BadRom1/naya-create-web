@@ -560,7 +560,31 @@ test('dictionaries: no experimental wording left, the experimental keys are gone
   };
   for (const locale of ['en', 'fr']) {
     const dict = flatten((await import(`../src/i18n/${locale}.js`)).default);
-    for (const [key, text] of Object.entries(dict)) assert.doesNotMatch(text, /experiment|expériment|exp\.|not verified on the keyboard|non vérifié sur le clavier/i, `${locale} ${key}`);
+    // Only the inverted combined value of a module gesture, and any combined value on the Tune dial, are marked experimental (never seen written).
+    const invertKeys = new Set([
+      'changes.moduleInverted',
+      'changes.inGroup.moduleInverted',
+      'gesturePicker.invert.badge',
+      'gesturePicker.invert.badgeFull',
+      'gesturePicker.invert.badgeTitle',
+      'gesturePicker.invert.debugNote',
+      // Visible before toggling (switch description, aria-describedby) and on the « both directions » badges.
+      'gesturePicker.invert.description',
+      'gestures.combined.badgeDebugInverted',
+      'gestures.combined.badgePlainInverted',
+      // Any combined value on the Tune dial (never captured there).
+      'changes.moduleExperimental',
+      'changes.inGroup.moduleExperimental',
+      'gestures.combined.badgeDebugExperimental',
+      'gestures.combined.badgePlainExperimental',
+      'gesturePicker.invert.badgeTitleDial',
+      'gesturePicker.invert.debugNoteDial',
+    ]);
+    for (const [key, text] of Object.entries(dict)) {
+      if (invertKeys.has(key)) continue;
+      assert.doesNotMatch(text, /experiment|expériment|exp\.|not verified on the keyboard|non vérifié sur le clavier/i, `${locale} ${key}`);
+    }
+    for (const key of invertKeys) assert.doesNotMatch(dict[key], /hold|maintien|tap/i, `${locale} ${key}`);
     for (const key of [
       'app.keymap.stateExperimental',
       'app.picker.tapHoldExperimentalNote',

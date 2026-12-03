@@ -35,19 +35,39 @@
  * - `applyGestureEdit(reference, target, configIndex, slot, formState, { initial }) → Profile`:
  *   nothing changes if the form is equivalent to the current action, or to the
  *   form state when opened (`initial`, for a non-representable action).
- * - `applyCombinedValue(reference, target, configIndex, gestureKey, value) → Profile`:
+ * - `applyCombinedValue(reference, target, configIndex, gestureKey, value, { inverted }) → Profile`:
  *   `value` = key of the `COMBINED_VALUES` catalogue (every combinable axis
  *   offers all of them) or `COMBINED_NONE` ("no action" on both halves);
- *   written in NayaFlow's direction; an inverted direction is recognised on
- *   read, never written (no « Invert » checkbox).
+ *   written in NayaFlow's direction, or inverted (`inverted`: both actions
+ *   swapped, as NayaFlow's `module_bindings.invert`; EXPERIMENTAL, never seen
+ *   written; ignored for `COMBINED_NONE`).
+ * - `setCombinedInverted(reference, target, configIndex, gestureKey, inverted) → Profile`:
+ *   « Invert direction » switch: rewrites the axis's current combined value
+ *   (either direction) in the requested direction; throws if the axis holds no
+ *   catalogue value. `isExperimentalCombined(gesture)`: the gesture model shows
+ *   an experimental combined value (inverted, or any value on an
+ *   `experimentalCombined` axis: the Tune dial); `combinedBadge(gesture, debug)
+ *   → { text, warn } | null`: « both directions » badge of a gesture.
  * - `COMBINED_NONE` (`'none'`), `combinedOptions() → [{ key, label }]`: choices of
  *   the « Combined value » selector (no action, then the catalogue).
  * - `openGestureEditor(target, configIndex, slot) → { config, slot, ed, initial, query, error, notice } | null`
  *   and `applyGestureEditor(reference, target, edit) → { target, changed }`: UI
  *   path (form opened then applied).
  * - `clearGesture(reference, target, configIndex, slot) → Profile` (`07 00`).
+ * - Pair-only other half: on a combinable axis whose other half holds a
+ *   movement, scroll or LED action (part of a combined value), writing a key,
+ *   shortcut, mouse button or "no action" on one half (`applyGestureEdit`,
+ *   `clearGesture`) also sets the other half to "no action", so every
+ *   intermediate state is plannable; `half.clearsPartner` (`{ slot, label }`
+ *   in `gestureModel`) announces it beforehand, `pairOnlyPartnerOf(reference,
+ *   target, configIndex, slot) → slot | null` gives that other half.
  * - `resetRecord(reference, target, configIndex, index) → Profile`: setting or
  *   gesture, bytes read from the keyboard.
+ * - `restoreGesture(reference, target, configIndex, slot) → Profile`: « Restore »
+ *   of a gesture half; on a combinable axis, both halves together when the
+ *   target holds a combined value (either direction) or restoring one half
+ *   alone would leave a refused pair (`gestureRestoreSlots(...) → slots`;
+ *   `restoreBoth` on each half of `gestureModel`).
  */
 
 import { localizedError, msg, t } from '../i18n/index.js';
@@ -71,7 +91,9 @@ import {
   gestureOfSlot,
   gestureSlotName,
   isGestureSlot,
+  isPairOnlyAction,
   moduleTypeInfo,
+  pairOnlyPartnerSlot,
   settingDefs,
   settingRecordShapeProblems,
   ticksToAngle,
@@ -194,9 +216,10 @@ function actionInfo(rec) {
  * labels, without jargon). `readCombined`: combined value of the read halves.
  * A gesture carries `combined` (combined value recognised in the target, possibly
  * inverted, else null), `combinable` (the selector offers `combinedOptions()`)
- * and `combinedSelected`: choice to preselect (catalogue key if both halves
- * form a value in NayaFlow's direction, `COMBINED_NONE` if both have no
- * action, else null = "separate halves"). `hidden`: indices of the gesture
+ * `combinedSelected`: choice to preselect (catalogue key if both halves
+ * form a value, in either direction, `COMBINED_NONE` if both have no
+ * action, else null = "separate halves") and `combinedInverted` (the selected
+ * value is in the inverted direction). `hidden`: indices of the gesture
  * slots hidden by NayaFlow (not displayed).
  */
 export function gestureModel({ reference, target, configIndex }) {
@@ -246,6 +269,13 @@ export function gestureModel({ reference, target, configIndex }) {
           modified: Boolean(rec && refRec) && now.hex !== read.hex,
         };
       });
+      for (const half of halves) {
+        half.restoreBoth = restoresWholeAxis({ typeByte, reference, configIndex, records: cfgRecords, changed, g, slot: half.slot });
+        // The other half holds a movement, scroll or LED action: a key (or "no action") here clears it.
+        const partner = half.editable ? pairOnlyPartnerSlot(typeByte, cfgRecords, half.slot) : null;
+        const other = partner === null ? null : halves.find((x) => x.slot === partner);
+        half.clearsPartner = other ? { slot: other.slot, label: other.label } : null;
+      }
       let combined = null;
       let readCombined = null;
       let bothNone = false;
@@ -268,7 +298,10 @@ export function gestureModel({ reference, target, configIndex }) {
         combined,
         readCombined,
         combinable,
-        combinedSelected: !combinable ? null : combined && !combined.inverted ? combined.key : bothNone ? COMBINED_NONE : null,
+        // Axis where a combined value has never been seen (Tune dial): any combined value is experimental.
+        experimentalCombined: Boolean(g.experimentalCombined),
+        combinedSelected: !combinable ? null : combined ? combined.key : bothNone ? COMBINED_NONE : null,
+        combinedInverted: Boolean(combinable && combined?.inverted),
         problems: problemsOf(g),
         halves,
       };
@@ -298,7 +331,25 @@ export function applyGestureEdit(reference, target, configIndex, slot, state, { 
   if (current?.supported && sameEditorState(current, state)) return target;
   if (initial && sameEditorState(initial, state)) return target;
   checkSeparatelyEditable(reference, configIndex, slot);
-  return setModuleGesture(target, configIndex, slot, buildAction(state, { gesture: true }));
+  const action = buildAction(state, { gesture: true });
+  const next = setModuleGesture(target, configIndex, slot, action);
+  return isPairOnlyAction(action) ? next : clearPairOnlyPartner(reference, target, next, configIndex, slot);
+}
+
+/**
+ * Other half of `slot` to clear (`pairOnlyPartnerSlot`, read in `target`):
+ * it holds a movement, scroll or LED action, i.e. part of a combined value,
+ * which the plan refuses next to a key or "no action". Null otherwise.
+ */
+export function pairOnlyPartnerOf(reference, target, configIndex, slot) {
+  const records = target?.moduleConfig(configIndex)?.records;
+  return records ? pairOnlyPartnerSlot(typeOf(reference, configIndex), records, slot) : null;
+}
+
+/** `next` with the pair-only other half of `slot` (as in `target`) set to "no action" (`07 00`). */
+function clearPairOnlyPartner(reference, target, next, configIndex, slot) {
+  const partner = pairOnlyPartnerOf(reference, target, configIndex, slot);
+  return partner === null ? next : setModuleGesture(next, configIndex, partner, encodeNone());
 }
 
 /** Rejects a slot that is not displayed, or that can only be written as a combined value (Tune 0x14). */
@@ -310,31 +361,73 @@ function checkSeparatelyEditable(reference, configIndex, slot) {
   }
 }
 
-/**
- * Writes a combined value (catalogue key) or `COMBINED_NONE` to both slots of
- * a combinable axis (low byte of the NayaCore code = 1st action), in
- * NayaFlow's direction: the inverted direction (NayaFlow's
- * `module_bindings.invert`) has never been seen written. A half already at
- * the right value is not re-encoded (the plan adds it if the value must be
- * sent whole).
- */
-export function applyCombinedValue(reference, target, configIndex, gestureKey, valueKey) {
-  const typeByte = typeOf(reference, configIndex);
-  const gesture = gestureGroups(typeByte)
+/** Combinable, unlocked axis `gestureKey` of the config (throws otherwise). */
+function combinableGesture(reference, configIndex, gestureKey) {
+  const gesture = gestureGroups(typeOf(reference, configIndex))
     .flatMap((g) => g.gestures)
     .find((g) => g.key === gestureKey);
   if (!gesture || !gesture.combinable || gesture.readonly) {
     throw localizedError(RangeError, 'modules.errors.combinedNotOffered', { gesture: String(gestureKey) });
   }
+  return gesture;
+}
+
+/**
+ * Writes a combined value (catalogue key) or `COMBINED_NONE` to both slots of
+ * a combinable axis (low byte of the NayaCore code = 1st action), in
+ * NayaFlow's direction, or with both actions swapped (`inverted`, what
+ * NayaFlow's `module_bindings.invert` writes: EXPERIMENTAL, never seen
+ * written). A half already at the right value is not re-encoded (the plan
+ * adds it if the value must be sent whole).
+ */
+export function applyCombinedValue(reference, target, configIndex, gestureKey, valueKey, { inverted = false } = {}) {
+  const gesture = combinableGesture(reference, configIndex, gestureKey);
   if (valueKey !== COMBINED_NONE && !Object.hasOwn(COMBINED_VALUES, valueKey ?? '')) {
     throw localizedError(RangeError, 'modules.errors.combinedUnknown', { gesture: gesture.label, value: String(valueKey) });
   }
-  const { first, second } = valueKey === COMBINED_NONE ? { first: encodeNone(), second: encodeNone() } : combinedActions(valueKey, false);
+  const { first, second } = valueKey === COMBINED_NONE ? { first: encodeNone(), second: encodeNone() } : combinedActions(valueKey, Boolean(inverted));
   const same = (slot, bytes) => toHex(actionOf(recordOf(target, configIndex, slot))) === toHex(bytes);
   let next = target;
   if (!same(gesture.first, first)) next = setModuleGesture(next, configIndex, gesture.first, first);
   if (!same(gesture.second, second)) next = setModuleGesture(next, configIndex, gesture.second, second);
   return next;
+}
+
+/**
+ * « Invert direction » switch of a combinable axis: rewrites its current
+ * combined value (read from the target, either direction) with both actions
+ * swapped (`inverted` true) or in NayaFlow's direction (false). Nothing
+ * changes if it is already in that direction. Throws if the axis holds no
+ * catalogue value ("no action" or separate halves: nothing to invert).
+ */
+export function setCombinedInverted(reference, target, configIndex, gestureKey, inverted) {
+  const gesture = combinableGesture(reference, configIndex, gestureKey);
+  const a = recordOf(target, configIndex, gesture.first);
+  const b = recordOf(target, configIndex, gesture.second);
+  const current = a && b ? combinedValueOf(actionOf(a), actionOf(b)) : null;
+  if (!current) throw localizedError(RangeError, 'modules.errors.invertWithoutValue', { gesture: gesture.label });
+  return applyCombinedValue(reference, target, configIndex, gestureKey, current.key, { inverted });
+}
+
+/**
+ * The gesture (from `gestureModel`) holds an experimental combined value: an
+ * inverted one (never seen written), or any value on an `experimentalCombined`
+ * axis (Tune dial: no combined value ever captured there).
+ */
+export function isExperimentalCombined(gesture) {
+  return Boolean(gesture?.combined && (gesture.combined.inverted || gesture.experimentalCombined));
+}
+
+/**
+ * « Both directions » badge of a gesture (from `gestureModel`): `{ text, warn }`
+ * (`warn`: experimental, warn style rather than the green « ok »), or null
+ * without a combined value.
+ */
+export function combinedBadge(gesture, debug) {
+  const c = gesture?.combined;
+  if (!c) return null;
+  const variant = c.inverted ? 'Inverted' : gesture.experimentalCombined ? 'Experimental' : '';
+  return { text: t(`gestures.combined.badge${debug ? 'Debug' : 'Plain'}${variant}`, { value: c.label }), warn: isExperimentalCombined(gesture) };
 }
 
 /** Opens the form of a gesture slot; `initial` keeps the opening state. */
@@ -353,12 +446,20 @@ export function applyGestureEditor(reference, target, edit) {
   return { target: next, changed: next !== target };
 }
 
-/** Clears a gesture (`07 00`); nothing changes if it already has no action. */
+/**
+ * Clears a gesture (`07 00`); nothing changes if it already has no action. On
+ * a combinable axis whose other half holds a movement, scroll or LED action
+ * (part of a combined value), that half is cleared too: both directions end
+ * up with "no action" (the same bytes as the « No action » combined value),
+ * never a lone half the plan would refuse.
+ */
 export function clearGesture(reference, target, configIndex, slot) {
   const rec = recordOf(target, configIndex, slot);
-  if (rec && isNoneAction(actionOf(rec))) return target;
+  const partner = pairOnlyPartnerOf(reference, target, configIndex, slot);
+  if (rec && isNoneAction(actionOf(rec)) && partner === null) return target;
   checkSeparatelyEditable(reference, configIndex, slot);
-  return setModuleGesture(target, configIndex, slot, encodeNone());
+  const next = rec && isNoneAction(actionOf(rec)) ? target : setModuleGesture(target, configIndex, slot, encodeNone());
+  return clearPairOnlyPartner(reference, target, next, configIndex, slot);
 }
 
 /**
@@ -368,6 +469,50 @@ export function clearGesture(reference, target, configIndex, slot) {
 export function applySetting(reference, target, configIndex, index, value) {
   const typeByte = typeOf(reference, configIndex);
   return setModuleSetting(target, configIndex, index, encodeSetting(typeByte, index, value));
+}
+
+/**
+ * Whether « Restore » on half `slot` of gesture `g` must put back both halves
+ * of its combinable axis: the other half is modified too, and either the
+ * target holds a combined value (either direction: restoring one half would
+ * leave the same direction twice or a mix), or restoring this half alone
+ * would leave a pair the plan refuses (`combinedPairProblems`, same slots as
+ * the plan checks).
+ */
+function restoresWholeAxis({ typeByte, reference, configIndex, records, changed, g, slot }) {
+  if (g.kind !== 'axis' || !g.combinable || g.readonly) return false;
+  const other = slot === g.first ? g.second : slot === g.second ? g.first : null;
+  if (other === null || !changed.has(other)) return false;
+  const a = records.find((r) => r.index === g.first);
+  const b = records.find((r) => r.index === g.second);
+  if (a && b && combinedValueOf(actionOf(a), actionOf(b))) return true;
+  const refRec = recordOf(reference, configIndex, slot);
+  const single = refRec ? records.map((r) => (r.index === slot ? refRec : r)) : records;
+  const set = new Set([other]);
+  for (const s of combinedPartnerSlots(typeByte, single, set)) set.add(s);
+  return combinedPairProblems(typeByte, single, set).length > 0;
+}
+
+/**
+ * Slots « Restore » puts back for gesture half `slot`: both halves of the axis
+ * when restoring one alone would leave a refused or half-swapped pair (see
+ * `restoreBoth` in `gestureModel`), else `[slot]` (also for a setting).
+ */
+export function gestureRestoreSlots(reference, target, configIndex, slot) {
+  for (const group of gestureModel({ reference, target, configIndex }).groups) {
+    for (const gesture of group.gestures) {
+      const half = gesture.halves.find((x) => x.slot === slot);
+      if (half) return half.restoreBoth ? gesture.halves.map((x) => x.slot) : [slot];
+    }
+  }
+  return [slot];
+}
+
+/** « Restore » of a gesture half: the read records of `gestureRestoreSlots` (whole axis when needed). */
+export function restoreGesture(reference, target, configIndex, slot) {
+  let next = target;
+  for (const s of gestureRestoreSlots(reference, target, configIndex, slot)) next = resetRecord(reference, next, configIndex, s);
+  return next;
 }
 
 /** Restores the record read from the keyboard, setting or gesture (no check: it is the read). */

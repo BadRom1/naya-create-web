@@ -751,7 +751,9 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
  * DATA by ascending layer. DATA = `[index]` + modified records, raw, by
  * ascending index. Any anomaly throws `PlanError` (never a partial plan).
  *
- * v1 restrictions (nothing written relies on a hypothesis):
+ * v1 restrictions (nothing written relies on a hypothesis, except the inverted
+ * combined pair and combined values on the Tune dial, experimental: see
+ * `protocol/whitelist`):
  * - keys 0x00-0x49 only, actions allowed by `writableKeyActionProblems`;
  *   second-set records 0x52+k (double tap of key k) allowed by
  *   `writableSecondSlotActionProblems`, and the pair (k, 0x52+k) of every
@@ -764,7 +766,7 @@ function pushCommand(commands, errors, cmd, index, changes, label) {
  *   gestures validated by `gestureWriteProblems` (slots editable in NayaFlow,
  *   action shapes seen in capture) and `combinedPairProblems` (pointer move,
  *   scroll or LED only as a complete combined value allowed for the axis, in
- *   the observed direction); both halves of a combined value always go out in
+ *   NayaFlow's direction or inverted (experimental)); both halves of a combined value always go out in
  *   the same command, even if one is unchanged;
  * - LED maps: a new value must have hue 0..359 and saturation 0..100 (range
  *   check, `ledValueProblems`); only modified LEDs are written, in commands of

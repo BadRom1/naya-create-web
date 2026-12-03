@@ -117,6 +117,8 @@ const COMBINABLE = {
   [MODULE_TYPE.TOUCH]: [['vertical:touch:2_fingers', 0x0e, 0x0d], ['horizontal:touch:2_fingers', 0x0f, 0x10], ['pinch&spread:touch:2_fingers', 0x11, 0x12]],
   [MODULE_TYPE.TRACK]: [['vertical:track', 0x06, 0x05], ['horizontal:track', 0x07, 0x08], ['rotate:track', 0x09, 0x0a]],
   [MODULE_TYPE.TUNE]: [
+    // Dial: EXPERIMENTAL (no combined value ever seen on it); first = 0x23 (counter-clockwise).
+    ['rotate:tune:dial', 0x23, 0x22],
     ['vertical:tune:1_finger', 0x0b, 0x0a],
     ['horizontal:tune:1_finger', 0x0c, 0x0d],
     ['vertical:tune:2_fingers', 0x11, 0x10],
@@ -125,7 +127,7 @@ const COMBINABLE = {
 };
 const CONFIG_OF_TYPE = { [MODULE_TYPE.TOUCH]: 1, [MODULE_TYPE.TRACK]: 2, [MODULE_TYPE.TUNE]: 3 };
 
-test('combinable axes: the previous 8 plus both pinch/spread, never the lockedToSplit axes', () => {
+test('combinable axes: the previous 8 plus both pinch/spread and the Tune dial (experimental), never the lockedToSplit axes', () => {
   for (const type of [MODULE_TYPE.TOUCH, MODULE_TYPE.TRACK, MODULE_TYPE.TUNE]) {
     const axes = gestureGroups(type)
       .flatMap((g) => g.gestures)
@@ -208,11 +210,13 @@ test('selection: the unchanged half is also sent for a movement, an LED or the T
 test('rejections: lone half of a movement or LED, Tune 0x14 alone, plain LED action', () => {
   const r = G2.reads[0];
   const { ok, deny } = whitelist(r);
-  // Movement or LED: only as a complete catalog pair, in NayaFlow's order.
+  // Movement or LED: only as a complete catalog pair (NayaFlow's order or inverted, experimental).
   refuses(r, setModuleGesture(r, 2, 0x09, encodeMouse(0, -1)), /Rotation \(0x09\/0x0a\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée complète/);
   refuses(r, setModuleGesture(r, 1, 0x11, encodeRgb(8)), /Pincer et écarter \(0x11\/0x12\) : .*valeur combinée complète/);
   const { first, second } = combinedActions('led_brightness');
-  refuses(r, setModuleGesture(setModuleGesture(r, 1, 0x11, second), 1, 0x12, first), /valeur combinée complète/); // reversed order
+  // Reversed order (NayaFlow's `invert`): accepted, both halves in one command.
+  assert.equal(toHex(diffToWritePlan(r, setModuleGesture(setModuleGesture(r, 1, 0x11, second), 1, 0x12, first))[0].data), `01 11 ${toHex(second)} 12 ${toHex(first)}`);
+  refuses(r, setModuleGesture(setModuleGesture(r, 1, 0x11, second), 1, 0x12, second), /valeur combinée complète/); // same direction twice
   deny([1, 0x11, ...encodeRgb(8)], /valeur combinée complète/);
   deny([1, 0x11, ...encodeRgb(8), 0x12, ...encodeRgb(8)], /valeur combinée complète/);
   deny([1, 0x11, ...encodeRgb(8), 0x12, ...encodeKey({ usage: 0xe9, page: 0x0c })], /valeur combinée complète/);
@@ -220,7 +224,8 @@ test('rejections: lone half of a movement or LED, Tune 0x14 alone, plain LED act
   // An LED outside a combined value's operations, or outside a combinable axis: rejected.
   deny([1, 0x11, ...encodeRgb(0x0b), 0x12, ...encodeRgb(7)], /seules les LED d'une valeur combinée/);
   assert.throws(() => setModuleGesture(r, 1, 0x13, encodeRgb(7)), fr(/LED : seulement en valeur combinée/));
-  assert.throws(() => setModuleGesture(r, 3, 0x22, encodeRgb(9)), fr(/LED : seulement en valeur combinée/)); // Tune wheel
+  // Tune dial (combinable, experimental): an LED alone on one half is a lone half, refused by the plan.
+  refuses(r, setModuleGesture(r, 3, 0x22, encodeRgb(9)), /Rotation \(0x23\/0x22\) : .*valeur combinée complète/);
   assert.throws(() => setModuleGesture(r, 1, 0x11, encodeRgb(7, 1)), fr(/seules les LED d'une valeur combinée/));
   // NayaFlow's plain LED action (null key): never written, never offered.
   assert.throws(() => setModuleGesture(r, 3, 0x18, Uint8Array.of(0x01, 4, 0, 0, 0, 0)), fr(/page HID 0x00/));

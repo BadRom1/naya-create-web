@@ -191,7 +191,7 @@ test('opening gestures without changing anything, on every read of both captures
       }
       // Value preselected in the picker (catalog or no action): reapplying it changes nothing either.
       for (const g of model.groups.flatMap((x) => x.gestures)) {
-        if (g.combinable && g.combinedSelected) t = applyCombinedValue(read, t, cfg, g.key, g.combinedSelected);
+        if (g.combinable && g.combinedSelected) t = applyCombinedValue(read, t, cfg, g.key, g.combinedSelected, { inverted: g.combinedInverted });
       }
       assert.equal(t, read);
       assert.deepEqual(diffToWritePlan(read, t), []);
@@ -220,25 +220,28 @@ test('read combined values are recognised (low byte = 1st action rule, signs fro
   assert.equal(toHex(first), '0f 08 06 00 00 00 ff ff ff ff');
   assert.equal(toHex(second), '0f 08 06 00 00 00 01 00 00 00');
   assert.deepEqual(combinedValueOf(second, first), { key: 'scroll_horizontal', inverted: true, label: 'Défilement horizontal' });
-  // A reversed order read is recognised and displayed; it is never written.
+  // A reversed order read is recognised and displayed (NayaFlow's `invert`); untouched, it is never rewritten.
   const inv = withRecord(withRecord(r, 1, 0x0f, concatBytes(0x0f, second)), 1, 0x10, concatBytes(0x10, first));
   const g = gestureModel({ reference: inv, target: inv, configIndex: 1 }).groups[1].gestures[1];
   assert.deepEqual([g.combined.key, g.combined.inverted, g.problems], ['scroll_horizontal', true, []]);
   assert.deepEqual(diffToWritePlan(inv, inv.clone()), []); // untouched: nothing is rewritten
-  refuses(r, inv, /Horizontal \(0x0f\/0x10\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée complète/);
+  // Writing it (experimental): accepted, both halves together.
+  assert.equal(toHex(diffToWritePlan(r, inv)[0].data), '01 0f 0f 08 06 00 00 00 01 00 00 00 10 0f 08 06 00 00 00 ff ff ff ff');
   // Putting it back in the observed order: both halves.
   assert.equal(toHex(diffToWritePlan(inv, applyCombinedValue(inv, inv, 1, 'horizontal:touch:2_fingers', 'scroll_horizontal'))[0].data), '01 0f 0f 08 06 00 00 00 ff ff ff ff 10 0f 08 06 00 00 00 01 00 00 00');
   // The whole catalog on every combinable axis; none elsewhere (never-combined axes, NayaFlow's lockedToSplit).
   assert.equal(toHex(diffToWritePlan(r, applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers', 'pointer_vertical'))[0].data), '01 0d 0f 08 01 00 00 00 ff ff ff ff 0e 0f 08 01 00 00 00 01 00 00 00');
   assert.throws(() => applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers'), fr(/valeur combinée « undefined » inconnue/));
   assert.throws(() => applyCombinedValue(r, r, 1, 'vertical:touch:2_fingers', 'toString'), fr(/inconnue/));
-  for (const k of ['rotate:tune:dial', 'horizontal:tune:2_fingers', 'horizontal:tune:3_fingers', 'vertical:tune:3_fingers', 'vertical:touch:3_fingers', 'horizontal:touch:4_fingers', 'vertical:touch:1_finger']) {
+  for (const k of ['horizontal:tune:2_fingers', 'horizontal:tune:3_fingers', 'vertical:tune:3_fingers', 'vertical:touch:3_fingers', 'horizontal:touch:4_fingers', 'vertical:touch:1_finger']) {
     assert.throws(() => applyCombinedValue(r, r, k.includes('touch') ? 1 : 3, k, 'volume'), fr(/valeur combinée non proposée/), k);
   }
   // Mouse pair written by hand in NayaFlow's order: it is a catalog value, allowed.
   const manual = withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, -1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, 1)));
   assert.equal(diffToWritePlan(r, manual).length, 1);
-  refuses(r, withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, 1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, -1))), /valeur combinée complète/);
+  // The same pair inverted by hand: accepted too (experimental); the same direction twice stays refused.
+  assert.equal(diffToWritePlan(r, withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, 1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, -1)))).length, 1);
+  refuses(r, withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, 1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, 1))), /valeur combinée complète/);
 });
 
 test('gesture Reset: read bytes, even if the length changed', () => {
@@ -313,9 +316,10 @@ test('rejections: action shapes not allowed in a gesture', () => {
   assert.throws(() => setModuleGesture(r, 1, 0x13, encodeMouse(4, 1)), fr(/seulement en valeur combinée/));
   assert.throws(() => setModuleGesture(r, 1, 0x15, encodeMouse(4, 1)), fr(/seulement en valeur combinée/));
   assert.throws(() => setModuleGesture(r, 3, 0x10, encodeMouse(4, 2)), fr(/pas de 2 non admis/));
-  // … nor on an axis with no combined value seen in a capture (Tune wheel, Tune 2-finger horizontal).
-  assert.throws(() => setModuleGesture(r, 3, 0x22, encodeMouse(4, 1)), fr(/seulement en valeur combinée/));
+  // … nor on an axis that is never combined (Tune 2-finger horizontal).
   assert.throws(() => setModuleGesture(r, 3, 0x12, encodeMouse(6, -1)), fr(/seulement en valeur combinée/));
+  // Tune dial (combinable, experimental): a scroll on one half alone is a lone half, refused by the plan.
+  refuses(r, setModuleGesture(r, 3, 0x22, encodeMouse(4, 1)), /Rotation \(0x23\/0x22\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée/);
   // … and on a combinable axis, only as a complete pair (checked by the plan).
   const half = setModuleGesture(r, 3, 0x10, encodeMouse(4, -1));
   refuses(r, half, /Vertical \(0x11\/0x10\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée/);
@@ -352,15 +356,22 @@ test('whitelist: gesture content in WRITE MODULE CONFIG DATA', () => {
   ok([2, 0x0b, ...encodeMouse(3, 8)]);
   ok([3, 0x10, ...encodeMouse(4, -1), 0x11, ...encodeMouse(4, 1)]);
   ok([2, 0x05, ...encodeMouse(1, -1), 0x06, ...encodeMouse(1, 1)]);
-  // Combined value: complete pair, in the observed order, value allowed for the axis, in the same frame.
+  // Combined value: complete pair, in the observed order or inverted, value allowed for the axis, in the same frame.
   deny([3, 0x10, ...encodeMouse(4, -1)], /Vertical \(0x11\/0x10\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée/); // half pair
   deny([3, 0x11, ...encodeMouse(4, 1)], /valeur combinée/); // other half pair
   deny([3, 0x10, ...encodeMouse(4, -1), 0x11, ...encodeMouse(4, -1)], /valeur combinée/); // same direction twice
-  deny([3, 0x10, ...encodeMouse(4, 1), 0x11, ...encodeMouse(4, -1)], /valeur combinée/); // reversed pair
+  ok([3, 0x10, ...encodeMouse(4, 1), 0x11, ...encodeMouse(4, -1)]); // inverted pair (NayaFlow's `invert`, experimental)
   ok([3, 0x10, ...encodeMouse(1, -1), 0x11, ...encodeMouse(1, 1)]); // another catalog value on the same axis
   deny([3, 0x10, ...encodeMouse(1, -1), 0x11, ...encodeMouse(4, 1)], /valeur combinée complète/); // two halves of different values
   deny([3, 0x10, ...encodeMouse(4, -1), 0x11, ...encodeKey({ usage: 0x04 })], /valeur combinée/);
-  deny([3, 0x22, ...encodeMouse(4, -1), 0x23, ...encodeMouse(4, 1)], /seulement en valeur combinée/); // Tune wheel: no combined value
+  // Tune dial (combinable, experimental): complete pair in either direction; lone half, same direction twice, mix refused.
+  ok([3, 0x22, ...encodeMouse(4, -1), 0x23, ...encodeMouse(4, 1)]); // NayaFlow direction (our convention: first = 0x23)
+  ok([3, 0x22, ...encodeMouse(4, 1), 0x23, ...encodeMouse(4, -1)]); // inverted
+  deny([3, 0x22, ...encodeMouse(4, -1)], /Rotation \(0x23\/0x22\) : un déplacement/); // lone half
+  deny([3, 0x23, ...encodeMouse(4, 1)], /valeur combinée/); // other lone half
+  deny([3, 0x22, ...encodeMouse(4, -1), 0x23, ...encodeMouse(4, -1)], /valeur combinée/); // same direction twice
+  deny([3, 0x22, ...encodeMouse(1, 1), 0x23, ...encodeMouse(4, 1)], /valeur combinée complète/); // halves of two values
+  ok([3, 0x22, 0x01, 0x04, 0x2b, 0x00, 0x07, 0x00]); // a key on one half alone (Tab): unchanged
   ok([1, 0x01, 1, 1, 30, 0x13, 0x07, 0x00]); // setting then gesture in the same command
   deny([1, 0x13, ...encodeMouse(4, 1)], /seulement en valeur combinée/);
   deny([1, 0x13, ...encodeTrans()], /Transparente/);
@@ -427,14 +438,16 @@ test('opening the editor on a non-representable half and applying unchanged: not
     }
   }
   assert.ok(n > 20, `${n} non-representable halves`);
-  // A real change in the form is written (here: lone half → rejected by the plan, problem shown on the gesture).
+  // A real change in the form is written; the other half held the rest of a combined value
+  // (movement/scroll): it is cleared with it, so the pair stays plannable (both "no action").
   const r = G.reads[0];
   const opened = gestureEditorState(r, 1, 0x0d);
   const t = applyGestureEdit(r, r, 1, 0x0d, { ...opened, kind: 'none' }, { initial: { ...opened, mods: [] } });
   assert.notEqual(t, r);
   const g = gestureModel({ reference: r, target: t, configIndex: 1 }).groups[1].gestures[0];
-  assert.match(g.problems.join(), /valeur combinée complète \(.*\), sur les deux emplacements/);
-  refuses(r, t, /valeur combinée/);
+  assert.deepEqual(g.halves.map((x) => x.hex.slice(3)), ['07 00', '07 00']);
+  assert.deepEqual(g.problems, []);
+  assert.doesNotThrow(() => diffToWritePlan(r, t));
 });
 
 test('a combined value is sent whole: the other half is written even if unchanged', () => {

@@ -41,7 +41,8 @@
  *   every tile is disabled with this reason. Optional props, for another
  *   context than a key (module gestures): `idPrefix` (ids `<prefix>-panel`,
  *   `<prefix>-search`, `<prefix>-tab-<key>`, `<prefix>-title`; `lib` by
- *   default), `statusOf(tile) → { ok, reason }` and `isCurrent(tile)`
+ *   default), `statusOf(tile) → { ok, reason, note? }` (`note`: tooltip line
+ *   of a usable tile) and `isCurrent(tile)`
  *   (default: the key rules), `targetHint` (text under the search field) and
  *   `note` (`{ text, title }`: extra hint under the tabs), `draggable` (tiles
  *   can be dragged onto a board key; the drop itself is handled by the caller).
@@ -700,7 +701,7 @@ function tileButton(tile, { picker, activeSlot, ctx, disabledReason, debug, onTi
   const icon = tileIcon(tile, { debug });
   const length = [...tile.label].length;
   const size = wide ? '' : icon ? ' has-icon' : length > 11 ? ' tile-long3' : length > 6 ? ' tile-long2' : length > 3 ? ' tile-long' : '';
-  const title = [`${tile.title}${groupLabel ? ` · ${groupLabel}` : ''}`, debug ? tile.code : null, s.ok ? null : s.reason].filter(Boolean).join('\n');
+  const title = [`${tile.title}${groupLabel ? ` · ${groupLabel}` : ''}`, debug ? tile.code : null, s.ok ? s.note : s.reason].filter(Boolean).join('\n');
   return h(
     'button',
     {

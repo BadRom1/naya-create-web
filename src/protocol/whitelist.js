@@ -3,7 +3,14 @@
  *
  * Single checkpoint for every outgoing frame (host → keyboard). Anything not
  * explicitly listed here is refused. Rule: nothing written to the keyboard may
- * rely on a hypothesis (H) of PROTOCOL.md. The switched-off LED value
+ * rely on a hypothesis (H) of PROTOCOL.md, with two documented exceptions:
+ * the inverted combined pair of a combinable module axis (both actions of a
+ * catalogue value swapped; each half is individually a catalogue action (G),
+ * and the pair equals what NayaFlow writes with `module_bindings.invert = 1`,
+ * but an inverted pair has never been captured), and any combined value on
+ * the Tune dial (0x22/0x23, `experimentalCombined`: never captured there, its
+ * orientation is our convention). The UI marks both experimental until they
+ * are verified on the keyboard. The switched-off LED value
  * `00 00 96` (NayaFlow 1.25 "LED OFF", G) is the only accepted out-of-range LED
  * value; it is confirmed on the keyboard (C, 2026-11-30: LED switched off,
  * read back `00 00 96`).
@@ -40,7 +47,8 @@
  *   config type read from the list (`ctx.moduleConfigTypes`,
  *   `Map<config, type>`, mandatory). Refused in particular: config 0, unknown
  *   type, MODE (0x04), hidden or read-only gesture, disallowed action shape,
- *   lone half or swapped pair of a combined value, out-of-range value;
+ *   lone half, same direction twice or halves of two values of a combined
+ *   value, out-of-range value;
  * - for WRITE LED MAP DATA (0x100E), the content too: DATA = `[map]`
  *   + k ≥ 1 records of 4 bytes `[LED][H lo][H hi][S]`, LED numbers ≤ 0x87
  *   strictly increasing, hue ≤ 359 and saturation ≤ 100, or exactly the
@@ -245,8 +253,8 @@ function ledMapWriteProblem(data) {
  * Module config write content: `[config]` then records
  * `[index][TYPE][LEN][data]`, strictly increasing index: allowed settings
  * `[i] 01 01 [v]`, or gestures allowed by `gestureWriteProblems`; a movement
- * or scroll is only accepted as a complete, correctly oriented combined value
- * present in the same frame (`combinedPairProblems`).
+ * or scroll is only accepted as a complete combined value (NayaFlow's
+ * direction or inverted) present in the same frame (`combinedPairProblems`).
  * Returns the reason for a refusal, or null.
  */
 function moduleConfigWriteProblem(data, types) {

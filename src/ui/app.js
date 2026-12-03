@@ -109,10 +109,12 @@ import {
   openGestureEditor,
   moduleConfigEntries,
   resetRecord,
+  restoreGesture,
 } from './module-editor-model.js';
 import { moduleScreenView } from './module-view.js';
 import { restoreGestureHover } from './gesture-illustration.js';
 import {
+  applyGestureInvert,
   applyGestureTile,
   clearGestureSlot,
   gestureContext,
@@ -1845,10 +1847,11 @@ const MODULE_HANDLERS = {
       renderModules();
     }
   },
-  onReset(config, index) {
+  onReset(config, index, { gesture = false } = {}) {
     const ref = reference();
     if (!ref || !state.target || actionsLocked()) return;
-    commitTarget(resetRecord(ref, state.target, config, index));
+    // A gesture half: the whole axis when one half alone would leave a refused or half-swapped pair.
+    commitTarget((gesture ? restoreGesture : resetRecord)(ref, state.target, config, index));
     if (index === TICK_ANGLE_INDEX) state.moduleTicks.delete(config);
     state.moduleError = null;
     state.gestureEdit = null;
@@ -1895,6 +1898,10 @@ const MODULE_HANDLERS = {
   },
   onGestureModifier(config, slot, mod) {
     gestureChange(config, slot, (ref, target) => toggleGestureModifier(ref, target, config, slot, mod), { focus: `gp-${config}-${slot}-mod-${mod}` });
+  },
+  /** « Invert direction » switch: both halves of the axis, swapped (experimental) or in NayaFlow's direction. */
+  onGestureInvert(config, slot, inverted) {
+    gestureChange(config, slot, (ref, target) => applyGestureInvert(ref, target, config, slot, inverted), { axis: true, focus: `gp-${config}-${slot}-invert` });
   },
   onGestureClear(config, slot) {
     gestureChange(config, slot, (ref, target) => clearGestureSlot(ref, target, config, slot), { focus: `ges-${config}-${slot}-select` });
@@ -2010,7 +2017,7 @@ function announceGesture(config, slot) {
  * (`gestureEditStep`: displayed group, editable, translated label and
  * announcement), then `commitTarget`. Nothing changes: nothing recorded.
  */
-function gestureChange(config, slot, edit, { tileId = null, focus = null } = {}) {
+function gestureChange(config, slot, edit, { tileId = null, axis = false, focus = null } = {}) {
   const step = gestureEditStep({
     reference: reference(),
     target: state.target,
@@ -2019,6 +2026,7 @@ function gestureChange(config, slot, edit, { tileId = null, focus = null } = {})
     editable: canEdit() && state.moduleConfig === config && state.moduleTab === 'gestures',
     edit,
     tileId,
+    axis,
     moduleName: moduleNameOf,
     debug: () => state.debug,
   });
@@ -2026,6 +2034,8 @@ function gestureChange(config, slot, edit, { tileId = null, focus = null } = {})
   if (step.status === 'error') {
     state.gestureError = errorLabel(step.error);
     renderModules();
+    // As on success: the re-render replaced the triggering control, focus goes back to it.
+    if (focus) document.getElementById(focus)?.focus();
     return;
   }
   state.gestureError = null;
