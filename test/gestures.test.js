@@ -225,7 +225,7 @@ test('read combined values are recognised (low byte = 1st action rule, signs fro
   const g = gestureModel({ reference: inv, target: inv, configIndex: 1 }).groups[1].gestures[1];
   assert.deepEqual([g.combined.key, g.combined.inverted, g.problems], ['scroll_horizontal', true, []]);
   assert.deepEqual(diffToWritePlan(inv, inv.clone()), []); // untouched: nothing is rewritten
-  // Writing it (experimental): accepted, both halves together.
+  // Writing it (verified on the keyboard on 2026-12-03): accepted, both halves together.
   assert.equal(toHex(diffToWritePlan(r, inv)[0].data), '01 0f 0f 08 06 00 00 00 01 00 00 00 10 0f 08 06 00 00 00 ff ff ff ff');
   // Putting it back in the observed order: both halves.
   assert.equal(toHex(diffToWritePlan(inv, applyCombinedValue(inv, inv, 1, 'horizontal:touch:2_fingers', 'scroll_horizontal'))[0].data), '01 0f 0f 08 06 00 00 00 ff ff ff ff 10 0f 08 06 00 00 00 01 00 00 00');
@@ -239,7 +239,7 @@ test('read combined values are recognised (low byte = 1st action rule, signs fro
   // Mouse pair written by hand in NayaFlow's order: it is a catalog value, allowed.
   const manual = withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, -1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, 1)));
   assert.equal(diffToWritePlan(r, manual).length, 1);
-  // The same pair inverted by hand: accepted too (experimental); the same direction twice stays refused.
+  // The same pair inverted by hand: accepted too; the same direction twice stays refused.
   assert.equal(diffToWritePlan(r, withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, 1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, -1)))).length, 1);
   refuses(r, withRecord(withRecord(r, 1, 0x0d, concatBytes(0x0d, encodeMouse(1, 1))), 1, 0x0e, concatBytes(0x0e, encodeMouse(1, 1))), /valeur combinée complète/);
 });
@@ -318,7 +318,7 @@ test('rejections: action shapes not allowed in a gesture', () => {
   assert.throws(() => setModuleGesture(r, 3, 0x10, encodeMouse(4, 2)), fr(/pas de 2 non admis/));
   // … nor on an axis that is never combined (Tune 2-finger horizontal).
   assert.throws(() => setModuleGesture(r, 3, 0x12, encodeMouse(6, -1)), fr(/seulement en valeur combinée/));
-  // Tune dial (combinable, experimental): a scroll on one half alone is a lone half, refused by the plan.
+  // Tune dial (combinable): a scroll on one half alone is a lone half, refused by the plan.
   refuses(r, setModuleGesture(r, 3, 0x22, encodeMouse(4, 1)), /Rotation \(0x23\/0x22\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée/);
   // … and on a combinable axis, only as a complete pair (checked by the plan).
   const half = setModuleGesture(r, 3, 0x10, encodeMouse(4, -1));
@@ -360,11 +360,11 @@ test('whitelist: gesture content in WRITE MODULE CONFIG DATA', () => {
   deny([3, 0x10, ...encodeMouse(4, -1)], /Vertical \(0x11\/0x10\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée/); // half pair
   deny([3, 0x11, ...encodeMouse(4, 1)], /valeur combinée/); // other half pair
   deny([3, 0x10, ...encodeMouse(4, -1), 0x11, ...encodeMouse(4, -1)], /valeur combinée/); // same direction twice
-  ok([3, 0x10, ...encodeMouse(4, 1), 0x11, ...encodeMouse(4, -1)]); // inverted pair (NayaFlow's `invert`, experimental)
+  ok([3, 0x10, ...encodeMouse(4, 1), 0x11, ...encodeMouse(4, -1)]); // inverted pair (NayaFlow's `invert`)
   ok([3, 0x10, ...encodeMouse(1, -1), 0x11, ...encodeMouse(1, 1)]); // another catalog value on the same axis
   deny([3, 0x10, ...encodeMouse(1, -1), 0x11, ...encodeMouse(4, 1)], /valeur combinée complète/); // two halves of different values
   deny([3, 0x10, ...encodeMouse(4, -1), 0x11, ...encodeKey({ usage: 0x04 })], /valeur combinée/);
-  // Tune dial (combinable, experimental): complete pair in either direction; lone half, same direction twice, mix refused.
+  // Tune dial (combinable): complete pair in either direction; lone half, same direction twice, mix refused.
   ok([3, 0x22, ...encodeMouse(4, -1), 0x23, ...encodeMouse(4, 1)]); // NayaFlow direction (our convention: first = 0x23)
   ok([3, 0x22, ...encodeMouse(4, 1), 0x23, ...encodeMouse(4, -1)]); // inverted
   deny([3, 0x22, ...encodeMouse(4, -1)], /Rotation \(0x23\/0x22\) : un déplacement/); // lone half

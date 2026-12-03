@@ -560,31 +560,10 @@ test('dictionaries: no experimental wording left, the experimental keys are gone
   };
   for (const locale of ['en', 'fr']) {
     const dict = flatten((await import(`../src/i18n/${locale}.js`)).default);
-    // Only the inverted combined value of a module gesture, and any combined value on the Tune dial, are marked experimental (never seen written).
-    const invertKeys = new Set([
-      'changes.moduleInverted',
-      'changes.inGroup.moduleInverted',
-      'gesturePicker.invert.badge',
-      'gesturePicker.invert.badgeFull',
-      'gesturePicker.invert.badgeTitle',
-      'gesturePicker.invert.debugNote',
-      // Visible before toggling (switch description, aria-describedby) and on the « both directions » badges.
-      'gesturePicker.invert.description',
-      'gestures.combined.badgeDebugInverted',
-      'gestures.combined.badgePlainInverted',
-      // Any combined value on the Tune dial (never captured there).
-      'changes.moduleExperimental',
-      'changes.inGroup.moduleExperimental',
-      'gestures.combined.badgeDebugExperimental',
-      'gestures.combined.badgePlainExperimental',
-      'gesturePicker.invert.badgeTitleDial',
-      'gesturePicker.invert.debugNoteDial',
-    ]);
+    // Nothing is marked experimental any more: the inverted combined value and combined values on the Tune dial were verified on the keyboard on 2026-12-03.
     for (const [key, text] of Object.entries(dict)) {
-      if (invertKeys.has(key)) continue;
       assert.doesNotMatch(text, /experiment|expériment|exp\.|not verified on the keyboard|non vérifié sur le clavier/i, `${locale} ${key}`);
     }
-    for (const key of invertKeys) assert.doesNotMatch(dict[key], /hold|maintien|tap/i, `${locale} ${key}`);
     for (const key of [
       'app.keymap.stateExperimental',
       'app.picker.tapHoldExperimentalNote',
@@ -592,6 +571,14 @@ test('dictionaries: no experimental wording left, the experimental keys are gone
       'picker.view.experimentalBadge',
       'picker.view.experimentalTitle',
       'picker.view.experimentalSlot',
+      'changes.moduleExperimental',
+      'changes.inGroup.moduleExperimental',
+      'gestures.combined.badgeDebugExperimental',
+      'gestures.combined.badgePlainExperimental',
+      'gesturePicker.invert.badge',
+      'gesturePicker.invert.badgeFull',
+      'gesturePicker.invert.badgeTitle',
+      'gesturePicker.invert.badgeTitleDial',
     ]) {
       assert.equal(dict[key], undefined, `${locale} ${key}`);
     }

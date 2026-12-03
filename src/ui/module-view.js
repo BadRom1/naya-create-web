@@ -418,8 +418,7 @@ function gestureBlock({ g, cfg, selected, handlers, debug }) {
         'span',
         {},
         g.readonly ? h('span', { class: 'badge' }, t('modules.badge.readOnly')) : null,
-        // Experimental (inverted, or any value on the Tune dial): warn style rather than the green « ok ».
-        badge ? h('span', { class: badge.warn ? 'badge warn' : 'badge ok' }, badge.text) : null,
+        badge ? h('span', { class: 'badge ok' }, badge) : null,
         modified ? h('span', { class: 'badge warn' }, t('modules.badge.modified')) : null,
       ),
     ),

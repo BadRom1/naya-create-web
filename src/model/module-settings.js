@@ -61,13 +61,11 @@
  *   - `gestureGroups(typeByte) → GestureGroup[]`: tabs and gestures visible in
  *     NayaFlow, in its order. `GestureGroup = { key, label, gestures: Gesture[] }`,
  *     `Gesture = { key, label, kind: 'axis'|'single', first, second, combinable,
- *     experimentalCombined, halves: [{ slot, label, readonly, combinedOnly }],
- *     readonly, nayaflow }`; for an
+ *     halves: [{ slot, label, readonly, combinedOnly }], readonly, nayaflow }`;
+ *     for an
  *     axis, `first` is the slot receiving the 1st action of a combined value
  *     (low byte of the NayaCore code), `second` the 2nd; `combinable`: the axis
- *     offers the whole `COMBINED_VALUES` catalogue; `experimentalCombined`: a
- *     combined value has never been seen on this axis (Tune dial), so any
- *     combined value written there is EXPERIMENTAL; `combinedOnly`: half written
+ *     offers the whole `COMBINED_VALUES` catalogue; `combinedOnly`: half written
  *     only together with the other one, as a combined value (Tune 0x14);
  *     `readonly`: reason for read-only, `nayaflow`: what NayaFlow displays.
  *   - `gestureOfSlot(typeByte, index) → { group, gesture, half } | null`.
@@ -82,8 +80,9 @@
  *     shape), shared by the model, the plan and the whitelist.
  *   - `combinedPairProblems(typeByte, records, indexes) → msg[]`: a pointer
  *     move, scroll or LED action is only allowed as a complete pair forming a
- *     catalogue value, in NayaFlow's direction or inverted (experimental: the
- *     swapped pair of NayaFlow's `invert`); a `combinedOnly` half only with
+ *     catalogue value, in NayaFlow's direction or inverted (the swapped pair
+ *     of NayaFlow's `invert`, verified on the keyboard on 2026-12-03); a
+ *     `combinedOnly` half only with
  *     the other one, as a catalogue value or "no action" on both sides;
  *     `records` = records written (plan: target config; whitelist: those of the
  *     frame).
@@ -454,8 +453,7 @@ function withTexts(obj, keys) {
 
 /**
  * Axis halves: `[slot, label, readonly?]`, in display order. `opts.combinable`:
- * the axis offers the combined-value catalogue; `opts.experimentalCombined`:
- * no combined value ever seen on it (every combined value is experimental);
+ * the axis offers the combined-value catalogue;
  * `opts.combinedOnly`: slots written only as a combined value (with the other half).
  */
 const gestureTexts = (label, opts) => ({
@@ -472,7 +470,6 @@ const axis = (key, label, first, second, halves, opts = {}) =>
       first,
       second,
       combinable: Boolean(opts.combinable),
-      experimentalCombined: Boolean(opts.experimentalCombined),
       halves: halves.map(([slot, l, ro = null]) =>
         withTexts(
           {
@@ -498,7 +495,6 @@ const single = (key, label, slot, opts = {}) =>
       first: slot,
       second: null,
       combinable: false,
-      experimentalCombined: false,
       halves:
         slot === null ? [] : [withTexts({ slot, label: '', readonly: null, combinedOnly: false }, { readonly: opts.readonly ?? null })],
       readonly: null,
@@ -519,9 +515,9 @@ const RIGHT = 'model.gestures.half.right';
  * Combinable axes (`combinable`, whole `COMBINED_VALUES` catalogue): those
  * where a read or a capture shows a combined value (`first`/`second`
  * orientation checked on the keyboard), plus Touch and Tune 2-finger
- * pinch/spread (capture `strace-gestes2.txt`), plus the Tune dial,
- * EXPERIMENTAL (`experimentalCombined`): no combined value has ever been seen
- * written on it. Elsewhere (Tune 2- and 3-finger horizontal, NayaFlow
+ * pinch/spread (capture `strace-gestes2.txt`), plus the Tune dial (never
+ * captured with a combined value; written by naya-create-web and verified on
+ * the keyboard on 2026-12-03, firmware 0.3.41.0). Elsewhere (Tune 2- and 3-finger horizontal, NayaFlow
  * `lockedToSplit` axes: Touch 3 and 4 fingers), the halves are edited separately.
  * Hidden as in NayaFlow: double taps, RELEASE_n, Touch 3/4-finger pinch,
  * Tune 4 fingers, Track 0x0f-0x13, `00 00` slots.
@@ -573,16 +569,16 @@ const GESTURE_GROUPS = {
   ],
   [MODULE_TYPE.TUNE]: [
     group('dial', 'model.gestures.group.dial', [
-      // Combined values on the dial: EXPERIMENTAL, never captured. `first` = 0x23
-      // (counter-clockwise) follows the slot table (low byte of the NayaCore code)
-      // and gets the catalogue's `first` action, e.g. Vertical scroll writes
-      // counter-clockwise = scroll +1, clockwise = scroll −1. That "NayaFlow
-      // direction" is our convention from the table, not an observation; note the
+      // Combined values on the dial: never captured, verified on the keyboard on
+      // 2026-12-03 (either direction). `first` = 0x23 (counter-clockwise) follows
+      // the slot table (low byte of the NayaCore code) and gets the catalogue's
+      // `first` action, e.g. Vertical scroll writes counter-clockwise = scroll +1,
+      // clockwise = scroll −1. That "NayaFlow direction" is our convention from
+      // the table; note the
       // Track rotation is the mirror (`first` = 0x09 = clockwise). Not
       // `combinedOnly`: per-half keys (e.g. Tab / Shift+Tab) stay editable alone.
       axis('rotate:tune:dial', 'model.gestures.rotation', 0x23, 0x22, [[0x22, 'model.gestures.half.clockwise'], [0x23, 'model.gestures.half.counterclockwise']], {
         combinable: true,
-        experimentalCombined: true,
       }),
     ]),
     group('1_finger', 'model.gestures.group.oneFinger', [
@@ -782,8 +778,8 @@ const combinedOnlySlots = (g) => g.halves.filter((h) => h.combinedOnly).map((h) 
  * On a combinable axis, a pointer move, scroll or LED action is only allowed as
  * a complete combined value: both slots present in `records`, forming a
  * catalogue value, in NayaFlow's direction or inverted (both actions swapped,
- * what NayaFlow's `module_bindings.invert` writes: experimental, never seen
- * written); the same direction twice, or halves of two values, are refused.
+ * what NayaFlow's `module_bindings.invert` writes, verified on the keyboard
+ * on 2026-12-03); the same direction twice, or halves of two values, are refused.
  * A `combinedOnly` half (Tune 0x14) is written only with the other one, as a
  * catalogue value (either direction) or "no action" on both sides. Only axes with a slot in `indexes` are
  * checked. Plan: `records` = target config; whitelist: the frame's records (so
@@ -798,7 +794,7 @@ export function combinedPairProblems(typeByte, records, indexes) {
     const b = byIndex.get(g.second)?.raw.subarray(1);
     const where = msg('model.problems.axisWhere', { gesture: msgOf(TEXT_KEYS.get(g).label), first: hx(g.first), second: hx(g.second) });
     const v = a && b ? combinedValueOf(a, b) : null;
-    // Either direction: NayaFlow's, or the inverted one (`module_bindings.invert`, experimental).
+    // Either direction: NayaFlow's, or the inverted one (`module_bindings.invert`).
     const complete = Boolean(v);
     if ((a && isPairOnlyAction(a)) || (b && isPairOnlyAction(b))) {
       if (!complete) {

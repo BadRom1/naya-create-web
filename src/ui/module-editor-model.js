@@ -39,15 +39,13 @@
  *   `value` = key of the `COMBINED_VALUES` catalogue (every combinable axis
  *   offers all of them) or `COMBINED_NONE` ("no action" on both halves);
  *   written in NayaFlow's direction, or inverted (`inverted`: both actions
- *   swapped, as NayaFlow's `module_bindings.invert`; EXPERIMENTAL, never seen
- *   written; ignored for `COMBINED_NONE`).
+ *   swapped, as NayaFlow's `module_bindings.invert`; verified on the keyboard
+ *   on 2026-12-03; ignored for `COMBINED_NONE`).
  * - `setCombinedInverted(reference, target, configIndex, gestureKey, inverted) → Profile`:
  *   « Invert direction » switch: rewrites the axis's current combined value
  *   (either direction) in the requested direction; throws if the axis holds no
- *   catalogue value. `isExperimentalCombined(gesture)`: the gesture model shows
- *   an experimental combined value (inverted, or any value on an
- *   `experimentalCombined` axis: the Tune dial); `combinedBadge(gesture, debug)
- *   → { text, warn } | null`: « both directions » badge of a gesture.
+ *   catalogue value. `combinedBadge(gesture, debug) → string | null`: text of
+ *   the « both directions » badge of a gesture.
  * - `COMBINED_NONE` (`'none'`), `combinedOptions() → [{ key, label }]`: choices of
  *   the « Combined value » selector (no action, then the catalogue).
  * - `openGestureEditor(target, configIndex, slot) → { config, slot, ed, initial, query, error, notice } | null`
@@ -298,8 +296,6 @@ export function gestureModel({ reference, target, configIndex }) {
         combined,
         readCombined,
         combinable,
-        // Axis where a combined value has never been seen (Tune dial): any combined value is experimental.
-        experimentalCombined: Boolean(g.experimentalCombined),
         combinedSelected: !combinable ? null : combined ? combined.key : bothNone ? COMBINED_NONE : null,
         combinedInverted: Boolean(combinable && combined?.inverted),
         problems: problemsOf(g),
@@ -376,8 +372,8 @@ function combinableGesture(reference, configIndex, gestureKey) {
  * Writes a combined value (catalogue key) or `COMBINED_NONE` to both slots of
  * a combinable axis (low byte of the NayaCore code = 1st action), in
  * NayaFlow's direction, or with both actions swapped (`inverted`, what
- * NayaFlow's `module_bindings.invert` writes: EXPERIMENTAL, never seen
- * written). A half already at the right value is not re-encoded (the plan
+ * NayaFlow's `module_bindings.invert` writes, verified on the keyboard on
+ * 2026-12-03). A half already at the right value is not re-encoded (the plan
  * adds it if the value must be sent whole).
  */
 export function applyCombinedValue(reference, target, configIndex, gestureKey, valueKey, { inverted = false } = {}) {
@@ -410,24 +406,14 @@ export function setCombinedInverted(reference, target, configIndex, gestureKey, 
 }
 
 /**
- * The gesture (from `gestureModel`) holds an experimental combined value: an
- * inverted one (never seen written), or any value on an `experimentalCombined`
- * axis (Tune dial: no combined value ever captured there).
- */
-export function isExperimentalCombined(gesture) {
-  return Boolean(gesture?.combined && (gesture.combined.inverted || gesture.experimentalCombined));
-}
-
-/**
- * « Both directions » badge of a gesture (from `gestureModel`): `{ text, warn }`
- * (`warn`: experimental, warn style rather than the green « ok »), or null
- * without a combined value.
+ * Text of the « both directions » badge of a gesture (from `gestureModel`),
+ * « (inverted) » for a value in the inverted direction, or null without a
+ * combined value.
  */
 export function combinedBadge(gesture, debug) {
   const c = gesture?.combined;
   if (!c) return null;
-  const variant = c.inverted ? 'Inverted' : gesture.experimentalCombined ? 'Experimental' : '';
-  return { text: t(`gestures.combined.badge${debug ? 'Debug' : 'Plain'}${variant}`, { value: c.label }), warn: isExperimentalCombined(gesture) };
+  return t(`gestures.combined.badge${debug ? 'Debug' : 'Plain'}${c.inverted ? 'Inverted' : ''}`, { value: c.label });
 }
 
 /** Opens the form of a gesture slot; `initial` keeps the opening state. */

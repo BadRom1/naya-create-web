@@ -21,10 +21,8 @@
  *   only accepts a combined value, as in the old editor;
  * - « Invert direction » switch (combinable axis holding a catalogue value):
  *   rewrites both halves with the actions swapped (NayaFlow's
- *   `module_bindings.invert`), EXPERIMENTAL: an inverted pair has never been
- *   seen written. On the Tune dial (`experimentalCombined`) every combined
- *   value is EXPERIMENTAL, in either direction (never captured there); per-half
- *   keys stay editable alone. Choosing the axis's current value again keeps its direction
+ *   `module_bindings.invert`; verified on the keyboard on 2026-12-03, Tune
+ *   dial included); on the dial, per-half keys stay editable alone. Choosing the axis's current value again keeps its direction
  *   (nothing changes); choosing another value writes it in NayaFlow's
  *   direction (switch off).
  *

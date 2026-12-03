@@ -1,7 +1,9 @@
 // Tune dial (rotate:tune:dial, slots 0x22 clockwise / 0x23 counter-clockwise):
-// combinable, EXPERIMENTAL (`experimentalCombined`): no combined value has ever
-// been seen written on it. Gate (model, plan, whitelist), direction convention
-// (first = 0x23), per-half keys unchanged, picker, panel view, change summary.
+// combinable. No combined value has ever been captured on it; written by
+// naya-create-web and verified on the keyboard on 2026-12-03 (either direction),
+// so nothing marks it experimental any more. Gate (model, plan, whitelist),
+// direction convention (first = 0x23), per-half keys unchanged, picker, panel
+// view, change summary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,7 +14,7 @@ import { encodeKey, encodeMouse } from '../src/protocol/records.js';
 import { compareProfiles, diffToWritePlan, setModuleGesture } from '../src/model/profile.js';
 import { COMBINED_VALUES, MODULE_TYPE, combinedActions, combinedPairProblems, gestureGroups, moduleConfigTypes } from '../src/model/module-settings.js';
 import { planToFrames } from '../src/device/session.js';
-import { applyCombinedValue, combinedBadge, gestureModel, isExperimentalCombined, setCombinedInverted } from '../src/ui/module-editor-model.js';
+import { applyCombinedValue, combinedBadge, gestureModel, setCombinedInverted } from '../src/ui/module-editor-model.js';
 import {
   applyGestureInvert,
   applyGestureTile,
@@ -51,11 +53,11 @@ const framesPass = (plan) => {
   for (const f of planToFrames(plan, { moduleConfigTypes: types() })) assert.doesNotThrow(() => assertAllowed(decodeFrame(f), { writeEnabled: true, moduleConfigTypes: types() }));
 };
 
-test('table: the dial is combinable and experimental, first = 0x23 (counter-clockwise), not combinedOnly', () => {
+test('table: the dial is combinable, first = 0x23 (counter-clockwise), not combinedOnly, no experimental flag', () => {
   const g = gestureGroups(MODULE_TYPE.TUNE)
     .flatMap((x) => x.gestures)
     .find((x) => x.key === DIAL);
-  assert.deepEqual([g.combinable, g.experimentalCombined, g.first, g.second], [true, true, CCW, CW]);
+  assert.deepEqual([g.combinable, g.first, g.second], [true, CCW, CW]);
   assert.deepEqual(
     g.halves.map((h) => [h.slot, h.combinedOnly]),
     [
@@ -63,21 +65,17 @@ test('table: the dial is combinable and experimental, first = 0x23 (counter-cloc
       [CCW, false],
     ],
   );
-  // Only the dial is experimental among the combinable axes.
+  // The experimental flag is gone from every gesture.
   for (const type of [MODULE_TYPE.TOUCH, MODULE_TYPE.TRACK, MODULE_TYPE.TUNE]) {
-    const exp = gestureGroups(type)
-      .flatMap((x) => x.gestures)
-      .filter((x) => x.experimentalCombined)
-      .map((x) => x.key);
-    assert.deepEqual(exp, type === MODULE_TYPE.TUNE ? [DIAL] : []);
+    for (const x of gestureGroups(type).flatMap((grp) => grp.gestures)) assert.equal(Object.hasOwn(x, 'experimentalCombined'), false, x.key);
   }
 });
 
 test('read: the user’s Tab / Shift+Tab per half is no combined value, nothing experimental', () => {
   assert.deepEqual([slotHex(R, CW), slotHex(R, CCW)], [TAB, SHIFT_TAB]);
   const g = dial(R);
-  assert.deepEqual([g.combinable, g.experimentalCombined, g.combined, g.combinedSelected, g.problems], [true, true, null, null, []]);
-  assert.equal(isExperimentalCombined(g), false);
+  assert.deepEqual([g.combinable, g.combined, g.combinedSelected, g.problems], [true, null, null, []]);
+  assert.equal(Object.hasOwn(g, 'experimentalCombined'), false);
   assert.equal(combinedBadge(g, false), null);
   assert.deepEqual(
     g.halves.map((h) => [h.slot, h.editable]),
@@ -124,7 +122,7 @@ test('per-half keys still work: one half alone, single record, allowed, nothing 
   assert.doesNotThrow(() => allowed([TUNE, CW, 0x01, 0x04, 0x2b, 0x00, 0x07, 0x00, CCW, 0x01, 0x04, 0x2b, 0x00, 0x07, 0x02]));
   const lines = changeSummary(compareProfiles(R, t), { reference: R, target: t, moduleName });
   assert.doesNotMatch(lines.join(), /expérimental/);
-  assert.equal(isExperimentalCombined(dial(t)), false);
+  assert.equal(dial(t).combined, null);
 });
 
 test('plan: Vertical scroll on the dial writes both halves in one command (clockwise = scroll −1), inverted swaps them', () => {
@@ -138,13 +136,12 @@ test('plan: Vertical scroll on the dial writes both halves in one command (clock
   framesPass(plan);
   const g = dial(t);
   assert.deepEqual([g.combinedSelected, g.combinedInverted, g.problems], ['scroll_vertical', false, []]);
-  assert.equal(isExperimentalCombined(g), true, 'any combined value on the dial is experimental');
   // Inverted: both halves swapped, one command, allowed.
   const inv = setCombinedInverted(R, t, TUNE, DIAL, true);
   const invPlan = diffToWritePlan(R, inv);
   assert.equal(toHex(invPlan[0].data), '03 22 0f 08 04 00 00 00 01 00 00 00 23 0f 08 04 00 00 00 ff ff ff ff');
   framesPass(invPlan);
-  assert.deepEqual([dial(inv).combinedInverted, isExperimentalCombined(dial(inv))], [true, true]);
+  assert.equal(dial(inv).combinedInverted, true);
   // A key value (Volume): both halves too (they both change).
   assert.equal(toHex(diffToWritePlan(R, applyCombinedValue(R, R, TUNE, DIAL, 'volume'))[0].data), '03 22 01 04 e9 00 0c 00 23 01 04 ea 00 0c 00');
 });
@@ -162,42 +159,44 @@ test('picker: combined tiles offered on the dial, invert switch shown once a val
   assert.equal(gestureInvertStatus(gestureContext({ reference: R, target: inv, configIndex: TUNE, slot: CCW })).on, true);
 });
 
-test('badges: any combined value on the dial is experimental (warn), plain and debug, EN and FR', () => {
+test('badges: a combined value on the dial is a plain one (no experimental wording), plain and debug, EN and FR', () => {
   const t = applyCombinedValue(R, R, TUNE, DIAL, 'scroll_vertical');
-  assert.deepEqual(combinedBadge(dial(t), false), { text: 'deux sens : Défilement vertical (expérimental)', warn: true });
-  assert.deepEqual(combinedBadge(dial(t), true), { text: 'valeur combinée : Défilement vertical (expérimental)', warn: true });
+  assert.equal(combinedBadge(dial(t), false), 'deux sens : Défilement vertical');
+  assert.equal(combinedBadge(dial(t), true), 'valeur combinée : Défilement vertical');
   const inv = setCombinedInverted(R, t, TUNE, DIAL, true);
-  assert.deepEqual(combinedBadge(dial(inv), false), { text: 'deux sens : Défilement vertical (inversés, expérimental)', warn: true });
+  assert.equal(combinedBadge(dial(inv), false), 'deux sens : Défilement vertical (inversés)');
+  assert.equal(combinedBadge(dial(inv), true), 'valeur combinée : Défilement vertical (inversée)');
   setLocale('en');
   try {
-    assert.equal(combinedBadge(dial(t), false).text, 'both directions: Vertical scroll (experimental)');
+    assert.equal(combinedBadge(dial(t), false), 'both directions: Vertical scroll');
+    assert.equal(combinedBadge(dial(inv), false), 'both directions: Vertical scroll (inverted)');
+    assert.equal(combinedBadge(dial(inv), true), 'combined value: Vertical scroll (inverted)');
   } finally {
     setLocale('fr');
   }
-  // Elsewhere, NayaFlow's direction stays « ok » (Track rotation as read).
+  // Same badge as elsewhere (Track rotation as read).
   const track = gestureModel({ reference: R, target: R, configIndex: 2 })
     .groups.flatMap((g) => g.gestures)
     .find((g) => g.key === 'rotate:track');
-  assert.deepEqual(combinedBadge(track, false), { text: 'deux sens : Défilement vertical', warn: false });
+  assert.equal(combinedBadge(track, false), 'deux sens : Défilement vertical');
 });
 
-test('change summary: « (experimental) » line for a combined value on the dial, either direction, EN and FR', () => {
+test('change summary: dial in NayaFlow\'s direction = the module\'s counted line; inverted = its own line; no experimental wording, EN and FR', () => {
   const t = applyCombinedValue(R, R, TUNE, DIAL, 'scroll_vertical');
   const diffs = compareProfiles(R, t);
   assert.equal(diffs.length, 2);
   const flat = changeSummary(diffs, { reference: R, target: t, moduleName });
   assert.equal(flat.length, 1);
-  assert.match(flat[0], /^Module Tune, Rotation .* : Défilement vertical \(expérimental\)$/);
-  assert.doesNotMatch(flat[0], /inversé/);
+  assert.doesNotMatch(flat[0], /Défilement vertical|inversé|expérimental/);
   const groups = changeGroups(diffs, { reference: R, target: t, moduleName });
   assert.equal(groups.reduce((n, g) => n + g.count, 0), diffs.length);
-  assert.match(groups[0].lines.join(), /Défilement vertical \(expérimental\)/);
+  assert.doesNotMatch(groups.flatMap((g) => g.lines).join(), /expérimental/);
   const inv = setCombinedInverted(R, t, TUNE, DIAL, true);
-  assert.match(changeSummary(compareProfiles(R, inv), { reference: R, target: inv, moduleName })[0], /: Défilement vertical, sens inversé \(expérimental\)$/);
+  assert.match(changeSummary(compareProfiles(R, inv), { reference: R, target: inv, moduleName })[0], /^Module Tune, Rotation .* : Défilement vertical, sens inversé$/);
   setLocale('en');
   try {
-    assert.match(changeSummary(diffs, { reference: R, target: t, moduleName })[0], /^Module Tune, Rotation .*: Vertical scroll \(experimental\)$/);
-    assert.match(changeSummary(compareProfiles(R, inv), { reference: R, target: inv, moduleName })[0], /: Vertical scroll, direction inverted \(experimental\)$/);
+    assert.doesNotMatch(changeSummary(diffs, { reference: R, target: t, moduleName }).join(), /experimental/i);
+    assert.match(changeSummary(compareProfiles(R, inv), { reference: R, target: inv, moduleName })[0], /^Module Tune, Rotation .*: Vertical scroll, direction inverted$/);
   } finally {
     setLocale('fr');
   }
@@ -239,24 +238,35 @@ async function panel(target, slot, { debug = false } = {}) {
   });
 }
 
-test('view: on the dial, switch shown with the « exp. » badge even when off (dial tooltip), warn facts badge, debug note', async () => {
-  // Keys per half: no switch, no badge.
+test('view: on the dial, switch shown without any experimental badge, « ok » facts badge, debug convention note', async () => {
+  // Keys per half: no switch.
   const keys = await panel(R, CW);
   assert.equal(nodesOf(keys).some((n) => n.getAttribute?.('id') === 'gp-3-34-invert'), false);
-  assert.equal(nodesOf(keys).some((n) => /\bbadge exp\b/.test(n.getAttribute?.('class') ?? '')), false);
 
   const t = applyCombinedValue(R, R, TUNE, DIAL, 'scroll_vertical');
+  const inv = setCombinedInverted(R, t, TUNE, DIAL, true);
+  for (const target of [t, inv]) {
+    for (const debug of [false, true]) {
+      const v = await panel(target, CW, { debug });
+      const sw = nodesOf(v).find((n) => n.getAttribute?.('id') === 'gp-3-34-invert');
+      assert.ok(sw, 'switch present');
+      assert.equal(sw.getAttribute('aria-checked'), String(target === inv));
+      assert.equal(nodesOf(v).some((n) => /\bexp\b/.test(n.getAttribute?.('class') ?? '')), false, 'no « exp. » badge');
+      assert.doesNotMatch(textsOf(v).join('\n'), /exp\.|expériment|jamais été capturée/i);
+    }
+  }
   const v = await panel(t, CW);
-  const sw = nodesOf(v).find((n) => n.getAttribute?.('id') === 'gp-3-34-invert');
-  assert.ok(sw, 'switch present');
-  assert.equal(sw.getAttribute('aria-checked'), 'false');
-  const badge = nodesOf(v).find((n) => /\bbadge exp\b/.test(n.getAttribute?.('class') ?? ''));
-  assert.ok(badge, 'exp. badge while off');
-  assert.equal(textsOf(badge).join('|'), 'exp.|expérimental');
-  assert.match(badge.getAttribute('title'), /molette/);
-  const facts = nodesOf(v).find((n) => /\bbadge\b/.test(n.getAttribute?.('class') ?? '') && /deux sens : Défilement vertical \(expérimental\)/.test(textsOf(n).join('')));
-  assert.equal(facts?.getAttribute('class'), 'badge warn');
-  // Normal mode: no dial note; debug mode: the note explains it was never captured.
-  assert.doesNotMatch(textsOf(v).join('\n'), /jamais été capturée sur 0x22\/0x23/);
-  assert.match(textsOf(await panel(t, CW, { debug: true })).join('\n'), /aucune valeur combinée n’a jamais été capturée sur 0x22\/0x23/);
+  const facts = nodesOf(v).find((n) => /\bbadge\b/.test(n.getAttribute?.('class') ?? '') && /deux sens : Défilement vertical/.test(textsOf(n).join('')));
+  assert.equal(facts?.getAttribute('class'), 'badge ok');
+  // Normal mode: no dial note; debug mode: the orientation convention (1st action at 0x23).
+  assert.doesNotMatch(textsOf(v).join('\n'), /convention tirée de la table des slots/);
+  assert.match(textsOf(await panel(t, CW, { debug: true })).join('\n'), /Molette : la première action de la valeur va sur 0x23 \(sens antihoraire\)/);
+  setLocale('en');
+  try {
+    const en = textsOf(await panel(inv, CW, { debug: true })).join('\n');
+    assert.match(en, /Dial: the first action of the value goes to 0x23/);
+    assert.doesNotMatch(en, /exp\.|experiment|never captured/i);
+  } finally {
+    setLocale('fr');
+  }
 });

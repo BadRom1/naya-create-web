@@ -11,7 +11,7 @@ import { PAGE } from '../src/protocol/hid.js';
 import { compareProfiles, diffToWritePlan, setModuleGesture } from '../src/model/profile.js';
 import { MODULE_TYPE, combinedPairProblems, isPairOnlyAction, pairOnlyPartnerSlot } from '../src/model/module-settings.js';
 import { encodeKey, encodeMouse, encodeNone } from '../src/protocol/records.js';
-import { applyCombinedValue, applyGestureEdit, clearGesture, combinedBadge, gestureModel, isExperimentalCombined } from '../src/ui/module-editor-model.js';
+import { applyCombinedValue, applyGestureEdit, clearGesture, combinedBadge, gestureModel } from '../src/ui/module-editor-model.js';
 import {
   applyGestureTile,
   clearGestureSlot,
@@ -82,7 +82,7 @@ test('dial: scroll pair → Tab on 0x22 clears 0x23, plan valid (two records), t
   const plan2 = diffToWritePlan(readScroll, t2);
   assert.equal(toHex(plan2[0].data), `03 22 ${TAB} 23 ${SHIFT_TAB}`);
   const g = gestureOf(readScroll, t2, TUNE, DIAL);
-  assert.deepEqual([g.combined, g.problems, isExperimentalCombined(g), combinedBadge(g, false)], [null, [], false, null]);
+  assert.deepEqual([g.combined, g.problems, combinedBadge(g, false)], [null, [], null]);
   // Plain change lines (the module's count), no « (experimental) » line, no combined value.
   const diffs = compareProfiles(readScroll, t2);
   const lines = changeGroups(diffs, { reference: readScroll, target: t2, moduleName }).flatMap((x) => x.lines);

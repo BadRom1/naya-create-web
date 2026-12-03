@@ -22,10 +22,8 @@
  *   onClear(), onRevert(), onToggleModifier(mod), onInvert(inverted) }`; ids `gp-<cfg>-<slot>-…`
  *   (slot, slotclear, clear, revert, mod-<name>, invert);
  * - « Invert direction » switch (`gestureInvertView`): on a combinable axis
- *   holding a combined value, a `role=switch` button; when on (always on the
- *   Tune dial, where any combined value is experimental), an « exp. » badge
- *   (`experimentalBadgeView`: experimental, never seen written) and, in debug
- *   mode, the bytes of each half (plus a dial note on the dial);
+ *   holding a combined value, a `role=switch` button and, in debug mode, the
+ *   bytes of each half (plus a note on the Tune dial's orientation);
  * - when the other direction holds part of a combined value (movement,
  *   scroll, LED: `half.clearsPartner`), a visible notice `gp-<cfg>-<slot>-clears-partner`
  *   says beforehand that a key or « No action » here clears it (also in the
@@ -83,10 +81,9 @@ function gestureFacts({ ctx, picker, record, refRecord, moduleName, modified, de
   const read = refRecord ? gestureActionDisplay(actionOf(refRecord), { combinedKey: ctx.gesture.readCombined?.key, debug }) : null;
   const tap = picker?.tap;
   const shortcut = tap?.type === 'usage' ? shortcutFor(tap.page, tap.usage, picker.mods) : null;
-  // Experimental combined value (inverted, or any value on the Tune dial): warn style.
   const combined = combinedBadge(ctx.gesture, debug);
   const badges = [
-    combined ? h('span', { class: combined.warn ? 'badge warn' : 'badge ok' }, combined.text) : null,
+    combined ? h('span', { class: 'badge ok' }, combined) : null,
     modified ? h('span', { class: 'badge warn' }, t('modules.badge.modified')) : null,
   ].filter(Boolean);
   return keyFactsView({
@@ -103,34 +100,20 @@ function gestureFacts({ ctx, picker, record, refRecord, moduleName, modified, de
   });
 }
 
-/**
- * Small « exp. » badge: experimental feature (an inverted combined value, or
- * any combined value on the Tune dial, has never been seen written). Visible
- * « exp. », full word for screen readers, explanation as tooltip (`title`:
- * default, the inverted pair's).
- */
-export function experimentalBadgeView({ title = t('gesturePicker.invert.badgeTitle') } = {}) {
-  return h(
-    'span',
-    { class: 'badge exp', title },
-    h('span', { 'aria-hidden': 'true' }, t('gesturePicker.invert.badge')),
-    h('span', { class: 'visually-hidden' }, t('gesturePicker.invert.badgeFull')),
-  );
-}
+/** Gesture key of the Tune dial, whose combined-value orientation is a convention (debug note). */
+const TUNE_DIAL = 'rotate:tune:dial';
 
 /**
  * « Invert direction » switch of the selected axis (null when not shown: not
  * a combinable axis, or no combined value on it). The halves' labels follow
- * the bytes, so they already show the swapped actions. On an
- * `experimentalCombined` axis (Tune dial) the « exp. » badge is always shown
- * (any combined value there is experimental), with its own tooltip and, in
- * debug mode, a note.
+ * the bytes, so they already show the swapped actions. On the Tune dial, debug
+ * mode adds a note on the orientation convention (1st action at 0x23).
  */
 function gestureInvertView({ prefix, ctx, locked, debug, onInvert }) {
   const status = gestureInvertStatus(ctx);
   if (!status.shown) return null;
   const id = `${prefix}-invert`;
-  const dial = Boolean(ctx.gesture.experimentalCombined);
+  const dial = ctx.gesture.key === TUNE_DIAL;
   const bytes = ctx.gesture.halves.map((x) => `0x${x.slot.toString(16).padStart(2, '0')}: ${x.hex}`).join(' · ');
   return h(
     'div',
@@ -155,7 +138,6 @@ function gestureInvertView({ prefix, ctx, locked, debug, onInvert }) {
         h('span', { class: 'ms-switch-thumb', 'aria-hidden': 'true' }),
       ),
       h('span', { class: 'gesture-invert-label', id: `${id}-label` }, t('gesturePicker.invert.label')),
-      dial ? experimentalBadgeView({ title: t('gesturePicker.invert.badgeTitleDial') }) : status.on ? experimentalBadgeView() : null,
     ),
     h('p', { class: 'hint', id: `${id}-desc` }, t('gesturePicker.invert.description', { value: ctx.gesture.combined.label })),
     debug && dial ? h('p', { class: 'hint debug-note' }, t('gesturePicker.invert.debugNoteDial')) : null,

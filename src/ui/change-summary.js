@@ -26,12 +26,10 @@
  * Key hold (hold or tap-hold = a key or shortcut): a plain line, e.g.
  * « K → K / hold Ctrl+Alt+K ».
  *
- * Experimental combined value (module gesture): the differences of a two-way
- * gesture whose target holds a combined value in the inverted direction, or
- * any combined value on the Tune dial (never captured there), get their own
- * line, « Vertical (2 fingers): Vertical scroll, direction inverted
- * (experimental) » / « Rotation (Dial): Vertical scroll (experimental) »,
- * instead of the module's counted line.
+ * Inverted combined value (module gesture): the differences of a two-way
+ * gesture whose target holds a combined value in the inverted direction get
+ * their own line, « Vertical (2 fingers): Vertical scroll, direction
+ * inverted », instead of the module's counted line.
  *
  * Delay (per-key tapping term), compared per term field (wire wrapper,
  * hold-tap, second-set wrapper): a field « changes » when the target has a
@@ -129,12 +127,11 @@ function delayChange(reference, target, layer, index) {
 
 /**
  * Two-way gesture of module config record `index` whose target holds an
- * experimental combined value (inverted, or any value on an
- * `experimentalCombined` axis: Tune dial): `{ key, gesture, value, inverted }`
- * (texts translated on access), else null. The config's type comes from the
- * reference list (the plan's only source).
+ * inverted combined value: `{ key, gesture, value }` (texts translated on
+ * access), else null. The config's type comes from the reference list (the
+ * plan's only source).
  */
-function experimentalAxis(reference, target, config, index) {
+function invertedAxis(reference, target, config, index) {
   const typeByte = (reference ?? target)?.moduleConfigList?.entries.find((e) => e.index === config)?.b2;
   const found = gestureOfSlot(typeByte, index);
   if (!found || !found.gesture.combinable || found.gesture.kind !== 'axis') return null;
@@ -144,11 +141,10 @@ function experimentalAxis(reference, target, config, index) {
     return r ? actionOf(r) : null;
   };
   const v = combinedValueOf(actionAt(found.gesture.first), actionAt(found.gesture.second));
-  if (!v || !(v.inverted || found.gesture.experimentalCombined)) return null;
+  if (!v?.inverted) return null;
   // Texts translated when read (the locale may change).
   return {
     key: found.gesture.key,
-    inverted: v.inverted,
     get gesture() {
       return t('gesturePicker.view.gestureName', { gesture: found.gesture.label, group: found.group.label });
     },
@@ -252,14 +248,13 @@ function summaryEntries(differences, { reference, target, moduleName = (i) => `c
         full: (n) => t('changes.advanced', { layer: d.index, count: n }),
         short: (n) => t('changes.inGroup.advanced', { count: n }),
       });
-    } else if (d.area === 'moduleConfig' && d.record !== null && experimentalAxis(reference, target, d.index, d.record)) {
+    } else if (d.area === 'moduleConfig' && d.record !== null && invertedAxis(reference, target, d.index, d.record)) {
       const name = moduleName(d.index);
-      const axis = experimentalAxis(reference, target, d.index, d.record);
-      const line = axis.inverted ? 'moduleInverted' : 'moduleExperimental';
-      count(`module-${d.index}-experimental-${axis.key}`, {
+      const axis = invertedAxis(reference, target, d.index, d.record);
+      count(`module-${d.index}-inverted-${axis.key}`, {
         group: moduleGroup(name, d.index),
-        full: () => t(`changes.${line}`, { name, gesture: axis.gesture, value: axis.value }),
-        short: () => t(`changes.inGroup.${line}`, { gesture: axis.gesture, value: axis.value }),
+        full: () => t('changes.moduleInverted', { name, gesture: axis.gesture, value: axis.value }),
+        short: () => t('changes.inGroup.moduleInverted', { gesture: axis.gesture, value: axis.value }),
       });
     } else if (d.area === 'moduleConfig') {
       const name = moduleName(d.index);

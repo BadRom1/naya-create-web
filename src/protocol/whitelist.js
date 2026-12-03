@@ -3,14 +3,13 @@
  *
  * Single checkpoint for every outgoing frame (host → keyboard). Anything not
  * explicitly listed here is refused. Rule: nothing written to the keyboard may
- * rely on a hypothesis (H) of PROTOCOL.md, with two documented exceptions:
+ * rely on a hypothesis (H) of PROTOCOL.md. Never captured but verified on the
+ * keyboard (C, 2026-12-03, firmware 0.3.41.0, written by naya-create-web):
  * the inverted combined pair of a combinable module axis (both actions of a
- * catalogue value swapped; each half is individually a catalogue action (G),
- * and the pair equals what NayaFlow writes with `module_bindings.invert = 1`,
- * but an inverted pair has never been captured), and any combined value on
- * the Tune dial (0x22/0x23, `experimentalCombined`: never captured there, its
- * orientation is our convention). The UI marks both experimental until they
- * are verified on the keyboard. The switched-off LED value
+ * catalogue value swapped, what NayaFlow writes with `module_bindings.invert = 1`;
+ * the direction reverses), and combined values on the Tune dial (0x22/0x23,
+ * either direction; 1st action at 0x23 by convention, from the slot table).
+ * The switched-off LED value
  * `00 00 96` (NayaFlow 1.25 "LED OFF", G) is the only accepted out-of-range LED
  * value; it is confirmed on the keyboard (C, 2026-11-30: LED switched off,
  * read back `00 00 96`).

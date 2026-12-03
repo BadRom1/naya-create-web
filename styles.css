@@ -801,14 +801,6 @@ button:disabled,
   background: var(--warn-bg);
   color: var(--warn);
 }
-/* « exp. »: experimental feature (inverted combined value), small but readable. */
-.badge.exp {
-  padding: 0 0.4rem;
-  font-size: 0.7rem;
-  background: var(--warn-bg);
-  color: var(--warn);
-  cursor: help;
-}
 /* « Invert direction » switch of the selected two-way gesture. */
 .gesture-invert {
   margin: 0.6rem 0 0.2rem;

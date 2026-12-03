@@ -127,7 +127,7 @@ const COMBINABLE = {
 };
 const CONFIG_OF_TYPE = { [MODULE_TYPE.TOUCH]: 1, [MODULE_TYPE.TRACK]: 2, [MODULE_TYPE.TUNE]: 3 };
 
-test('combinable axes: the previous 8 plus both pinch/spread and the Tune dial (experimental), never the lockedToSplit axes', () => {
+test('combinable axes: the previous 8 plus both pinch/spread and the Tune dial, never the lockedToSplit axes', () => {
   for (const type of [MODULE_TYPE.TOUCH, MODULE_TYPE.TRACK, MODULE_TYPE.TUNE]) {
     const axes = gestureGroups(type)
       .flatMap((g) => g.gestures)
@@ -210,7 +210,7 @@ test('selection: the unchanged half is also sent for a movement, an LED or the T
 test('rejections: lone half of a movement or LED, Tune 0x14 alone, plain LED action', () => {
   const r = G2.reads[0];
   const { ok, deny } = whitelist(r);
-  // Movement or LED: only as a complete catalog pair (NayaFlow's order or inverted, experimental).
+  // Movement or LED: only as a complete catalog pair (NayaFlow's order or inverted).
   refuses(r, setModuleGesture(r, 2, 0x09, encodeMouse(0, -1)), /Rotation \(0x09\/0x0a\) : un déplacement, un défilement ou une action LED ne s'écrit qu'en valeur combinée complète/);
   refuses(r, setModuleGesture(r, 1, 0x11, encodeRgb(8)), /Pincer et écarter \(0x11\/0x12\) : .*valeur combinée complète/);
   const { first, second } = combinedActions('led_brightness');
@@ -224,7 +224,7 @@ test('rejections: lone half of a movement or LED, Tune 0x14 alone, plain LED act
   // An LED outside a combined value's operations, or outside a combinable axis: rejected.
   deny([1, 0x11, ...encodeRgb(0x0b), 0x12, ...encodeRgb(7)], /seules les LED d'une valeur combinée/);
   assert.throws(() => setModuleGesture(r, 1, 0x13, encodeRgb(7)), fr(/LED : seulement en valeur combinée/));
-  // Tune dial (combinable, experimental): an LED alone on one half is a lone half, refused by the plan.
+  // Tune dial (combinable): an LED alone on one half is a lone half, refused by the plan.
   refuses(r, setModuleGesture(r, 3, 0x22, encodeRgb(9)), /Rotation \(0x23\/0x22\) : .*valeur combinée complète/);
   assert.throws(() => setModuleGesture(r, 1, 0x11, encodeRgb(7, 1)), fr(/seules les LED d'une valeur combinée/));
   // NayaFlow's plain LED action (null key): never written, never offered.

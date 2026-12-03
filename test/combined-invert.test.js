@@ -26,7 +26,6 @@ import {
   applyCombinedValue,
   gestureModel,
   gestureRestoreSlots,
-  isExperimentalCombined,
   resetRecord,
   restoreGesture,
   setCombinedInverted,
@@ -144,7 +143,7 @@ test('plan: inverting Track rotation writes both halves swapped, the whitelist l
   const none = applyCombinedValue(R, R, TRACK, ROT, COMBINED_NONE, { inverted: true });
   assert.equal(toHex(actionOf(none.moduleConfig(TRACK).records.find((r) => r.index === 0x09))), '07 00');
   assert.throws(() => setCombinedInverted(R, none, TRACK, ROT, true), fr(/aucune valeur combinée à inverser/));
-  // Tune dial (combinable, experimental) holding keys per half: nothing to invert.
+  // Tune dial (combinable) holding keys per half: nothing to invert.
   assert.throws(() => setCombinedInverted(R, R, 3, 'rotate:tune:dial', true), fr(/aucune valeur combinée à inverser/));
   // A never-combined axis (Tune 2-finger horizontal): not offered.
   assert.throws(() => setCombinedInverted(R, R, 3, 'horizontal:tune:2_fingers', true), fr(/valeur combinée non proposée/));
@@ -218,7 +217,7 @@ test('picker: switch state from the read and after the toggle; labels per half f
   assert.deepEqual([on.shown, on.on, on.ok], [true, true, true]);
   // Read inverted (reference = inverted target): switch on, combined value selected (not « separate halves »).
   const g = gesture(inv, TRACK, ROT);
-  assert.deepEqual([g.combinedSelected, g.combinedInverted, isExperimentalCombined(g), g.problems], ['scroll_vertical', true, true, []]);
+  assert.deepEqual([g.combinedSelected, g.combinedInverted, g.problems], ['scroll_vertical', true, []]);
   assert.equal(gestureInvertStatus(gestureContext({ reference: inv, target: inv, configIndex: TRACK, slot: 0x09 })).on, true);
   // Each half shows its actual action: clockwise = scroll down.
   assert.equal(halfOf(inv, TRACK, ROT, 0x09, R).plainAction, plain(encodeMouse(4, -1)));
@@ -284,23 +283,25 @@ test('edit step: history label names the gesture and « sens inversé »', () =>
 
 // --- Change summary ------------------------------------------------------------------
 
-test('change summary: « (experimental) » line for an inverted value, EN and FR; counts unchanged', () => {
+test('change summary: « direction inverted » line for an inverted value, no experimental wording, EN and FR; counts unchanged', () => {
   const inv = setCombinedInverted(R, R, TRACK, ROT, true);
   const diffs = compareProfiles(R, inv);
   assert.equal(diffs.length, 2);
   const flat = changeSummary(diffs, { reference: R, target: inv, moduleName });
   assert.equal(flat.length, 1);
-  assert.match(flat[0], /^Module Track, Rotation .* : Défilement vertical, sens inversé \(expérimental\)$/);
+  assert.match(flat[0], /^Module Track, Rotation .* : Défilement vertical, sens inversé$/);
   const groups = changeGroups(diffs, { reference: R, target: inv, moduleName });
   assert.equal(groups.reduce((n, g) => n + g.count, 0), diffs.length);
-  assert.match(groups[0].lines.join(), /sens inversé \(expérimental\)/);
+  assert.match(groups[0].lines.join(), /Défilement vertical, sens inversé/);
+  assert.doesNotMatch(groups.flatMap((g) => g.lines).join(), /expérimental/);
   setLocale('en');
   try {
-    assert.match(changeSummary(diffs, { reference: R, target: inv, moduleName })[0], /^Module Track, Rotation .*: Vertical scroll, direction inverted \(experimental\)$/);
+    assert.match(changeSummary(diffs, { reference: R, target: inv, moduleName })[0], /^Module Track, Rotation .*: Vertical scroll, direction inverted$/);
+    assert.doesNotMatch(changeGroups(diffs, { reference: R, target: inv, moduleName }).flatMap((g) => g.lines).join(), /experimental/i);
   } finally {
     setLocale('fr');
   }
-  // NayaFlow's direction: the module's counted line, nothing experimental.
+  // NayaFlow's direction: the module's counted line.
   const vol = applyCombinedValue(R, R, TRACK, ROT, 'volume');
   const normal = changeSummary(compareProfiles(R, vol), { reference: R, target: vol, moduleName });
   assert.doesNotMatch(normal.join(), /expérimental/);
@@ -344,7 +345,7 @@ async function panel(reference, target, slot, { debug = false, onInvert = () => 
   });
 }
 
-test('view: invert switch (role=switch, labelled), « exp. » badge only when on, debug bytes, click toggles', async () => {
+test('view: invert switch (role=switch, labelled), no experimental badge or wording, debug bytes, click toggles', async () => {
   const calls = [];
   const offView = await panel(R, R, 0x09, { onInvert: (v) => calls.push(v) });
   const sw = nodesOf(offView).find((n) => n.getAttribute?.('id') === 'gp-2-9-invert');
@@ -362,16 +363,17 @@ test('view: invert switch (role=switch, labelled), « exp. » badge only when on
   const onView = await panel(R, inv, 0x09, { onInvert: (v) => calls.push(v) });
   const sw2 = nodesOf(onView).find((n) => n.getAttribute?.('id') === 'gp-2-9-invert');
   assert.equal(sw2.getAttribute('aria-checked'), 'true');
-  const badge = nodesOf(onView).find((n) => /\bbadge exp\b/.test(n.getAttribute?.('class') ?? ''));
-  assert.ok(badge, 'exp. badge');
-  assert.equal(textsOf(badge).join('|'), 'exp.|expérimental');
-  assert.match(badge.getAttribute('title'), /Expérimental/);
-  // The switch description (aria-describedby) says it is experimental, before toggling too.
+  // Verified on the keyboard (2026-12-03): no « exp. » badge, no experimental wording, off or on.
+  for (const v of [offView, onView]) {
+    assert.equal(nodesOf(v).some((n) => /\bexp\b/.test(n.getAttribute?.('class') ?? '')), false);
+    assert.doesNotMatch(textsOf(v).join('\n'), /exp\.|expériment|non vérifié/i);
+  }
+  // The switch description (aria-describedby) explains the swap and how to undo it.
   const desc = nodesOf(offView).find((n) => n.getAttribute?.('id') === sw.getAttribute('aria-describedby'));
-  assert.match(textsOf(desc).join(''), /Expérimental tant que non vérifié/);
-  // Facts badge of an inverted value: warn style, not the green « ok ».
-  const facts = nodesOf(onView).find((n) => /\bbadge\b/.test(n.getAttribute?.('class') ?? '') && /inversés, expérimental/.test(textsOf(n).join('')));
-  assert.equal(facts?.getAttribute('class'), 'badge warn');
+  assert.match(textsOf(desc).join(''), /^Échange les deux sens de « Défilement vertical ».*rétablit le sens de NayaFlow\.$/);
+  // Facts badge of an inverted value: the green « ok », « (inversés) ».
+  const facts = nodesOf(onView).find((n) => /\bbadge\b/.test(n.getAttribute?.('class') ?? '') && /deux sens : Défilement vertical \(inversés\)/.test(textsOf(n).join('')));
+  assert.equal(facts?.getAttribute('class'), 'badge ok');
   // Restore acts on the whole axis: « Rétablir les deux sens ».
   const revert = (v) => nodesOf(v).find((n) => n.getAttribute?.('id') === 'gp-2-9-revert');
   assert.match(textsOf(revert(onView)).join(''), /Rétablir les deux sens/);
@@ -382,6 +384,15 @@ test('view: invert switch (role=switch, labelled), « exp. » badge only when on
   assert.doesNotMatch(textsOf(onView).join('\n'), /0f 08 04/);
   const dbg = textsOf(await panel(R, inv, 0x09, { debug: true })).join('\n');
   assert.match(dbg, /0x09: 09 0f 08 04 00 00 00 ff ff ff ff · 0x0a: 0a 0f 08 04 00 00 00 01 00 00 00/);
+  assert.doesNotMatch(dbg, /expériment|jamais capturé|Molette :/i);
+  setLocale('en');
+  try {
+    const en = textsOf(await panel(R, inv, 0x09, { debug: true })).join('\n');
+    assert.match(en, /Inverted = module_bindings\.invert = 1\. Bytes per half/);
+    assert.doesNotMatch(en, /exp\.|experiment|never captured|not verified|Dial:/i);
+  } finally {
+    setLocale('fr');
+  }
   // A gesture without combined value (Tune dial is another config; here: no action on both): no switch.
   const none = applyCombinedValue(R, R, TRACK, ROT, COMBINED_NONE);
   assert.equal(nodesOf(await panel(R, none, 0x09)).some((n) => n.getAttribute?.('id') === 'gp-2-9-invert'), false);

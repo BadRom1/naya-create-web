@@ -1899,7 +1899,7 @@ const MODULE_HANDLERS = {
   onGestureModifier(config, slot, mod) {
     gestureChange(config, slot, (ref, target) => toggleGestureModifier(ref, target, config, slot, mod), { focus: `gp-${config}-${slot}-mod-${mod}` });
   },
-  /** « Invert direction » switch: both halves of the axis, swapped (experimental) or in NayaFlow's direction. */
+  /** « Invert direction » switch: both halves of the axis, swapped or in NayaFlow's direction. */
   onGestureInvert(config, slot, inverted) {
     gestureChange(config, slot, (ref, target) => applyGestureInvert(ref, target, config, slot, inverted), { axis: true, focus: `gp-${config}-${slot}-invert` });
   },
